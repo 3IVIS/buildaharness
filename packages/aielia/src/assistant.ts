@@ -78,7 +78,7 @@ import { joinContextSources, type TurnContextSource,
   type ClaimLock,
   type ClaimRefusal,
 } from '@buildaharness/runtime'
-import { quotableRequest } from './attachments.js'
+import { quotableRequest, withoutAttachedText } from './attachments.js'
 import type { ExternalToolsContext } from './external-tools.js'
 import { exchangeVersionsKey, exchangeVersionPosition, switchExchangeVersion, versionsAfterReplacing } from './exchange-versions.js'
 import { gateLlmClient } from '@buildaharness/runtime'
@@ -393,6 +393,13 @@ export interface PersonalAssistantOptions {
    */
   webTools?: WebToolsContext
   /**
+   * `'refuse'` for a surface with no way to answer an approval: a search or fetch that would need a yes (web-gate.ts) is refused
+   * instead of asked about.
+   */
+  webApproval?: 'ask' | 'refuse'
+  /** Whether `appContext` currently puts the contents of files in front of the model (an app's project files). */
+  appContextHoldsFiles?: () => boolean | Promise<boolean>
+  /**
    * When set, `turn()` gives the model a real run_shell_command tool scoped to `workspaceRoot`.
    * Every call is gated on approval, full stop — there is no "safe subset" the way `read_file` is
    * safe within `write_file`'s tool group (a shell command has no structural split between "reads"
@@ -577,6 +584,7 @@ export class PersonalAssistant {
   private readonly onDebugLog?: (entry: DebugLogEntry) => void
   private readonly dangerouslySkipPermissions: boolean
   private readonly turnContext: TurnContextSource
+  private readonly appContextHoldsFiles?: PersonalAssistantOptions['appContextHoldsFiles']
   /** Whenever any of fileTools/webTools/shellTools is configured, `turn()` routes through AgentLoop instead of a single plain chat call — computed once here since it never changes for the lifetime of an instance. */
   private readonly toolLoopWillRun: boolean
   private readonly conversations: ConversationList
@@ -704,7 +712,7 @@ export class PersonalAssistant {
     this.memoryService = new MemoryService(this.memory, reminderStore, experienceStore, this.llmClient, model, currentProject, () => this.memoryBudgetChars ?? DEFAULT_MEMORY_BUDGET_CHARS, () => this.memoryWriteMode)
     // M5: registered here (not per host) so every host and every /config-set rebuild gets it; the consolidator itself is gated by AUDIT_MEMORY_CONSOLIDATION + /memory off.
     this.memoryService.registerConsolidator(async ({ sessionId }) => this.runRegisteredConsolidation(sessionId))
-    this.memoryReviewer = new MemoryReviewer(this.memoryService, this.llmClient, () => this.model, (sid) => this.session.getTranscript(sid))
+    this.memoryReviewer = new MemoryReviewer(this.memoryService, this.llmClient, () => this.model, async (sid) => withoutAttachedText(await this.session.getTranscript(sid)))
     this.conversations = createConversationList(this.memory)
     this.session = new AssistantSession(this.memory, checkpointStore, spendCap, model, fileTools, shellTools, actionTools, options.spendScope)
     this.agentLoop = new AgentLoop(
@@ -770,6 +778,9 @@ export class PersonalAssistant {
       discardLoop: (id) => this.memory.delete(toolLoopPendingKey(id)),
       reason: (record) => this.actionApproval.stagedReason(record),
     })
+    this.agentLoop.skipWebApproval = this.dangerouslySkipPermissions
+    this.appContextHoldsFiles = options.appContextHoldsFiles
+    this.agentLoop.canAskAboutWeb = options.webApproval !== 'refuse'
     this.agentLoop.onToolAction = (clause) => this.actionApproval.recordAction(clause)
     this.loopPause = createLoopPause({
       resolveAction: (sessionId, transcriptKey, id, approved, userMessage, resume) => this.answerOnce(id, approved, () => this.actionApproval.resolvePendingAction(sessionId, transcriptKey, id, approved, userMessage, resume)),
@@ -1014,6 +1025,7 @@ export class PersonalAssistant {
     })
     if (!started.admitted) return started.result
 
+    await this.agentLoop.beginTurn(sessionId, userMessage, { typed: !options.auditRetry, hasHistory: (await this.session.getTranscript(sessionId)).length > 0 })
     await this.boundReminders(sessionId, userMessage, options)
 
     const answered = options.pendingActionId
@@ -1149,6 +1161,7 @@ export class PersonalAssistant {
     // The messages and their search entries go first, with no model call in front of them: a digest or review of a chat being
     // deleted takes seconds, and a reload in that window left the chat searchable and openable.
     this.sourcesRead.clear(sessionId)
+    await this.agentLoop.webGate.forget(sessionId)
     this.memoryReviewer.abort()
     this.memoryReviewer.trigger.reset(sessionId)
     const ended = await this.pendingApprovals.revoke(sessionId, () => this.session.clearSession(sessionId))
@@ -1188,7 +1201,7 @@ export class PersonalAssistant {
     if ((await this.endWaitingRequests(sessionId)).inProgress) return { inProgress: true }
     // The order of the end of a conversation is the shared part's (forget what it read, digest, last review, delete, consolidate unawaited).
     await clearSessionSequence({
-      forgetSources: () => this.sourcesRead.clear(sessionId),
+      forgetSources: () => { this.sourcesRead.clear(sessionId); void this.agentLoop.webGate.forget(sessionId) },
       digestOn: () => episodicDigestEnabled(),
       endSession: () => this.endSession(sessionId),
       endDigestConversation: () => this.memoryService.endDigestConversation(sessionId),
@@ -1430,6 +1443,11 @@ export class PersonalAssistant {
   /** The whole text of a staged write, where its question showed only the first lines. */
   getStagedWriteInFull(pendingActionId: string): Promise<string | undefined> {
     return this.actionApproval.stagedWriteInFull(pendingActionId)
+  }
+
+  /** The question of a waiting action with nothing left out, for a surface that cannot offer "show all of it" (the terminal). */
+  async wholeApprovalReason(pendingActionId: string, reason: string): Promise<string> {
+    return this.actionApproval.wholeApprovalReason(pendingActionId, reason)
   }
 
   /** A question asked of the person and not yet answered, so a surface can show it again after the chat was left or the page reloaded. */
@@ -1682,7 +1700,7 @@ export class PersonalAssistant {
         loadTranscript: () => this.session.loadAndCompactTranscript(
           sessionId,
           semanticCompactionEnabled() ? (older) => summarizeOlderMessages(older, this.llmClient, this.model, accumulateUsage) : undefined,
-          episodicDigestEnabled() ? (older) => this.memoryService.flushBeforeCompaction(sessionId, older, accumulateUsage) : undefined,
+          episodicDigestEnabled() ? (older) => this.memoryService.flushBeforeCompaction(sessionId, withoutAttachedText(older), accumulateUsage) : undefined,
         ),
         loadFacts: () => this.memoryService.loadFacts(sessionId),
         remindersBlock: async () => (await this.memoryService.loadActiveReminders()).remindersBlock,
@@ -1702,6 +1720,7 @@ export class PersonalAssistant {
       ctx.knownFactKeys = prepared.knownFactKeys
       ctx.recallBlock = prepared.recallBlock
       ctx.systemPrompt = prepared.systemPrompt
+      if (await this.appContextHoldsFiles?.()) await this.agentLoop.webGate.notePrivate(sessionId)
       return proceedTurn()
     },
     classify: async (ctx) => {

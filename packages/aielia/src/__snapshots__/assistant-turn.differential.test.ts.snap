@@ -187,6 +187,14 @@ exports[`turn order differential snapshots > a HIGH-risk request the scope check
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "user",
@@ -239,6 +247,14 @@ exports[`turn order differential snapshots > a HIGH-risk request the scope check
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 0,
     "cumulativeOutputTokens": 0
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -751,6 +767,22 @@ exports[`turn order differential snapshots > a classifier that cannot be reached
   {
    "key": "message-index-backfill-version",
    "value": 1,
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
    "mode": "__undefined__"
   },
   {
@@ -1391,6 +1423,14 @@ exports[`turn order differential snapshots > a decomposed request answers once >
   {
    "key": "message-index-backfill-version",
    "value": 1,
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
    "mode": "__undefined__"
   },
   {
@@ -2479,6 +2519,14 @@ exports[`turn order differential snapshots > a flagged reply twice in a row: the
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:audit2",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:audit2",
    "value": {
     "role": "user",
@@ -2535,6 +2583,14 @@ exports[`turn order differential snapshots > a flagged reply twice in a row: the
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:audit2",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:audit2",
    "value": {
     "role": "assistant",
@@ -2564,6 +2620,14 @@ exports[`turn order differential snapshots > a flagged reply twice in a row: the
     "cumulativeCalls": 2,
     "cumulativeInputTokens": 90,
     "cumulativeOutputTokens": 45
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:audit2",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -3012,6 +3076,14 @@ exports[`turn order differential snapshots > a medium-risk reminder with no tool
   {
    "key": "message-index-backfill-version",
    "value": 1,
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
    "mode": "__undefined__"
   },
   {
@@ -3575,6 +3647,14 @@ exports[`turn order differential snapshots > a message-level gate for a HIGH-ris
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "spend:default",
    "value": {
     "cumulativeCostUsd": 0.00021,
@@ -3601,6 +3681,14 @@ exports[`turn order differential snapshots > a message-level gate for a HIGH-ris
    "value": {
     "status": "claimed",
     "approved": true
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -4064,6 +4152,14 @@ exports[`turn order differential snapshots > a plain answer with no tools: draft
   {
    "key": "message-index-backfill-version",
    "value": 1,
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
    "mode": "__undefined__"
   },
   {
@@ -4605,6 +4701,14 @@ exports[`turn order differential snapshots > a reply audit that finds nothing le
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "user",
@@ -4987,6 +5091,14 @@ exports[`turn order differential snapshots > a staged write pauses for approval;
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "loop-pending:id-1",
    "value": {
     "sessionId": "default",
@@ -5066,6 +5178,14 @@ exports[`turn order differential snapshots > a staged write pauses for approval;
    "value": {
     "status": "claimed",
     "approved": true
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -5842,6 +5962,14 @@ exports[`turn order differential snapshots > a staged write resumed by id after 
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:cap-resume",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "loop-pending:id-1",
    "value": {
     "sessionId": "cap-resume",
@@ -5917,6 +6045,14 @@ exports[`turn order differential snapshots > a staged write resumed by id after 
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:cap-resume",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:cap-resume",
    "value": {
     "role": "user",
@@ -5977,6 +6113,14 @@ exports[`turn order differential snapshots > a staged write resumed by id after 
    "value": {
     "status": "claimed",
     "approved": true
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:cap-resume",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -6261,6 +6405,14 @@ exports[`turn order differential snapshots > a staged write that is declined > a
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "loop-pending:id-1",
    "value": {
     "sessionId": "default",
@@ -6340,6 +6492,14 @@ exports[`turn order differential snapshots > a staged write that is declined > a
    "value": {
     "status": "claimed",
     "approved": false
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -6651,6 +6811,14 @@ exports[`turn order differential snapshots > a staged write with the one-loop re
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "loop-pending:id-1",
    "value": {
     "sessionId": "default",
@@ -6730,6 +6898,14 @@ exports[`turn order differential snapshots > a staged write with the one-loop re
    "value": {
     "status": "claimed",
     "approved": true
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -6893,12 +7069,28 @@ exports[`turn order differential snapshots > a stale resume id of each kind ends
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "spend:default",
    "value": {
     "cumulativeCostUsd": 0,
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 0,
     "cumulativeOutputTokens": 0
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -8486,6 +8678,14 @@ exports[`turn order differential snapshots > a stated constraint is remembered a
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "standing-constraints:default",
    "value": [
     "Do not use tabs"
@@ -8549,6 +8749,14 @@ exports[`turn order differential snapshots > a stated constraint is remembered a
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "user",
@@ -8601,6 +8809,14 @@ exports[`turn order differential snapshots > a stated constraint is remembered a
     "cumulativeCalls": 2,
     "cumulativeInputTokens": 20,
     "cumulativeOutputTokens": 10
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -8662,6 +8878,14 @@ exports[`turn order differential snapshots > a stated constraint is remembered a
     "cumulativeCalls": 3,
     "cumulativeInputTokens": 30,
     "cumulativeOutputTokens": 15
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -8775,6 +8999,14 @@ exports[`turn order differential snapshots > a stop before the turn starts is a 
   {
    "key": "message-index-backfill-version",
    "value": 1,
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
    "mode": "__undefined__"
   }
  ],
@@ -9177,6 +9409,14 @@ exports[`turn order differential snapshots > a stop that arrives after the reply
   {
    "key": "message-index-backfill-version",
    "value": 1,
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:late-stop",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
    "mode": "__undefined__"
   },
   {
@@ -9719,12 +9959,28 @@ exports[`turn order differential snapshots > a stop while the turn is running is
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:stop",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "spend:stop",
    "value": {
     "cumulativeCostUsd": 0.000105,
     "cumulativeCalls": 0,
     "cumulativeInputTokens": 10,
     "cumulativeOutputTokens": 5
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:stop",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -11533,6 +11789,14 @@ exports[`turn order differential snapshots > a stuck-plan message that does not 
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:plan-session",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "plan-mode:plan-session",
    "value": {
     "active": true,
@@ -11671,6 +11935,14 @@ exports[`turn order differential snapshots > a stuck-plan message that does not 
     "cumulativeCalls": 0,
     "cumulativeInputTokens": 30,
     "cumulativeOutputTokens": 15
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:plan-session",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -11831,6 +12103,14 @@ exports[`turn order differential snapshots > a stuck-plan message that does not 
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 50,
     "cumulativeOutputTokens": 25
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:plan-session",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -12448,6 +12728,22 @@ exports[`turn order differential snapshots > a tool turn under the one-loop prop
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": true,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "user",
@@ -13052,6 +13348,22 @@ exports[`turn order differential snapshots > a tool turn with the one-loop rewir
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": true,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "user",
@@ -13400,6 +13712,14 @@ exports[`turn order differential snapshots > a trivial question skips the harnes
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "user",
@@ -13508,6 +13828,14 @@ exports[`turn order differential snapshots > a trivial question skips the harnes
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 10,
     "cumulativeOutputTokens": 5
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -13775,6 +14103,14 @@ exports[`turn order differential snapshots > a turn that throws is traced as an 
   {
    "key": "message-index-backfill-version",
    "value": 1,
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:boom",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
    "mode": "__undefined__"
   },
   {
@@ -14543,6 +14879,14 @@ exports[`turn order differential snapshots > an audit retry reuses the classific
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:audit",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:audit",
    "value": {
     "role": "user",
@@ -14595,6 +14939,14 @@ exports[`turn order differential snapshots > an audit retry reuses the classific
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 50,
     "cumulativeOutputTokens": 25
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:audit",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -15147,6 +15499,14 @@ exports[`turn order differential snapshots > an audit retry that throws keeps th
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:audit-throw",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:audit-throw",
    "value": {
     "role": "user",
@@ -15199,6 +15559,14 @@ exports[`turn order differential snapshots > an audit retry that throws keeps th
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 50,
     "cumulativeOutputTokens": 25
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:audit-throw",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   }
@@ -16040,6 +16408,14 @@ exports[`turn order differential snapshots > facts the user states are shown on 
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:default",
    "value": {
     "role": "user",
@@ -16148,6 +16524,14 @@ exports[`turn order differential snapshots > facts the user states are shown on 
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 10,
     "cumulativeOutputTokens": 5
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -16791,6 +17175,14 @@ exports[`turn order differential snapshots > plan mode: a decline lets the messa
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:plan-session",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "plan-mode:plan-session",
    "value": {
     "active": true,
@@ -16929,6 +17321,14 @@ exports[`turn order differential snapshots > plan mode: a decline lets the messa
     "cumulativeCalls": 0,
     "cumulativeInputTokens": 30,
     "cumulativeOutputTokens": 15
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:plan-session",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -18789,6 +19189,14 @@ exports[`turn order differential snapshots > plan mode: a template match drafts 
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:plan-session",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "plan-mode:plan-session",
    "value": {
     "active": true,
@@ -18927,6 +19335,14 @@ exports[`turn order differential snapshots > plan mode: a template match drafts 
     "cumulativeCalls": 0,
     "cumulativeInputTokens": 30,
     "cumulativeOutputTokens": 15
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:plan-session",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -19087,6 +19503,14 @@ exports[`turn order differential snapshots > plan mode: a template match drafts 
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 50,
     "cumulativeOutputTokens": 25
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:plan-session",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -19435,6 +19859,14 @@ exports[`turn order differential snapshots > skipping permissions applies a stag
   {
    "key": "message-index-backfill-version",
    "value": 1,
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
    "mode": "__undefined__"
   },
   {
@@ -19967,6 +20399,14 @@ exports[`turn order differential snapshots > steering: a queued message is put b
   {
    "key": "message-index-backfill-version",
    "value": 1,
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:steer2",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
    "mode": "__undefined__"
   },
   {
@@ -20879,6 +21319,14 @@ exports[`turn order differential snapshots > steering: the goal tree is selected
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:steer",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "goalgraph:steer",
    "value": {
     "threads": [
@@ -20989,6 +21437,14 @@ exports[`turn order differential snapshots > steering: the goal tree is selected
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 10,
     "cumulativeOutputTokens": 5
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:steer",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },
@@ -21581,6 +22037,14 @@ exports[`turn order differential snapshots > the spend cap by cost refuses the n
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:cost",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:cost",
    "value": {
     "role": "user",
@@ -22069,6 +22533,14 @@ exports[`turn order differential snapshots > the spend cap refuses a turn before
   {
    "key": "message-index-backfill-version",
    "value": 1,
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:default",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
    "mode": "__undefined__"
   },
   {
@@ -23123,6 +23595,14 @@ exports[`turn order differential snapshots > usage totals: the audit and the nex
    "mode": "__undefined__"
   },
   {
+   "key": "web-gate:usage",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
+   },
+   "mode": "__undefined__"
+  },
+  {
    "key": "transcript:usage",
    "value": {
     "role": "user",
@@ -23175,6 +23655,14 @@ exports[`turn order differential snapshots > usage totals: the audit and the nex
     "cumulativeCalls": 1,
     "cumulativeInputTokens": 60,
     "cumulativeOutputTokens": 30
+   },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "web-gate:usage",
+   "value": {
+    "holdsPrivate": false,
+    "urls": []
    },
    "mode": "__undefined__"
   },

@@ -29,7 +29,7 @@ concurrency:
 jobs:
   publish-manifest:
     name: Write manifest to myaielia
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'aielia-v')
+    if: github.event_name == 'workflow_dispatch' || (startsWith(github.event.release.tag_name, 'aielia-v') && !github.event.release.prerelease)
     runs-on: ubuntu-latest
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
@@ -38,21 +38,29 @@ jobs:
       contents: read
 
     steps:
-      # The installers and manifest generator come from main, not from the release's tag: a tag is
-      # cut before later installer fixes land, and publishing it must not copy older install.sh /
-      # install.ps1 over the site's newer ones (it did exactly that for aielia-v0.3.6). The release
-      # ASSETS are still fetched by tag below.
+      # The manifest generator comes from main. The installers come from the release's tag (see the sync step): a
+      # merge to main must not reach `curl | sh` users without a release. So an installer fix ships with the next
+      # aielia-v* release. A tag older than the published manifest is refused.
       - name: Checkout buildaharness (main)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: main
 
       - name: Check deploy key is present
+        env:
+          DEPLOY_KEY: ${{ secrets.MYAIELIA_DEPLOY_KEY }}
         run: |
-          if [ -z "${{ secrets.MYAIELIA_DEPLOY_KEY }}" ]; then
+          if [ -z "$DEPLOY_KEY" ]; then
             echo "❌  secrets.MYAIELIA_DEPLOY_KEY is not set — cannot push to 3IVIS/myaielia."
             exit 1
           fi
+
+      # A dispatch names any tag, and publishing an old draft fires the event too: only a published, final release goes out.
+      - name: Check the release is published and not a prerelease
+        run: |
+          state=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')
+          if [ "$state" != "false" ]; then echo "❌  $TAG is a draft or a prerelease"; exit 1; fi
 
       - name: Download release assets
         run: |
@@ -61,27 +69,30 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --pattern 'aielia-*'
           ls -l release-assets
 
-      # HEAD-checks every asset URL and fails unless each is a 200, so a broken manifest is never published.
-      - name: Generate manifest
-        run: |
-          node scripts/generate-aielia-manifest.mjs \
-            --tag "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --assets-dir release-assets --out aielia-latest.json --check-urls
-          cat aielia-latest.json
-
       - name: Checkout myaielia
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: 3IVIS/myaielia
           ssh-key: ${{ secrets.MYAIELIA_DEPLOY_KEY }}
           path: pages
 
+      # HEAD-checks every asset URL and fails unless each is a 200, so a broken manifest is never published. Also refuses
+      # an older release than the published one, and a checksum that differs from the one recorded for that version.
+      - name: Generate manifest
+        run: |
+          node scripts/generate-aielia-manifest.mjs \
+            --tag "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --assets-dir release-assets --out aielia-latest.json --check-urls \
+            --current pages/aielia-latest.json --checksums pages/aielia-checksums.json
+          cat aielia-latest.json
+
       - name: Sync manifest and install scripts into pages/
         run: |
           cp aielia-latest.json pages/aielia-latest.json
-          # Copy the installers alongside the manifest (guarded so a missing file never fails the publish).
+          # The installers come from the release tag, never main: the same rule as the site's daily refresh job.
+          git fetch --no-tags --depth=1 origin "refs/tags/$TAG"
           for f in install.sh install.ps1; do
-            if [ -f "packages/aielia/$f" ]; then cp "packages/aielia/$f" "pages/$f"; fi
+            if git cat-file -e "FETCH_HEAD:packages/aielia/$f" 2>/dev/null; then git show "FETCH_HEAD:packages/aielia/$f" > "pages/$f"; fi
           done
 
       - name: Commit and push if changed
@@ -89,7 +100,7 @@ jobs:
         run: |
           git config user.name  "buildaharness-ci"
           git config user.email "ci@buildaharness.com"
-          for f in aielia-latest.json install.sh install.ps1; do
+          for f in aielia-latest.json aielia-checksums.json install.sh install.ps1; do
             if [ -f "$f" ]; then git add "$f"; fi
           done
           if git diff --cached --quiet; then

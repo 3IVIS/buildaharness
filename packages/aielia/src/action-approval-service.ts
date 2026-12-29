@@ -1,4 +1,5 @@
 import { explainShellOutput, recentTranscriptHistory, resolvePendingActionOnce, resolveBatchConfirmation, loadChainedApproval as loadChainedApprovalOf, type PendingResolutionPorts, appliedActionReply, appliedToolCallLabel, proposedAnyOf, batchDeclineReply, createApprovalLedger, declineReply, describeAppliedAction, loggedToolResult, type ILLMClient, type MemoryAdapter, type TokenUsage, type FsBackend, type HostedFsBackend } from '@buildaharness/runtime'
+import type { PartialDelivery } from '@buildaharness/runtime'
 import {
   applyPendingAction,
   discardPendingAction,
@@ -15,6 +16,9 @@ import { detectInjectionLikelyWithLLM } from './trust-tagging.js'
 import type { AssistantTurnResult } from './assistant-types.js'
 import type { AssistantSession } from './assistant-session.js'
 import { externalApprovalReason } from './external-tools.js'
+import { reminderApprovalReason } from './reminder-tools.js'
+import { webApprovalReason } from './web-gate.js'
+import { webPendingKey, type PendingWebRecord } from './agent-loop.js'
 import { formatEmailApprovalReason } from './email.js'
 import type { AgentLoop, BatchPendingState, ToolLoopPendingState, ToolLoopResult } from './agent-loop.js'
 import { shellApprovalReason, buildBatchBudgetTrace, looksLikeUnparsedToolCall, toolLoopPendingKey } from './agent-loop.js'
@@ -25,7 +29,7 @@ import type { TraceEvent } from './trace-events.js'
 import { SYNTHESIS_SYSTEM_PROMPT } from './system-prompt.js'
 import type { DebugLogEntry } from './debug-log.js'
 import { readCurrentFileContent } from './file-tools.js'
-import { formatWriteDiff } from './diff-format.js'
+import { formatWriteDiff, withWholeWrite } from './diff-format.js'
 
 /**
  * Optional hooks for resuming a staged action that a flat tool loop paused on (see
@@ -75,10 +79,14 @@ export class ActionApprovalService {
   /** Whether the action is still there to be carried out. In doubt about a record it says yes: the resolution itself then fails. */
   async isStaged(pendingActionId: string): Promise<boolean> {
     if (this.carriedOut.has(pendingActionId)) return false
+    if (await this.pendingWeb(pendingActionId)) return true
     if (await this.memory.get(`batch-pending:${pendingActionId}`)) return true
     const w = this.stagedAt()
     if (!w) return true
     return loadPendingAction(w.backend, w.root, pendingActionId).then(Boolean, () => true)
+  }
+  private async pendingWeb(id: string): Promise<PendingWebRecord | undefined> {
+    return ((await this.memory.get(webPendingKey(id))) as PendingWebRecord | null | undefined) ?? undefined
   }
   /** Every write, command and email carried out through an approval, in order (a turn's slice is what the system recorded for it). */
   readonly appliedActions: string[] = this.ledger.appliedActions
@@ -110,7 +118,7 @@ export class ActionApprovalService {
 
   /** An approved outside call whose server was removed (or no longer offers the tool): discarded and said plainly, not an error to retry. */
   private async resolveRemovedServerCall(sessionId: string, transcriptKey: string, pendingActionId: string): Promise<AssistantTurnResult | undefined> {
-    const ports = this.resolutionPorts({}, transcriptKey)
+    const ports = this.resolutionPorts({}, transcriptKey, sessionId)
     const workspace = ports.workspace()
     if (!workspace) return undefined
     const record = await loadPendingAction(workspace.backend, workspace.root, pendingActionId).catch(() => undefined)
@@ -126,11 +134,11 @@ export class ActionApprovalService {
   private async resolvePendingActionOnce(sessionId: string, transcriptKey: string, pendingActionId: string, approved: boolean, userMessage: string, resume: ResumeOptions): Promise<AssistantTurnResult> {
     const removed = approved ? await this.resolveRemovedServerCall(sessionId, transcriptKey, pendingActionId) : undefined
     if (removed) return removed
-    return resolvePendingActionOnce(this.resolutionPorts(resume, transcriptKey), { sessionId, transcriptKey, pendingActionId, approved, userMessage })
+    return resolvePendingActionOnce(this.resolutionPorts(resume, transcriptKey, sessionId), { sessionId, transcriptKey, pendingActionId, approved, userMessage })
   }
 
   /** The ports of the shared resolution sequencer (parts.pending_resolution): where staged records live, how they are applied and worded, and the shapes of the results. */
-  private resolutionPorts(resume: ResumeOptions, transcriptKey: string): PendingResolutionPorts<{ backend: FsBackend; root: string }, NonNullable<Awaited<ReturnType<typeof loadPendingAction>>>, Awaited<ReturnType<typeof applyPendingAction>>, ToolLoopPendingState, BatchPendingState, AssistantTurnResult> {
+  private resolutionPorts(resume: ResumeOptions, transcriptKey: string, sessionId: string): PendingResolutionPorts<{ backend: FsBackend; root: string }, NonNullable<Awaited<ReturnType<typeof loadPendingAction>>>, Awaited<ReturnType<typeof applyPendingAction>>, ToolLoopPendingState, BatchPendingState, AssistantTurnResult> {
     type Applied = Awaited<ReturnType<typeof applyPendingAction>>
     // An outside tool's answer of this resolution: a resumed loop's reply is led by it, so the person sees what the server said.
     let external: { reply: string; plain: string; marked: string } | undefined
@@ -141,7 +149,8 @@ export class ActionApprovalService {
         // A pending action is staged under whichever workspace it belongs to; fileTools, shellTools and actionTools are configured independently but in practice share one backend/workspaceRoot pair.
         const backend = this.fileTools?.backend ?? this.shellTools?.backend ?? this.actionTools?.backend ?? this.agentLoop.externalTools?.backend
         const root = this.fileTools?.workspaceRoot ?? this.shellTools?.workspaceRoot ?? this.actionTools?.workspaceRoot ?? this.agentLoop.externalTools?.workspaceRoot
-        return backend && root ? { backend, root } : undefined
+        // A web request waits in memory, so it resolves where no folder is configured (a browser tab).
+        return backend && root ? { backend, root } : this.agentLoop.hasWebTools ? { backend: undefined as unknown as FsBackend, root: '' } : undefined
       },
       log: (kind, sessionId, content) => this.onDebugLog?.({ kind, sessionId, content }),
       takeLoop: async (id) => {
@@ -150,14 +159,22 @@ export class ActionApprovalService {
         return state
       },
       restoreLoop: (id, state) => this.memory.set(toolLoopPendingKey(id), state),
-      loadRecord: (w, id) => loadPendingAction(w.backend, w.root, id),
-      discard: (w, id) => discardPendingAction(w.backend, w.root, id),
+      loadRecord: async (w, id) => (await this.pendingWeb(id)) ?? loadPendingAction(w.backend, w.root, id),
+      discard: async (w, id) => ((await this.pendingWeb(id)) ? this.memory.delete(webPendingKey(id)) : discardPendingAction(w.backend, w.root, id)),
       appendTranscript: (sessionId, key, message) => this.session.appendTranscriptMessage(sessionId, key, message),
       earlierActionRan: (loop) => proposedAnyOf(loop?.messages, new Set([...STAGED_TOOL_NAMES, ...offeredTools(this.agentLoop.externalTools).map((o) => o.name)])),
       declineReply,
       chained: (sessionId, w, nextId, previous) => this.loadChainedApproval(sessionId, w.backend, w.root, nextId, previous),
       beginRequest: (sessionId, chained) => this.ledger.beginRequest(sessionId, chained),
       apply: async (w, id) => {
+        const web = await this.pendingWeb(id)
+        if (web) {
+          // Taken before it is sent: a second yes finds nothing.
+          await this.memory.delete(webPendingKey(id))
+          this.carriedOut.add(id)
+          const output = await this.agentLoop.runApprovedWebCall(web, sessionId)
+          return { applied: { ...web, output } as unknown as Applied, durationMs: undefined }
+        }
         const shellTools = this.shellTools
         let durationMs: number | undefined
         const owner = (w.backend as HostedFsBackend).actionHost
@@ -185,6 +202,7 @@ export class ActionApprovalService {
               }
             : undefined,
           sendEmail: this.actionTools?.sendEmail,
+          createReminder: (text, due) => this.agentLoop.saveReminder(text, due),
           callExternal: (url, tool, input) => callApproved(this.agentLoop.externalTools, url, tool, input),
         })
         this.carriedOut.add(id)
@@ -192,6 +210,8 @@ export class ActionApprovalService {
       },
       receipt: (applied) => appliedActionReply(applied as Parameters<typeof appliedActionReply>[0]),
       explainShell: async (applied, ctx) => {
+        const web = applied as unknown as { kind: string; tool: string; output: string }
+        if (web.kind === 'web') return { reply: fenced(web.output || '(nothing)'), transcriptContent: web.output, rawResult: web.output, toModel: web.output }
         if (applied.kind !== 'external') return this.explainShellOutput(applied as Extract<Applied, { kind: 'shell' }>, ctx)
         const said = externalSaid(applied.tool, applied.server)
         // The person reads the result as it came; the model, now and in later turns, gets it marked as outside data.
@@ -199,8 +219,16 @@ export class ActionApprovalService {
         external = { reply: `${said}\n\n${fenced(applied.output || '(nothing)')}`, plain: `${said}\n${applied.output || '(nothing)'}`, marked }
         return { reply: external.reply, transcriptContent: marked, rawResult: applied.output, toModel: marked }
       },
-      describe: (applied) => appliedToolCallLabel(applied),
+      describe: (applied) => ((applied as { kind: string }).kind === 'web' ? `${(applied as unknown as PendingWebRecord).tool}(${(applied as unknown as PendingWebRecord).input})` : appliedToolCallLabel(applied)),
       record: (applied) => {
+        // A command's or outside tool's output goes into the conversation, with or without a tool loop to resume.
+        if (applied.kind === 'shell') this.agentLoop.noteToolOutput(sessionId, 'run_shell_command')
+        if (applied.kind === 'external') this.agentLoop.noteToolOutput(sessionId, `ext_${applied.tool}`)
+        // An email only some got: the person is told so ahead of whatever the resumed loop goes on to say.
+        if (applied.kind === 'email' && (applied as { partial?: PartialDelivery }).partial) {
+          const report = appliedActionReply(applied as Parameters<typeof appliedActionReply>[0])
+          external = { reply: report, plain: report, marked: report }
+        }
         const thisAction = describeAppliedAction(applied)
         if (thisAction) this.ledger.record(thisAction, applied.kind === 'write' ? `${thisAction}:\n${formatWriteDiff((applied as { previousContent?: string }).previousContent, (applied as { content: string }).content, AUDIT_DIFF_MAX_LINES)}` : thisAction)
         if (applied.kind === 'shell' && applied.execution) this.ledger.recordCommandOutput(applied.command, applied.execution.output ?? '')
@@ -266,6 +294,8 @@ export class ActionApprovalService {
   }
 
   async stagedRecord(id: string): Promise<PendingActionRecord | undefined> {
+    const web = await this.pendingWeb(id)
+    if (web) return web
     const w = this.stagedAt()
     return w && loadPendingAction(w.backend, w.root, id)
   }
@@ -278,7 +308,17 @@ export class ActionApprovalService {
     return formatWriteDiff(await readCurrentFileContent(w.backend, w.root, record.path), record.content, Number.MAX_SAFE_INTEGER)
   }
 
+  /** The question of a staged action with a write's change shown whole; any other question is complete already. */
+  async wholeApprovalReason(id: string, reason: string): Promise<string> {
+    const w = this.stagedAt()
+    const record = await this.stagedRecord(id).catch(() => undefined)
+    if (!w || record?.kind !== 'write') return reason
+    const previous = await readCurrentFileContent(w.backend, w.root, record.path)
+    return withWholeWrite(reason, formatWriteDiff(previous, record.content), formatWriteDiff(previous, record.content, Number.MAX_SAFE_INTEGER))
+  }
+
   async discardStaged(id: string): Promise<void> {
+    await this.memory.delete(webPendingKey(id))
     const w = this.stagedAt()
     if (w) await discardPendingAction(w.backend, w.root, id)
   }
@@ -295,6 +335,10 @@ export class ActionApprovalService {
         return formatEmailApprovalReason(record)
       case 'external':
         return externalApprovalReason(record)
+      case 'reminder':
+        return reminderApprovalReason(record)
+      case 'web':
+        return webApprovalReason(record.tool, JSON.parse(record.input) as Record<string, unknown>)
       case 'revert': {
         const parts: string[] = []
         if (record.restore.length > 0) parts.push(`restore ${record.restore.map((r) => `"${r.path}"`).join(', ')}`)

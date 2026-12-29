@@ -33,6 +33,45 @@ for (const [label, opts] of VARIANTS) {
 }
 
 describe('ImapEmailProvider specifics', () => {
+  // A message in two folders (Gmail over IMAP: the inbox and All Mail). The desktop's Rust side removes one copy without
+  // asking only if, at that moment, another folder holds the same bytes under the same Message-ID (mail_imap.rs).
+  for (const action of ['archive', 'trash'] as const) {
+    it(`leaves an identical copy elsewhere whenever it removes one for good (${action}, message in two folders)`, async () => {
+      const { server, provider } = imap()
+      const inbox = server.boxes.get('INBOX')!
+      const archive = server.boxes.get('Archive')!
+      const original = inbox.msgs[0]
+      archive.msgs.push({ ...original, uid: archive.nextUid++, flags: new Set(original.flags) })
+      const id = (await provider.listMessages('INBOX')).items.find((m) => m.providerId.endsWith(`|${original.uid}`))!.id
+      let removals = 0
+      const run = server.run.bind(server)
+      server.run = async (commands) => {
+        const out: string[] = []
+        let open = ''
+        for (const c of commands) {
+          const select = /^(SELECT|EXAMINE) "(.*)"$/.exec(c.command)
+          if (select) open = select[2]
+          const uid = /^UID STORE (\d+) \+FLAGS\.SILENT \(\\Deleted\)$/.exec(c.command)?.[1]
+          const going = uid ? server.boxes.get(open)!.msgs.find((m) => m.uid === Number(uid)) : undefined
+          if (going) {
+            removals++
+            const others = [...server.boxes.values()].filter((b) => b.name !== open).flatMap((b) => b.msgs)
+            expect(others.some((m) => m.raw === going.raw && !m.flags.has('\\Deleted'))).toBe(true)
+          }
+          // The fixture keeps no selection between calls, so the folder is selected again in front of each command.
+          const [r] = (await run(select || !open ? [c] : [{ command: `SELECT "${open}"` }, c])).slice(-1)
+          out.push(r)
+        }
+        return out
+      }
+      if (action === 'archive') await provider.move([id], 'Archive')
+      else await provider.delete([id])
+      expect(removals).toBeGreaterThan(0)
+      const holding = [...server.boxes.values()].filter((b) => b.msgs.some((m) => m.raw === original.raw)).map((b) => b.name)
+      expect(holding).toEqual([action === 'archive' ? 'Archive' : 'Trash'])
+    })
+  }
+
   it('never sends LOGIN, AUTHENTICATE or STARTTLS: the transport owns the login', async () => {
     const { server, provider } = imap()
     await provider.listFolders()

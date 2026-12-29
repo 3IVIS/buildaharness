@@ -27,7 +27,7 @@ describe('bah update', () => {
 
   const opts = (extra: Record<string, unknown> = {}) => ({
     dataDir: join(dir, 'data'), execPath: join(dir, 'bah'), currentVersion: '0.0.1', platform: 'linux' as const, arch: 'x64', isSea: true,
-    log: (l: string) => logs.push(l), ...extra,
+    log: (l: string) => logs.push(l), assetUrlPrefix: 'https://example.test/dl/', ...extra,
   })
 
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'bah-update-')); writeFileSync(join(dir, 'bah'), 'old-bah'); logs = []; hits = [] })
@@ -43,6 +43,13 @@ describe('bah update', () => {
     expect(readFileSync(join(dir, 'bah'))).toEqual(NEW_BIN)
     expect(existsSync(join(dir, 'bah.update.tmp'))).toBe(false)
     expect(logs.join('\n')).toContain('0.0.1 → 0.1.0')
+  })
+
+  it("installs only from this repository's releases by default, even when the checksum matches", async () => {
+    expect(await runUpdateCommand(opts({ fetchFn: stub('0.1.0'), assetUrlPrefix: undefined }))).toBe(1)
+    expect(logs.join('\n')).toContain('Refusing a download URL outside https://github.com/3IVIS/buildaharness/releases/download/')
+    expect(hits).not.toContain('https://example.test/dl/bah-linux-x64')
+    expect(readFileSync(join(dir, 'bah'), 'utf8')).toBe('old-bah')
   })
 
   it('--dry-run says what would happen and changes nothing', async () => {

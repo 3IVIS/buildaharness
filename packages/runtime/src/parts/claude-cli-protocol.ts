@@ -110,9 +110,16 @@ export function parseClaudeCliOutput(stdout: string): ParsedClaudeCliOutput {
   }
 }
 
+/**
+ * What a `claude` too old to know `--setting-sources` is answered with. The call is not retried without the flag: it is what keeps a
+ * folder's project settings, and their hooks, out. The desktop host says the same words (lib.rs).
+ */
+export const CLAUDE_TOO_OLD = 'Your `claude` command is too old for this app: it does not know --setting-sources. Update Claude Code (run `claude update`), then try again.'
+
 /** What to say when `claude` exits with a failure: stderr first, then the `result` of an `is_error` object on stdout, then the exit code. */
 export function claudeFailureMessage(stdout: string, stderr: string, code: number | string | null): string {
   const err = stderr.trim()
+  if (/unknown option\W+--setting-sources/i.test(err)) return CLAUDE_TOO_OLD
   if (err) return err
   try {
     const data = JSON.parse(stdout.trim()) as { result?: unknown; is_error?: unknown }
@@ -282,8 +289,14 @@ export async function answerClaudeToolGate(requestLine: string, handlers: Claude
         ? await handlers.onToolProposal(request.tool, (request.input as Record<string, unknown>) ?? {})
         : { decision: 'allow' }
   } catch (err) {
-    log('claude-cli tool gate: onToolProposal threw — failing open:', err)
-    decision = { decision: 'allow' }
+    // Except for what leaves the machine: a search or fetch that could not be checked is not sent.
+    if (request.tool === 'web_search' || request.tool === 'fetch_url') {
+      log('claude-cli tool gate: onToolProposal threw — refusing the web request:', err)
+      decision = { decision: 'deny', reason: 'The request could not be checked, so it was not sent.' }
+    } else {
+      log('claude-cli tool gate: onToolProposal threw — failing open:', err)
+      decision = { decision: 'allow' }
+    }
   }
   return JSON.stringify(decision)
 }

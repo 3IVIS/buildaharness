@@ -14,14 +14,14 @@ const message = { to: 'a@example.org', subject: 'Hi', body: 'Text' }
 
 beforeEach(() => {
   vi.clearAllMocks()
-  sendMail.mockResolvedValue({ messageId: '<1@example.org>' })
+  sendMail.mockImplementation(async (m: { to: string[]; cc: string[]; bcc: string[] }) => ({ messageId: '<1@example.org>', accepted: [...m.to, ...m.cc, ...m.bcc], rejected: [] }))
 })
 
 describe('createSmtpSender', () => {
   it('sends the message as given, from the configured address, and closes the connection', async () => {
     await expect(send()({ ...message, cc: 'c@example.org', bcc: 'b@example.org' })).resolves.toEqual({ provider: 'smtp', id: '<1@example.org>' })
     expect(createTransport).toHaveBeenCalledWith({ host: 'smtp.example.org', port: 587, secure: false, auth: { user: 'u', pass: 'p' } })
-    expect(sendMail).toHaveBeenCalledWith({ from: 'me@example.org', to: 'a@example.org', cc: 'c@example.org', bcc: 'b@example.org', subject: 'Hi', text: 'Text' })
+    expect(sendMail).toHaveBeenCalledWith({ from: 'me@example.org', to: ['a@example.org'], cc: ['c@example.org'], bcc: ['b@example.org'], subject: 'Hi', text: 'Text' })
     expect(close).toHaveBeenCalledTimes(1)
   })
 

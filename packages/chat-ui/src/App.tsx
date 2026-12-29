@@ -343,6 +343,8 @@ async function toolServerFetch(): Promise<typeof fetch | undefined> {
 let projectStore: ProjectStore | undefined
 let openProject: Project | undefined
 const openProjectContext = async (): Promise<string> => projectContext(openProject)
+/** A project's files go into the prompt: web requests of that chat then wait for a yes. */
+const openProjectHoldsFiles = (): boolean => (openProject?.files.length ?? 0) > 0
 
 /** The pictures and long files attached to messages, kept beside the chats of the assistant last built. */
 let pictureStore: PictureStore | undefined
@@ -388,7 +390,7 @@ async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (
   const external = externalTools(config, { backend: workspaceBackend, workspaceRoot, fetch: await toolServerFetch() })
 
   return PersonalAssistant.create(
-    { spendScope: spendScope(), reminderClock: () => new Date(), appContext: openProjectContext, externalTools: external, ...buildAssistantOptions(config, {
+    { spendScope: spendScope(), reminderClock: () => new Date(), appContext: openProjectContext, appContextHoldsFiles: openProjectHoldsFiles, externalTools: external, ...buildAssistantOptions(config, {
       llmClient: sendingAttachments(createLlmClient(config, { isDesktop: true, fetchImpl: modelFetch }), config, new FileSystemAdapter({ backend, baseDir, namespace: 'pictures' })),
       workspaceRoot,
       features: DESKTOP_FEATURES,
@@ -416,6 +418,7 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
   const testBackend = testFsBackend?.()
   return PersonalAssistant.create({
     appContext: openProjectContext,
+    appContextHoldsFiles: openProjectHoldsFiles,
     externalTools: externalTools(config, testBackend
       ? { backend: testBackend, workspaceRoot: '/workspace' }
       : { backend: memoryFsBackend(new IndexedDBAdapter({ namespace: 'personal-assistant-external' })), workspaceRoot: '/tool-calls' }),

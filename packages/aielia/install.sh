@@ -12,10 +12,12 @@
 #
 # Idempotent: re-running upgrades in place, or says "already up to date". Refuses to overwrite an
 # unrelated file (or a symlink, e.g. an npm-linked `aielia`) at the target path without --force.
-# HTTPS only (curl --proto '=https' --tlsv1.2). Windows: use install.ps1.
+# HTTPS only (curl --proto '=https' --tlsv1.2). The binary is only downloaded from this project's
+# GitHub releases, whatever the manifest says. Windows: use install.ps1.
 #
 # Test-only: AIELIA_MANIFEST_URL overrides the manifest URL; setting AIELIA_INSTALL_ALLOW_INSECURE=1
-# additionally lets it (and the asset URLs it names) use http:// or file://. Never set these in real use.
+# additionally lets it (and the asset URLs it names) use http:// or file://, and only then
+# AIELIA_INSTALL_ASSET_URL_PREFIX names another place the binary may come from. Never set these in real use.
 #
 # Everything lives in main() and is only invoked on the last line, so a truncated `curl | sh`
 # download can never execute half a script.
@@ -23,6 +25,7 @@
 set -eu
 
 DEFAULT_MANIFEST_URL='https://myaielia.com/aielia-latest.json'
+RELEASE_URL_PREFIX='https://github.com/3IVIS/buildaharness/releases/download/'
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'aielia install: %s\n' "$*" >&2; exit 1; }
@@ -49,7 +52,8 @@ usage() {
   cat <<'EOF'
 Usage: install.sh [--force] [--help]
 
-  --force   replace an existing file at the install path even if it isn't an aielia binary
+  --force   replace an existing file at the install path even if it isn't an aielia binary,
+            or replace a newer aielia with the published version
   --help    show this message
 
 Environment:
@@ -75,6 +79,22 @@ require_https() {
       [ "${AIELIA_INSTALL_ALLOW_INSECURE:-}" = "1" ] || die "refusing non-HTTPS URL: $1"
       ;;
     *) die "refusing non-HTTPS URL: $1" ;;
+  esac
+}
+
+# The binary must be <prefix><tag>/<file>. A rewritten manifest carries a matching checksum, so the
+# checksum alone cannot catch a foreign URL. No `..` or `%`: curl would resolve them out of the prefix.
+require_release_url() {
+  prefix=$RELEASE_URL_PREFIX
+  if [ "${AIELIA_INSTALL_ALLOW_INSECURE:-}" = "1" ]; then
+    prefix=${AIELIA_INSTALL_ASSET_URL_PREFIX:-$prefix}
+  fi
+  case "$1" in
+    "$prefix"*) rest=${1#"$prefix"} ;;
+    *) die "refusing a download URL outside $prefix: $1" ;;
+  esac
+  case "$rest" in
+    ''|*[!A-Za-z0-9._/-]*|*..*|*/*/*) die "refusing a download URL outside $prefix: $1" ;;
   esac
 }
 
@@ -151,6 +171,15 @@ sha256_of() {
   fi
 }
 
+# newer_than <a> <b>: whether version a is newer than b, comparing major.minor.patch as numbers.
+newer_than() {
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    split(a, x, /[.+-]/); split(b, y, /[.+-]/)
+    for (i = 1; i <= 3; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 }
+    exit 1
+  }'
+}
+
 # --- main ---------------------------------------------------------------------------------------
 
 main() {
@@ -186,6 +215,10 @@ main() {
   asset_url=$(manifest_field "$tmp/manifest.json" "$PLATFORM_KEY" url)
   expected=$(manifest_field "$tmp/manifest.json" "$PLATFORM_KEY" sha256)
 
+  case "$version" in
+    [0-9]*.[0-9]*.[0-9]*) ;;
+    *) unavailable "the release manifest lists no release (version: '${version:-<none>}')" ;;
+  esac
   case "$tag" in aielia-v*) ;; *) unavailable "the release manifest lists no release (tag: '${tag:-<none>}')" ;; esac
   [ -n "$asset_url" ] || unavailable "release $tag has no binary for $PLATFORM_KEY"
   case "$expected" in
@@ -194,6 +227,7 @@ main() {
   [ "${#expected}" -eq 64 ] || die "manifest has no valid sha256 for $PLATFORM_KEY"
   expected=$(printf '%s' "$expected" | tr 'A-F' 'a-f')
   require_https "$asset_url"
+  require_release_url "$asset_url"
 
   # Existing file at the target path: upgrade an aielia binary, refuse anything else without --force.
   if [ -e "$target" ] || [ -L "$target" ]; then
@@ -207,7 +241,15 @@ main() {
           say "aielia $installed is already installed at $target — up to date."
           exit 0
         fi
-        say "Upgrading aielia $installed → $version"
+        if newer_than "$installed" "$version"; then
+          if [ "$force" -ne 1 ]; then
+            say "aielia $installed at $target is newer than the published $version — leaving it. Re-run with --force to downgrade."
+            exit 0
+          fi
+          say "Downgrading aielia $installed → $version (--force)"
+        else
+          say "Upgrading aielia $installed → $version"
+        fi
         ;;
       *)
         if [ "$force" -ne 1 ]; then

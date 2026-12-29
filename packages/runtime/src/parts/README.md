@@ -833,7 +833,7 @@ await runConsentGate({ store, version: TERMS_VERSION, canAsk: isInteractive, sho
 
 Pure functions for the local `claude -p` command. `buildClaudePrompt(messages)` gives `{ systemPrompt, prompt }`: system messages joined (a fallback text when there are none), earlier turns framed as a block of things really said, a single message bare. `buildClaudePlainArgs` (no built-in tools, no MCP servers, one JSON result) and `buildClaudeStreamArgs` (stream-json, one MCP config, permission prompts skipped) put the prompt after `--` so one starting with `-` is not read as an option; `buildClaudeMcpConfig` writes the config for one server named `file-tools`.
 
-- `parseClaudeCliOutput(stdout)` gives `{ reply, usage?, model? }`: cache tokens are counted inside `inputTokens`, the main model is the one of `modelUsage` with the most input, text that is not JSON is the reply. `claudeFailureMessage(stdout, stderr, code)`: stderr, then the `result` of an error object, then the exit code. `stripJsonCodeFence` takes off a fence around the whole reply only.
+- `parseClaudeCliOutput(stdout)` gives `{ reply, usage?, model? }`: cache tokens are counted inside `inputTokens`, the main model is the one of `modelUsage` with the most input, text that is not JSON is the reply. `claudeFailureMessage(stdout, stderr, code)`: stderr, then the `result` of an error object, then the exit code (a `claude` that does not know `--setting-sources` is told to update). `stripJsonCodeFence` takes off a fence around the whole reply only.
 - `createClaudeStreamReader(onToolStep?)`: `push(text)` for each chunk, `finish()` for the last `result` line (reads a final line with no newline), `peekResultLine()` for the failure path. A line that is not JSON is skipped.
 - `answerClaudeToolGate(requestLine, handlers)` gives the reply line to one request of the read-only tool gate: a proposal `{tool, input}` gets `{decision}`, a result report `{kind:'result'}` is acknowledged, `{kind:'execute'}` gets `{handled, text?, error?}`. It fails open: an unreadable request, no handler, no tool name or a handler that throws all answer `allow` (an execute error is reported to the model, never retried over the real network). Support in the four frameworks: missing.
 
@@ -930,7 +930,7 @@ const code = await runUpdate({ manifestUrl, releasesApiUrl, tagPrefix: 'app-v', 
 const latest = await checkForUpdate({ ...sameSource, cache, currentVersion })   // passive, throttled, never throws
 ```
 
-- **Rule:** https only (a redirect that ends on http is refused); the hash in the manifest is the trusted one and the sidecar next to the binary is a cross-check; the file is hashed again from disk before it is installed; no checksum means no install.
+- **Rule:** https only (a redirect that ends on http is refused); the hash in the manifest is the trusted one and the sidecar next to the binary is a cross-check (a manifest entry without a hash is refused; only the release-list fallback uses the sidecar alone); the file is hashed again from disk before it is installed; no checksum means no install.
 - **Effects:** one download, then one atomic replace of the binary. A failed run removes the temporary file and leaves the old binary in place.
 - **Failure:** `runUpdate` returns 1 and says why; `checkForUpdate` returns nothing. The URLs, tag and asset naming and wording are the app's.
 
@@ -1848,6 +1848,10 @@ The model-judged steps over an article record and the issue batches. `proposeSec
 `createResendTransport(options, deliveryError, endpoint?)` (`resend-transport.ts`) delivers one message through the Resend HTTP API: one authenticated POST of sender, recipients, subject and plain text, in Node and the browser. A network failure and a non-success answer become the app's delivery error (the first 300 characters of the answer as detail); a success returns the provider's id. The key and the sender come from the app's settings, never from the model. Staging and approval before a send are the app's.
 
 `emailSenderFor(settings, { smtp, resend })` (same file) is which transport the settings name: undefined when email is off or has no sender, the SMTP builder's result when the provider is `smtp` and host and port are set (auth only when user and password are both set), the Resend builder's when the provider is `resend` and the key is set, otherwise undefined. The two builders are the app's (the SMTP one is Node-only, so a browser build leaves it out and gets undefined for `smtp`).
+
+## Partial delivery
+
+`partialDeliveryOf(error)` (`partial-delivery.ts`) reads who did and did not get a message from a transport's `PartialDeliveryError` (undefined for any other failure), and `partialDeliveryReport(subject, delivery)` words it. Whoever carries out the approval of such a send closes it: the message is never handed over again as it is.
 
 ## Grounded sketch
 

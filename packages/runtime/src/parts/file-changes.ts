@@ -90,14 +90,19 @@ export interface WorkspaceSnapshot {
   modes?: Map<string, number>
   /** The walked folders, with their permission bits where known. */
   dirs?: Map<string, number | undefined>
-  /** Paths where a change would not be seen (a folder too large to check, a large file on a backend with no file times). */
+  /**
+   * Paths where a change may not be seen (a folder too large to check, a large file on a backend with no file times). A file
+   * here is listed as not undoable after every command; a folder only when something in the checked part differs, so a caller
+   * that wants to say the rest is unchecked reads it from here.
+   */
   untracked?: string[]
   truncated: boolean
   truncationReason?: string
   /**
    * One signature per excluded directory, keyed by its path. Nothing inside is captured, but the folder is walked (up to
    * SNAPSHOT_EXCLUDED_MAX_ENTRIES entries) for names, sizes, times and permissions, so that a change inside it is reported
-   * as one that cannot be undone. A folder beyond the limit is listed in `untracked`. The app's own bookkeeping folders are
+   * as one that cannot be undone. A folder beyond the limit is listed in `untracked`, and only
+   * its top-level names and the checked entries can show a change. The app's own bookkeeping folders are
    * compared by their top-level names only.
    */
   excludedDirSignatures: Map<string, string>
@@ -417,7 +422,11 @@ export function diffSnapshots(before: WorkspaceSnapshot, after: WorkspaceSnapsho
   for (const dir of before.dirs?.keys() ?? []) {
     if (after.dirs && !after.dirs.has(dir) && !after.excludedDirSignatures.has(dir) && emptyIn(before, dir)) unsnapshottableChanges.add(dir)
   }
-  for (const path of [...(before.untracked ?? []), ...(after.untracked ?? [])]) unsnapshottableChanges.add(path)
+  // A file nothing can be told about is always listed. A folder only partly checked is compared above by what was checked:
+  // listing it after every command, also one that changed nothing, would say nothing.
+  for (const path of [...(before.untracked ?? []), ...(after.untracked ?? [])]) {
+    if (!before.excludedDirSignatures.has(path) && !after.excludedDirSignatures.has(path)) unsnapshottableChanges.add(path)
+  }
 
   return { added, modified, deleted, unsnapshottableChanges: [...unsnapshottableChanges] }
 }
@@ -432,7 +441,7 @@ export function snapshotEntries(before: WorkspaceSnapshot, after: WorkspaceSnaps
     return { entries: [], notUndoable: [{ id: '.', reason: before.truncationReason ?? after.truncationReason ?? 'workspace too large to snapshot' }] }
   }
   const diff = diffSnapshots(before, after)
-  const untracked = new Set([...(before.untracked ?? []), ...(after.untracked ?? [])])
+  const untracked = new Set([...(before.untracked ?? []), ...(after.untracked ?? [])].filter((p) => !before.excludedDirSignatures.has(p) && !after.excludedDirSignatures.has(p)))
   const mode = (id: string): { mode?: number } => {
     const was = before.modes?.get(id)
     return was === undefined ? {} : { mode: was }

@@ -1,4 +1,5 @@
 import { isLikelyEmailAddress } from '../parts/tool-server-support'
+import { partialDeliveryOf, partialDeliveryReport } from '../parts/partial-delivery'
 import { createApprovals, memoryStore, NotAppliedError, type ActionKind, type Pending, type PendingStore } from '../parts/approval'
 import type { Address } from './model'
 import { checkOutgoingText } from './outgoing-text'
@@ -46,7 +47,7 @@ export interface StagedMessage {
   textBody: string
 }
 
-export type SendErrorCode = 'unknown_staged' | 'needs_reapproval' | 'not_pending' | 'no_recipient' | 'bad_address' | 'unfilled_gap' | 'unverified_text' | 'maybe_sent'
+export type SendErrorCode = 'unknown_staged' | 'needs_reapproval' | 'not_pending' | 'no_recipient' | 'bad_address' | 'unfilled_gap' | 'unverified_text' | 'maybe_sent' | 'partly_sent'
 
 export class EmailSendError extends Error {
   /** With `maybe_sent`: the message as it must now be approved again (new fingerprint, with the warning). */
@@ -75,6 +76,12 @@ export function parseAddressList(value: string | undefined): Address[] {
     out.push({ address })
   }
   return out
+}
+
+/** Every To, Cc and Bcc address must be one a provider can deliver to, or nothing is staged: none is dropped on the way out. */
+function refuseBadRecipients(m: StagedMessage): void {
+  const bad = [...m.to, ...m.cc, ...m.bcc].find((a) => !isLikelyEmailAddress(a.address))
+  if (bad) throw new EmailSendError('bad_address', `"${bad.address}" is not a valid email address`)
 }
 
 /** What the approver sees is what is hashed: every field that reaches the provider, in a fixed order. */
@@ -197,6 +204,12 @@ export class SendCoordinator {
           const sent = await this.provider.send(draft.id)
           return { status: 'sent', messageId: sent.id }
         } catch (e) {
+          // Some have it: the approval is used up. `approve` reports it, and nothing sends this message again.
+          const partial = partialDeliveryOf(e)
+          if (partial) {
+            this.causes.set(id, new EmailSendError('partly_sent', partialDeliveryReport(m.subject, partial)))
+            return { status: 'sent', messageId: '' }
+          }
           this.causes.set(id, e)
           if (certainlyNotSent(e)) throw new NotAppliedError(e instanceof Error ? e.message : String(e))
           throw e
@@ -211,6 +224,7 @@ export class SendCoordinator {
 
   async stage(message: StagedMessage): Promise<StagedSend> {
     if (message.to.length === 0) throw new EmailSendError('no_recipient', 'A message needs at least one To recipient.')
+    refuseBadRecipients(message)
     refuseGaps(message.subject, message.textBody)
     const id = `send-${++this.seq}`
     const pending = (await this.approvals(id).stage(KIND, message)) as Pending<StagedMessage>
@@ -223,6 +237,7 @@ export class SendCoordinator {
     const e = this.require(id)
     if (e.status !== 'staged') throw new EmailSendError('not_pending', `${id} is already ${e.status}`)
     if (message.to.length === 0) throw new EmailSendError('no_recipient', 'A message needs at least one To recipient.')
+    refuseBadRecipients(message)
     refuseGaps(message.subject, message.textBody)
     // Staged beside the record first: the message may start going out while the recipients are looked up.
     const beside = `${id}.next`
@@ -282,6 +297,8 @@ export class SendCoordinator {
           e.draftId = result.messageId
           e.releaseAt = result.releaseAt
         } else e.sentId = result.messageId
+        const partly = this.causes.get(id)
+        if (partly instanceof EmailSendError && partly.code === 'partly_sent') throw partly
         return result
       }
       e.status = 'staged'
@@ -314,7 +331,11 @@ export class SendCoordinator {
           e.sentId = sent.id
           out.push(id)
         } catch (err) {
-          if (certainlyNotSent(err)) { e.status = 'held'; failure ??= err }
+          const partial = partialDeliveryOf(err)
+          if (partial) {
+            e.status = 'sent'
+            failure ??= new EmailSendError('partly_sent', partialDeliveryReport(e.pending.payload.subject, partial))
+          } else if (certainlyNotSent(err)) { e.status = 'held'; failure ??= err }
           else {
             // Back to waiting for approval: only a fresh one, shown the warning, can send it again.
             e.pending = await this.reopen(e.pending, (e.pending.unknownOutcomes ?? 0) + 1)
@@ -369,7 +390,7 @@ export function createProviderSender(provider: SendingProvider): (message: Outgo
 }
 
 /** A message staged in a `SendCoordinator`, which stays the only thing that sends. */
-export function sendKind(sender: SendCoordinator): ActionKind<{ stagedId: string }, { status: 'sent' | 'held'; messageId: string; releaseAt?: number }> {
+export function sendKind(sender: SendCoordinator): ActionKind<{ stagedId: string }, { status: 'sent' | 'held'; messageId: string; releaseAt?: number; partial?: string }> {
   return {
     maybeAppliedWarning: MAYBE_SENT_WARNING,
     parse: (raw) => {
@@ -389,6 +410,8 @@ export function sendKind(sender: SendCoordinator): ActionKind<{ stagedId: string
       try {
         return await sender.approve(stagedId, basis as string)
       } catch (e) {
+        // Some have it: this approval is closed as carried out, with the report of who did not.
+        if (e instanceof EmailSendError && e.code === 'partly_sent') return { status: 'sent', messageId: '', partial: e.message }
         if (e instanceof EmailSendError && e.code === 'maybe_sent') throw e
         throw new NotAppliedError(e instanceof Error ? e.message : String(e))
       }

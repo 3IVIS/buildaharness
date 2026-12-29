@@ -58,3 +58,20 @@ export function formatWriteDiff(oldContent: string | undefined, newContent: stri
 }
 
 export { previewContent }
+
+/**
+ * An approval question with a write shown whole: `shown` is the shortened diff inside `reason`, `full` the whole one. A surface with
+ * no "show all of it" control uses this, so that nothing approved is left out.
+ */
+export function withWholeWrite(reason: string, shown: string, full: string): string {
+  if (shown === full) return reason
+  return reason.includes(shown) ? reason.replace(shown, () => full) : `${reason}\n\nThe whole change:\n${full}`
+}
+
+// Control, bidirectional and zero-width characters: a terminal filter removes them, and with an escape sequence everything after it.
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g
+
+/** Hidden characters written out as their codes, so that what is approved is what is read. */
+export function showHiddenCharacters(text: string): string {
+  return text.replace(/\r\n/g, '\n').replace(HIDDEN, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+}

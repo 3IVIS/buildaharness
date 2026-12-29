@@ -112,12 +112,12 @@ describe('pins: update refusals and rollback', () => {
       [url]: () => new Response(BIN),
       ...(sidecar === null ? {} : { [`${url}.sha256`]: () => new Response(`${sidecar}  file\n`) }),
     })
-    return runUpdateCommand({ fetchFn: f, dataDir: join(dir, 'd'), execPath: join(dir, 'aielia'), currentVersion: '1.0.0', platform: 'linux', arch: 'x64', isSea: true, log: (l) => logs.push(l), ...extra })
+    return runUpdateCommand({ fetchFn: f, dataDir: join(dir, 'd'), execPath: join(dir, 'aielia'), currentVersion: '1.0.0', platform: 'linux', arch: 'x64', isSea: true, log: (l) => logs.push(l), assetUrlPrefix: 'https://dl.test/', ...extra })
   }
 
   it('refuses with no checksum anywhere', async () => {
     expect(await run(undefined, null)).toBe(1)
-    expect(logs.at(-1)).toBe('Update failed: No checksum available for this release — refusing to install an unverified binary')
+    expect(logs.at(-1)).toBe('Update failed: The release manifest has no checksum for linux-x64 — refusing to install')
     expect(readFileSync(join(dir, 'aielia'), 'utf8')).toBe('old')
     expect(existsSync(join(dir, 'aielia.update.tmp'))).toBe(false)
   })
@@ -125,9 +125,11 @@ describe('pins: update refusals and rollback', () => {
     const bad = sha('other')
     expect(await run(bad, sha(BIN))).toBe(1)
     expect(logs.at(-1)).toBe(`Update failed: Checksum mismatch (expected ${bad}, got ${sha(BIN)}) — download discarded`)
-    logs.length = 0
-    expect(await run(undefined, bad)).toBe(1)
-    expect(logs.at(-1)).toContain('Checksum mismatch')
+  })
+  it('does not fall back to the sidecar when the manifest has no hash, even a matching one', async () => {
+    expect(await run(undefined, sha(BIN))).toBe(1)
+    expect(logs.at(-1)).toContain('has no checksum')
+    expect(readFileSync(join(dir, 'aielia'), 'utf8')).toBe('old')
   })
   it('refuses a sidecar that disagrees with a matching manifest hash', async () => {
     expect(await run(sha(BIN), sha('x'))).toBe(1)
@@ -139,7 +141,7 @@ describe('pins: update refusals and rollback', () => {
   })
   it('a failing download answers with its HTTP status', async () => {
     const f = stubFetch({ [MANIFEST_URL]: () => json({ tag: 'aielia-v2.0.0', version: '2.0.0', assets: { 'linux-x64': { url: 'https://dl.test/a', sha256: sha(BIN) } } }) })
-    expect(await runUpdateCommand({ fetchFn: f, dataDir: join(dir, 'd'), execPath: join(dir, 'aielia'), currentVersion: '1.0.0', platform: 'linux', arch: 'x64', isSea: true, log: (l) => logs.push(l) })).toBe(1)
+    expect(await runUpdateCommand({ fetchFn: f, dataDir: join(dir, 'd'), execPath: join(dir, 'aielia'), currentVersion: '1.0.0', platform: 'linux', arch: 'x64', isSea: true, log: (l) => logs.push(l), assetUrlPrefix: 'https://dl.test/' })).toBe(1)
     expect(logs.at(-1)).toBe('Update failed: Download failed: HTTP 404 for https://dl.test/a')
     expect(readFileSync(join(dir, 'aielia'), 'utf8')).toBe('old')
   })

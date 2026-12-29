@@ -119,7 +119,7 @@ export interface BackendToolOptionsPorts {
   showSteps?: boolean
   wiring: Pick<ToolStepWiring, 'reportStep' | 'reportDenied'>
   /** The gate for a read-only call the backend is about to make; the same one the manual dispatch loop runs. */
-  gate: (tool: string) => { decision: 'allow' | 'deny' | 'require_approval' | string; reason: string }
+  gate: (tool: string, input: Record<string, unknown>) => { decision: 'allow' | 'deny' | 'require_approval' | string; reason: string }
   /** Whether a gate decision lets the call proceed. Default: 'allow'. */
   allows?: (decision: string) => boolean
   served: readonly ServedTools[]
@@ -141,7 +141,7 @@ export function createBackendToolOptions(ports: BackendToolOptionsPorts): ChatOp
     onToolStep: ports.showSteps ? (event) => ports.wiring.reportStep(event.tool, event.input) : undefined,
     onUsage: ports.onUsage,
     onToolProposal: async (tool, input) => {
-      const policy = ports.gate(tool)
+      const policy = ports.gate(tool, input)
       if (allows(policy.decision)) return { decision: 'allow' }
       ports.wiring.reportDenied(tool, input, policy.reason)
       return { decision: 'deny', reason: policy.reason }

@@ -16,17 +16,22 @@ on:
         description: 'Deprecation message shown to installers'
         required: true
 
+permissions: {}
+
 jobs:
   deprecate:
     name: npm deprecate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
           registry-url: 'https://registry.npmjs.org'
 
       - name: Deprecate
-        run: npm deprecate "${{ inputs.package }}" "${{ inputs.message }}"
+        # Inputs go through env so their text is never part of the script.
+        run: npm deprecate "$PACKAGE" "$MESSAGE"
         env:
+          PACKAGE: ${{ inputs.package }}
+          MESSAGE: ${{ inputs.message }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -780,6 +780,16 @@
       "batch": null,
       "rationale": "a fixed prefix our model client writes",
       "class": "A"
+    },
+    {
+      "id": "claude-cli-unknown-option",
+      "file": "packages/runtime/src/parts/claude-cli-protocol.ts",
+      "line": 122,
+      "decides": "whether the claude command rejected the --setting-sources flag as unknown",
+      "inputs": null,
+      "batch": null,
+      "rationale": "the fixed error text of a command-line option parser",
+      "class": "A"
     }
   ],
   "scanBaseline": {
@@ -833,6 +843,7 @@
     "packages/aielia/src/attachments.ts": 3,
     "packages/runtime/src/parts/long-document.ts": 1,
     "packages/aielia/src/routines/reasons.ts": 3,
-    "packages/runtime/src/parts/error-classes.ts": 1
+    "packages/runtime/src/parts/error-classes.ts": 1,
+    "packages/runtime/src/parts/claude-cli-protocol.ts": 1
   }
 }

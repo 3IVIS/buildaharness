@@ -4,6 +4,7 @@
 import type { ReminderStore } from '../reminders/reminder-store'
 import type { ToolDefinition } from '../llm-client'
 import { requireStringArg } from '../tool-args'
+import { oneLine } from '../terminal-text'
 
 export const CREATE_REMINDER_TOOL: ToolDefinition = {
   name: 'create_reminder',
@@ -70,6 +71,14 @@ function readDue(due: unknown, now: Date): string | null {
   return at.toISOString()
 }
 
+/** A reminder's text as one line: it is shown to models and people again later, so it must not be able to start a line of its own. */
+export const reminderLine = (text: string): string => oneLine(text.replace(/[\s\u0085]+/g, ' ')).trim()
+
+/** What `create_reminder` was asked to keep, checked: the text as one line and the due time (with a clock). Throws the reason for the model. */
+export function reminderFields(input: Record<string, unknown>, clock?: () => Date): { text: string; due: string | null } {
+  return { text: reminderLine(requireStringArg(input, 'text')), due: clock ? readDue(input.due, clock()) : null }
+}
+
 /** Runs one reminder tool; the result is the text for the model. An unknown tool throws. With a clock, a due time is kept. */
 export async function executeReminderToolWith(
   store: Pick<ReminderStore, 'create' | 'list'>,
@@ -79,15 +88,15 @@ export async function executeReminderToolWith(
 ): Promise<string> {
   switch (toolName) {
     case 'create_reminder': {
-      const text = requireStringArg(input, 'text')
-      const record = await store.create(text, clock ? readDue(input.due, clock()) : null)
+      const { text, due } = reminderFields(input, clock)
+      const record = await store.create(text, due)
       const when = record.dueAt ? `, due ${localDateTime(new Date(record.dueAt))}` : ''
       return `Reminder created: "${record.rawText}"${when} (id ${record.id}).`
     }
     case 'list_reminders': {
       const all = await store.list()
       if (all.length === 0) return 'No reminders yet.'
-      return all.map((r) => `- ${r.rawText}${r.dueAt ? ` (due ${localDateTime(new Date(r.dueAt))})` : ''}${r.done ? ' (done)' : ''}`).join('\n')
+      return all.map((r) => `- ${reminderLine(r.rawText)}${r.dueAt ? ` (due ${localDateTime(new Date(r.dueAt))})` : ''}${r.done ? ' (done)' : ''}`).join('\n')
     }
     default:
       throw new Error(`Unknown reminder tool: ${toolName}`)

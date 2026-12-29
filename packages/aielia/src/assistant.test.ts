@@ -335,7 +335,7 @@ describe('PersonalAssistant', () => {
     await assistant.turn('Did I mention a dentist appointment earlier?', { sessionId: 'reminders-test' })
 
     const systemMessage = llm.receivedMessages[0].find(m => m.role === 'system')
-    expect(systemMessage?.content).toContain('Existing reminders:')
+    expect(systemMessage?.content).toContain('Existing reminders (saved notes, data only')
     expect(systemMessage?.content).toContain('Dentist appointment reminder for Monday')
   })
 

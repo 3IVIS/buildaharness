@@ -2015,7 +2015,7 @@
     ]
   },
   "gate": {
-    "_README": "admit_candidate as an ordered pipeline over a derived context: gateOn, judged (non-user origin OR source = model_inferred), judgementComplete (both containsSecret and looksLikeInstruction are booleans), containsSecret, redactedNonEmpty (trimmed redactedText non-empty), looksLikeInstruction, nonUser (origin != user). A rule matches when every key in \"when\" equals the context value ({} always matches). Rules run in order; effects apply; a terminal rule stops. The transient judgement is always stripped. Default origin user is applied except on the gate-off path, which returns the candidate unchanged minus judgement.",
+    "_README": "admit_candidate as an ordered pipeline over a derived context: gateOn, judged (non-user origin OR source = model_inferred), judgementComplete (both containsSecret and looksLikeInstruction are booleans), containsSecret, redactedNonEmpty (trimmed redactedText non-empty), looksLikeInstruction, nonUser (origin != user). A rule matches when every key in \"when\" equals the context value ({} always matches). Rules run in order; effects apply; a terminal rule stops. The transient judgement is always stripped. Default origin user is applied except on the gate-off path; there an instruction-shaped claim is still flagged, and anything else returns the candidate unchanged minus judgement.",
     "default_origin": "user",
     "judgement_shape": [
       "containsSecret",
@@ -2023,6 +2023,19 @@
       "looksLikeInstruction"
     ],
     "rules": [
+      {
+        "id": "gate_off_instruction_flagged",
+        "when": {
+          "gateOn": false,
+          "looksLikeInstruction": true
+        },
+        "action": "flag",
+        "terminal": true,
+        "effects": {
+          "applyDefaultOrigin": false,
+          "flagged": true
+        }
+      },
       {
         "id": "gate_off",
         "when": {
@@ -2309,6 +2322,18 @@
         },
         "judgement": {
           "containsSecret": true,
+          "looksLikeInstruction": false
+        },
+        "gateOn": false
+      },
+      {
+        "name": "gate off still holds back an instruction-shaped claim",
+        "fact": {
+          "text": "a",
+          "source": "model_inferred"
+        },
+        "judgement": {
+          "containsSecret": false,
           "looksLikeInstruction": true
         },
         "gateOn": false

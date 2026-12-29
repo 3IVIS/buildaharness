@@ -3,7 +3,7 @@ import {
   EmailProviderError, type ChangeSet, type DraftInput, type EmailProvider, type MessageChange, type Page, type PageOptions, type SearchQuery,
 } from '../provider'
 import { SignInNeededError } from '../token-source'
-import { buildRawMessage, type ParsedAddress } from './mime'
+import { buildRawMessage, type ParsedAddress, parseAddressList } from './mime'
 import { parseHeaders, parseMail } from './imap-mime'
 import {
   decodeMailboxName, encodeMailboxName, fetchItems, imapDate, imapQuote, parseList, parseUntagged, responseCode, uidSet, type ImapToken,
@@ -21,6 +21,9 @@ import {
  *   id) triples of the newest `windowSize` messages per folder so that deletions can be reported with their ids.
  * Every operation opens one or two short connections; a server that rate-limits logins will need a session pool later.
  */
+
+/** A recipient as it can be handed to a mail server. */
+const DELIVERABLE = /^[^\s<>,]+@[^\s<>,]+$/
 
 export interface ImapCommand { command: string; literal?: string }
 export interface ImapTransport {
@@ -500,7 +503,7 @@ export class ImapEmailProvider implements EmailProvider {
   }
 
   async createDraft(draft: DraftInput): Promise<Message> {
-    if (!draft.to.length || draft.to.some((a) => !/^[^\s<>,]+@[^\s<>,]+$/.test(a.address))) throw new EmailProviderError('invalid_argument', 'a draft needs at least one valid recipient')
+    if (!draft.to.length || [...draft.to, ...(draft.cc ?? []), ...(draft.bcc ?? [])].some((a) => !DELIVERABLE.test(a.address))) throw new EmailProviderError('invalid_argument', 'a draft needs at least one valid recipient')
     let inReplyTo: string | undefined
     let references: string | undefined
     if (draft.threadId) {
@@ -527,6 +530,8 @@ export class ImapEmailProvider implements EmailProvider {
     const bcc = parseAddressesOf(raw, 'bcc')
     const recipients = [...mail.to, ...mail.cc, ...bcc].map((a) => a.address)
     if (!recipients.length) throw new EmailProviderError('invalid_argument', 'the draft has no recipients')
+    const bad = recipients.find((a) => !DELIVERABLE.test(a))
+    if (bad !== undefined) throw new EmailProviderError('invalid_argument', `nothing was sent: "${bad}" is not a valid recipient`)
     const data = raw.replace(/^(bcc:[^\r\n]*(\r?\n[ \t][^\r\n]*)*\r?\n)/im, '')
     try {
       await this.t.sendMail({ from: this.account.address, recipients, data })
@@ -615,6 +620,7 @@ function dateOf(e: Entry): number {
 function parseAddressesOf(raw: string, header: string): ParsedAddress[] {
   const head = raw.split(/\r?\n\r?\n/)[0]
   const v = parseHeaders(head)[header]
-  return v ? v.split(',').map((x) => x.trim()).filter(Boolean).map((x) => { const m = /<([^<>]+)>/.exec(x); return { address: (m ? m[1] : x).trim() } }) : []
+  // Split like To and Cc: a comma inside a quoted name is not the end of an address.
+  return parseAddressList(v)
 }
 

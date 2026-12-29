@@ -45,8 +45,15 @@ export class SpendBusyError extends SpendCapReachedError {
   }
 }
 
-/** Room held under a cap: `release` gives it back once the call is counted; `wait` settles when some held room is given back. */
-export type SpendReservation = { release: () => void } | { wait: Promise<void> }
+/**
+ * Room held under a cap. `release` gives it back once the call is counted. `pause` says the call's stream is waiting for its
+ * reader, and returns what to run when the reader asks for more. `wait` settles when waiting calls should look again;
+ * `stalled`: every call waited for has been paused so long that its reader may be the one waiting, so waiting cannot help.
+ */
+export type SpendReservation = { release: () => void; pause?: () => () => void } | { wait: Promise<void>; stalled?: boolean }
+
+/** How long a stream may sit unread before a call that would have to wait for it is refused. */
+const STALLED_STREAM_MS = 10_000
 
 /** Running total of what the model calls cost, persisted so a reload does not reset the cap. */
 export interface SpendMeter {
@@ -158,7 +165,7 @@ function addTypes(a: Totals, b: Totals): Totals {
 }
 
 /** What is held under a cap, shared by every meter in this process over one store and total. */
-interface Holding { held: Set<{ usd: number; reentrant: boolean }>; largestUsd: number; counted: boolean; waiters: (() => void)[] }
+interface Holding { held: Set<{ usd: number; reentrant: boolean; stalled?: boolean }>; largestUsd: number; counted: boolean; waiters: (() => void)[] }
 
 const holdings = new WeakMap<SpendStore, Map<string, Holding>>()
 function holdingOf(store: SpendStore, key: string): Holding {
@@ -288,17 +295,27 @@ export async function createSpendMeter(store: SpendStore, pricing: ModelPricing,
       const estimate = costOfUsage(cleanUsage(expected), pricing, model)
       // At least as much as the dearest call so far: a request's size says little about what a provider bills.
       const usd = Math.max(isAmount(estimate) ? estimate : 0, holding.largestUsd)
-      const blocking = [...holding.held].some((h) => !h.reentrant)
+      const blockers = [...holding.held].filter((h) => !h.reentrant)
       const heldUsd = [...holding.held].reduce((n, h) => n + h.usd, 0)
       // Nothing to wait for: the call may start while less than the cap is spent. Otherwise it starts beside the others only
       // when all of them fit, and not before one call has been counted (there is nothing to go by until then).
-      if (blocking && (!holding.counted || total + heldUsd + usd > capUsd)) return { wait: new Promise<void>((done) => holding.waiters.push(done)) }
-      const mine = { usd, reentrant }
+      if (blockers.length > 0 && (!holding.counted || total + heldUsd + usd > capUsd)) {
+        return { wait: new Promise<void>((done) => holding.waiters.push(done)), stalled: blockers.every((h) => h.stalled) }
+      }
+      const mine: { usd: number; reentrant: boolean; stalled?: boolean } = { usd, reentrant }
       holding.held.add(mine)
+      const wake = (): void => { for (const done of holding.waiters.splice(0)) done() }
       return {
         release() {
-          if (!holding.held.delete(mine)) return
-          for (const done of holding.waiters.splice(0)) done()
+          if (holding.held.delete(mine)) wake()
+        },
+        pause() {
+          const timer = setTimeout(() => { mine.stalled = true; wake() }, STALLED_STREAM_MS)
+          ;(timer as { unref?: () => void }).unref?.()
+          return () => {
+            clearTimeout(timer)
+            mine.stalled = false
+          }
         },
       }
     },
@@ -392,14 +409,19 @@ function waitFor(held: Promise<void>, ms: number, signal: AbortSignal | undefine
  * start is not cut short, so the total can end above the cap by what the calls already running cost beyond what was held
  * for them.
  *
+ * A streamed call holds its room until the stream ends, also while its reader does something else between chunks. A call
+ * made from inside that loop starts if it fits beside the stream; if it would have to wait for it, it is refused with
+ * SpendBusyError once the stream has sat unread for ten seconds, since waiting could never end. That includes the first
+ * call a meter has counted nothing before: finish reading the stream, then make the second call.
+ *
  * A call that answers without ever calling `onUsage` is counted by the size of its request and reply (about four characters
  * to a token, marked as estimated), so a client that reports nothing cannot spend past the cap for free. A call that throws
  * before answering is not counted.
  */
 export function withSpendCap(inner: ILLMClient, meter: SpendMeter, getCap: () => number | undefined, { classify, cachedTypes = [], maxWaitMs = 600_000 }: SpendCapOptions = {}): ILLMClient {
-  const nothingHeld = (): void => {}
+  const nothingHeld: { release: () => void; pause?: () => () => void } = { release: () => {} }
   /** Throws when the call may not start; else holds room for it and returns how to give that back. */
-  const admit = async (messages: ChatMessage[], o: ChatOptions | undefined, tools: ToolDefinition[] | undefined): Promise<() => void> => {
+  const admit = async (messages: ChatMessage[], o: ChatOptions | undefined, tools: ToolDefinition[] | undefined): Promise<typeof nothingHeld> => {
     if (getCap() === undefined) return nothingHeld
     const until = Date.now() + maxWaitMs
     for (;;) {
@@ -410,7 +432,8 @@ export function withSpendCap(inner: ILLMClient, meter: SpendMeter, getCap: () =>
       const toolTokens = tools?.length ? Math.ceil(JSON.stringify(tools).length / 4) : 0
       const held = meter.reserve?.(cap, { inputTokens: estimateInputTokens(messages) + toolTokens, outputTokens: o?.maxTokens ?? ASSUMED_REPLY_TOKENS }, o?.model, o?.onToolExecute !== undefined)
       if (!held) return nothingHeld
-      if ('release' in held) return held.release
+      if ('release' in held) return held
+      if (held.stalled) throw new SpendBusyError(cap, meter.spentUsd())
       await waitFor(held.wait, Math.max(0, until - Date.now()), o?.signal, () => new SpendBusyError(cap, meter.spentUsd()))
     }
   }
@@ -462,14 +485,19 @@ export function withSpendCap(inner: ILLMClient, meter: SpendMeter, getCap: () =>
     // A client that cannot take tool definitions (the claude CLI) must still say so through the cap, or a caller would call it with tools.
     ...(inner.nativeToolCalls === false ? { nativeToolCalls: false as const } : {}),
     async *callChat(messages: ChatMessage[], options?: ChatOptions) {
-      const release = await admit(messages, options, undefined)
+      const held = await admit(messages, options, undefined)
       const call = counted(messages, options)
       let replyChars = 0
       let failed = false
       try {
         for await (const chunk of inner.callChat(messages, call.options)) {
           replyChars += chunk.length
-          yield chunk
+          const resume = held.pause?.()
+          try {
+            yield chunk
+          } finally {
+            resume?.()
+          }
         }
       } catch (e) {
         failed = true
@@ -478,12 +506,12 @@ export function withSpendCap(inner: ILLMClient, meter: SpendMeter, getCap: () =>
         // also reached when the caller stops reading early: what was streamed had been paid for
         if (!failed || replyChars > 0) call.countIfSilent(replyChars)
         else call.countIfMalformed()
-        release()
+        held.release()
         await settled()
       }
     },
     async callChatSync(messages: ChatMessage[], options?: ChatOptions) {
-      const release = await admit(messages, options, undefined)
+      const held = await admit(messages, options, undefined)
       const call = counted(messages, options)
       try {
         const text = await inner.callChatSync(messages, call.options)
@@ -493,12 +521,12 @@ export function withSpendCap(inner: ILLMClient, meter: SpendMeter, getCap: () =>
         call.countIfMalformed()
         throw e
       } finally {
-        release()
+        held.release()
         await settled()
       }
     },
     async callChatStructured(messages: ChatMessage[], tools?: ToolDefinition[], options?: ChatOptions) {
-      const release = await admit(messages, options, tools)
+      const held = await admit(messages, options, tools)
       const call = counted(messages, options, tools)
       try {
         const result = await inner.callChatStructured(messages, tools, call.options)
@@ -508,7 +536,7 @@ export function withSpendCap(inner: ILLMClient, meter: SpendMeter, getCap: () =>
         call.countIfMalformed()
         throw e
       } finally {
-        release()
+        held.release()
         await settled()
       }
     },

@@ -4,6 +4,7 @@
 // decline, the chain summary, the chained next prompt and the containment note. No I/O and no model call. Shared part (parts.approval_resolution).
 
 import { shellApprovalReason } from './tool-staging'
+import { partialDeliveryReport, type PartialDelivery } from './partial-delivery'
 
 /** One short clause for an applied action. */
 export interface AppliedActionFields {
@@ -14,6 +15,8 @@ export interface AppliedActionFields {
   subject?: string
   tool?: string
   server?: string
+  text?: string
+  partial?: PartialDelivery
   execution?: { exitCode?: number | null }
 }
 
@@ -21,8 +24,13 @@ export interface AppliedActionFields {
 export function describeAppliedAction(applied: AppliedActionFields): string | undefined {
   if (applied.kind === 'write') return `wrote ${applied.path}`
   if (applied.kind === 'shell') return `ran \`${applied.command}\` (exit code ${applied.execution?.exitCode ?? 'n/a'})`
-  if (applied.kind === 'email') return `sent an email to ${applied.to} ("${applied.subject}")`
+  if (applied.kind === 'email') {
+    return applied.partial
+      ? `sent an email to ${applied.partial.sentTo.join(', ')} only ("${applied.subject}"); NOT sent to ${applied.partial.notSentTo.join(', ')}`
+      : `sent an email to ${applied.to} ("${applied.subject}")`
+  }
   if (applied.kind === 'external') return `called the tool "${applied.tool}" on ${applied.server}`
+  if (applied.kind === 'reminder') return `created a reminder "${applied.text}"`
   return undefined
 }
 
@@ -168,7 +176,8 @@ export function batchDeclineReply(probed: readonly { item: string; content: stri
 export type AppliedForReply =
   | { kind: 'write'; path: string; content: string }
   | { kind: 'revert'; revertedEntryId: string; restore: readonly { path: string }[]; remove: readonly string[] }
-  | { kind: 'email'; to: string; subject: string }
+  | { kind: 'email'; to: string; subject: string; partial?: PartialDelivery }
+  | { kind: 'reminder'; text: string }
 
 /** The reply to a write, an undo or an email that was carried out: what was done, never a diff (the reader saw it before approving). */
 export function appliedActionReply(applied: AppliedForReply): string {
@@ -183,7 +192,8 @@ export function appliedActionReply(applied: AppliedForReply): string {
     if (applied.remove.length > 0) parts.push(`removed ${applied.remove.map((p) => `"${p}"`).join(', ')}`)
     return `Reverted "${applied.revertedEntryId}" — ${parts.join(' and ')}.`
   }
-  return `Sent the email to ${applied.to} — subject "${applied.subject}".`
+  if (applied.kind === 'reminder') return `Set the reminder "${applied.text}".`
+  return applied.partial ? partialDeliveryReport(applied.subject, applied.partial) : `Sent the email to ${applied.to} — subject "${applied.subject}".`
 }
 
 /** The first line of a command's result: what ran, how it ended and how long it took. */
@@ -192,8 +202,9 @@ export function shellStatusLine(applied: { command: string; execution: { exitCod
 }
 
 /** The tool call as the debug log names it, for any applied action. */
-export function appliedToolCallLabel(applied: { kind: string; path?: string; revertedEntryId?: string; to?: string; subject?: string; command?: string; cwd?: string; tool?: string; server?: string }): string {
+export function appliedToolCallLabel(applied: { kind: string; path?: string; revertedEntryId?: string; to?: string; subject?: string; command?: string; cwd?: string; tool?: string; server?: string; text?: string }): string {
   if (applied.kind === 'external') return `${applied.tool}({"server":"${applied.server}"})`
+  if (applied.kind === 'reminder') return `create_reminder({"text":${JSON.stringify(applied.text)}})`
   return applied.kind === 'write' ? `write_file({"path":"${applied.path}"})`
     : applied.kind === 'revert' ? `undo_action({"id":"${applied.revertedEntryId}"})`
     : applied.kind === 'email' ? `send_email({"to":"${applied.to}","subject":"${applied.subject}"})`

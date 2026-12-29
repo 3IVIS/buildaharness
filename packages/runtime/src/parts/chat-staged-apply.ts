@@ -8,6 +8,7 @@ import type { ShellExecutionResult } from './approval-kinds'
 import type { ChatUndoLog, UndoLogEntry } from './chat-undo-log'
 import type { HostedAction, StagedActionHost, StagedActionRecord } from './chat-staged-actions'
 import { workspaceSnapshot } from './file-changes'
+import { partialDeliveryOf, type PartialDelivery } from './partial-delivery'
 import { assertRealPathInWorkspace, resolveInWorkspace } from './workspace-path'
 
 /** What `apply` returns: the record, plus what the action produced. */
@@ -15,8 +16,9 @@ export type StagedApplyResult<Delivery = unknown> =
   | ({ kind: 'write' } & Extract<StagedActionRecord, { kind: 'write' }> & { previousContent?: string })
   | ({ kind: 'shell' } & Extract<StagedActionRecord, { kind: 'shell' }> & { execution: ShellExecutionResult })
   | ({ kind: 'revert' } & Extract<StagedActionRecord, { kind: 'revert' }>)
-  | ({ kind: 'email' } & Extract<StagedActionRecord, { kind: 'email' }> & { delivery: Delivery })
+  | ({ kind: 'email' } & Extract<StagedActionRecord, { kind: 'email' }> & { delivery?: Delivery; partial?: PartialDelivery })
   | ({ kind: 'external' } & Extract<StagedActionRecord, { kind: 'external' }> & { output: string })
+  | ({ kind: 'reminder' } & Extract<StagedActionRecord, { kind: 'reminder' }>)
 
 export interface StagedApplyOptions<Delivery = unknown> {
   /** A host that owns approval: it makes the file changes and runs the command, by id, in place of the backend and `executeShell`. */
@@ -27,6 +29,8 @@ export interface StagedApplyOptions<Delivery = unknown> {
   sendEmail?: (message: { to: string; subject: string; body: string; cc?: string; bcc?: string }) => Promise<Delivery>
   /** Calls an approved outside tool. Absent: a staged call cannot be applied. */
   callExternal?: (url: string, tool: string, input: Record<string, unknown>) => Promise<string>
+  /** Saves an approved reminder. Absent: a staged reminder cannot be applied. */
+  createReminder?: (text: string, due: string | null) => Promise<unknown>
 }
 
 export interface StagedApplyPorts {
@@ -103,14 +107,26 @@ export async function applyStagedRecord<Delivery = unknown>(
     const message: { to: string; subject: string; body: string; cc?: string; bcc?: string } = { to: record.to, subject: record.subject, body: record.body }
     if (record.cc) message.cc = record.cc
     if (record.bcc) message.bcc = record.bcc
-    const delivery = await options.sendEmail(message)
-    return { ...record, delivery }
+    try {
+      return { ...record, delivery: await options.sendEmail(message) }
+    } catch (error) {
+      // Sent to some: the action counts as carried out, so its record goes and no later yes (or restart) can send it again.
+      const partial = partialDeliveryOf(error)
+      if (!partial) throw error
+      return { ...record, partial }
+    }
   }
 
   if (record.kind === 'external') {
     if (!options.callExternal) throw new Error(`Cannot apply a staged tool call ("${id}") — no tool servers are set up`)
     // No undo entry: what a server did cannot be taken back from here.
     return { ...record, output: await options.callExternal(record.url, record.tool, JSON.parse(record.input) as Record<string, unknown>) }
+  }
+
+  if (record.kind === 'reminder') {
+    if (!options.createReminder) throw new Error(`Cannot apply a staged reminder ("${id}") — no reminder store was provided`)
+    await options.createReminder(record.text, record.due ?? null)
+    return record
   }
 
   // The record is a plain file on disk: an unknown or malformed one must never fall through to being run as a command.

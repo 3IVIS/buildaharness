@@ -785,4 +785,4 @@ export { routineDocumentMarkdown } from './routines/document.js'
 export { parseConversationImport, parseMemoryImport, IMPORT_LIMITS, type MemoryImport, type ImportedMessage } from './import-files.js'
 
 // What a message-level approval lists, worded once for both surfaces.
-export { describePlannedActions, approvalReasonWithPlan, type PlannedAction, type PlannedActionsView } from './planned-actions.js'
+export { describePlannedActions, approvalReasonWithPlan, readPlannedActions, type PlannedAction, type PlannedActionsView } from './planned-actions.js'

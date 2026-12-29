@@ -74,8 +74,9 @@ export const chatParts = [
     description: 'The web addresses a person typed themselves, kept so that only these (and the ones a search returned) may be turned into a fetch capability through a signing proxy: the model cannot fetch an address it invented or lifted from untrusted page text. Remembers http and https addresses in a message without the sentence punctuation that trails them; keeps the newest 500.',
     kind: 'code',
     role: 'helper',
-    implementation: { import: RUNTIME, exports: ['createUserUrlRegistry', 'MAX_REMEMBERED_URLS'], types: ['UserUrlRegistry'] },
+    implementation: { import: RUNTIME, exports: ['createUserUrlRegistry', 'addressesIn', 'MAX_REMEMBERED_URLS'], types: ['UserUrlRegistry'] },
     operations: [
+      { export: 'addressesIn', description: 'Every http(s) address in a text, without the sentence punctuation that trails it.', input: obj({ text: str }, ['text']), code: [], output: anything },
       { export: 'createUserUrlRegistry', description: 'A registry that keeps the newest `max` addresses.', input: obj({ max: num }), code: [], returns: 'UserUrlRegistry' },
       { export: 'createUserUrlRegistry', method: 'remember', description: 'Record every http(s) address found in a message the person typed.', input: obj({ text: str }, ['text']), code: [] },
       { export: 'createUserUrlRegistry', method: 'has', description: 'Whether this address, normalised, was typed by the person.', input: obj({ url: str }, ['url']), code: [], output: bool },
@@ -89,9 +90,11 @@ export const chatParts = [
     description: 'The two reminder tools a model can call, `create_reminder` and `list_reminders`, and running them over a reminder store.',
     kind: 'code',
     role: 'helper',
-    implementation: { import: RUNTIME, exports: ['CREATE_REMINDER_TOOL', 'LIST_REMINDERS_TOOL', 'REMINDER_TOOLS', 'executeReminderToolWith', 'reminderToolsWithClock', 'localDateTime'] },
+    implementation: { import: RUNTIME, exports: ['CREATE_REMINDER_TOOL', 'LIST_REMINDERS_TOOL', 'REMINDER_TOOLS', 'executeReminderToolWith', 'reminderToolsWithClock', 'localDateTime', 'reminderLine', 'reminderFields'] },
     operations: [
       { export: 'executeReminderToolWith', description: 'Run one reminder tool; the result is the text for the model.', input: obj({ toolName: str, input: obj() }, ['toolName', 'input']), code: [code('store', 'The reminder store.', 'ReminderStore'), optional('clock', 'The time now, for an app that shows due reminders; a due time is then kept.')], output: str },
+      { export: 'reminderLine', description: "A reminder's text as one line.", input: obj({ text: str }, ['text']), code: [], output: str },
+      { export: 'reminderFields', description: 'What create_reminder was asked to keep, checked: the text as one line and the due time.', input: obj({ input: obj() }, ['input']), code: [optional('clock', 'The time now; a due time is then read.')], output: anything },
     ],
     ports: [{ name: 'store', type: 'ReminderStore', description: 'Where reminders are kept.', required: true }],
     effects: effects('reversible', ['one record per created reminder, in the reminder store']),

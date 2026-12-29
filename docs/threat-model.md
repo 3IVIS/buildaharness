@@ -8,9 +8,15 @@ The disclosure process is in [`../SECURITY.md`](../SECURITY.md). Everything up t
 the assistant.
 
 The one-line version: **the assistant runs a large language model that can be
-wrong or adversarially steered, so every action with a real-world effect is either
-staged for explicit human approval or contained to a narrow, declared surface.**
+wrong or adversarially steered, so writing a file, running a command, sending an email
+and calling an outside tool that changes things are staged for explicit human approval.**
 The model's *text* is never trusted to be safe on its own.
+
+**`web_search` and `fetch_url` run without approval until private material is in the conversation**
+(file contents, command output, an outside tool's or mail output, an attachment). After that a
+search, and a fetch of an address the user did not type and no search returned, wait for a yes
+(boundary 1a). **A hostile web page can still get saved facts, reminders or the user's typed words
+sent out without asking.**
 
 ## Assets
 
@@ -58,7 +64,62 @@ wrapper, so it holds regardless of which backend drives the tool loop.
 - Enforced: `stagePendingAction` / `applyPendingAction` (`file-tools.ts`).
 - Tested: `file-tools.test.ts`, `assistant.test.ts` (approval/decline flow).
 
-On the desktop the approval is also owned outside the page (boundary 10).
+On the desktop the approval is also owned outside the page (boundary 10). The CLI prints the
+whole change of a proposed write before asking, with control and invisible characters written
+out, and "don't ask again" says what it covers (a folder for writes, the recipients for email).
+
+`create_reminder` normally runs without approval. A reminder's text is shown to the model again
+in later sessions, so once a turn has read content from outside (a web page, a file, command
+output, an outside tool, mail, recalled history or an attachment) it is staged like the other
+actions. Where it cannot be staged (no workspace folder, or the `claude-cli` backend, whose tools
+run in a subprocess) it is refused. Reminder text is kept to one line and given to the model
+marked as data. Facts about the user and lasting rules are read from what the user typed, not
+from the text of attached files.
+
+- Enforced: `beginTurn` / `checkToolPolicy` (`agent-loop.ts`), `fromTypedTextOnly`
+  (`turn-interpreter.ts`), `activeRemindersView` (`packages/runtime/src/parts/fact-memory-service.ts`),
+  `wholeApprovalReason` (`action-approval-service.ts`), `rememberLabel` (`approval-memory.ts`).
+- Tested: `attack-fixes.test.ts`, `cli.test.ts`.
+
+### 1a. Web requests after private material need a yes
+
+A search query and a URL are chosen by the model, so either can carry what the model has read. Once
+a conversation has had any of these in context, in this turn or an earlier one:
+
+- the contents of a file (`read_file`, the files of an app's project, the supervisor's reads);
+- the output of a shell command or of an outside (MCP) tool;
+- what a mail tool returned;
+- an attachment or picture on a message;
+
+then every `web_search` waits for approval, and `fetch_url` waits unless the user typed that exact
+address or a search in this conversation returned it. **Email counts**: it is content from outside
+that is also private.
+
+**These do not count** (owner's decision, 2026-12-29): web search results, fetched pages, saved facts
+and reminders, summaries of earlier sessions, an app's own notes or plan, and a directory listing
+(file names, not contents).
+
+The request shows the whole query or address, is never remembered by "don't ask again", and a
+trusted plan does not cover it. This holds across restarts (the record is kept with the assistant's
+memory until the conversation is cleared or deleted); a conversation with history and no record,
+from an earlier version, is taken to hold private material. `dangerouslySkipPermissions` turns this
+off with every other approval.
+
+Where nothing can ask, a request that would need a yes is refused instead: the planning chat (no
+approve button), items of a batch lookup, the supervisor's investigation, and the `claude-cli`
+backend. Under `claude-cli` in the CLI the refusal is made by
+the tool gate, which now **fails closed** for these two tools when it is configured but cannot
+answer. The gate is still a check inside the tool server, not a boundary against another local
+process (open limitations). The desktop `claude-cli` backend has no gate, so it is not given
+`fetch_url` (and has no `web_search`).
+
+Routines do not go through this rule: the Routines chat has no tools, and a routine's own search
+and fetch steps send the query or address written in the routine, which no model changes at run
+time. Check them when turning a routine on.
+
+- Enforced: `WebGate` (`web-gate.ts`), `noteToolOutput` / `checkToolPolicy` / `stageWebCall` (`agent-loop.ts`),
+  `closedTools` (`packages/runtime/src/parts/tool-gate-client.ts`).
+- Tested: `attack-fixes.test.ts`, `parts/tool-gate-closed.test.ts`.
 
 ### 2. A classifier failure fails safe, not open
 
@@ -100,7 +161,10 @@ unconditional; the *flagging* is a speed bump, not a filter:
   itself an LLM reading hostile text, and on any error or unparseable reply it
   returns "not flagged".
 
-Content is always still returned to the model, flagged or not.
+Content is always still returned to the model, flagged or not. `read_file` and `list_directory`
+results are **not** wrapped, although a file in the workspace may hold text someone else wrote.
+The wrapping asks the model to treat text as data; it does not stop a model that follows it anyway.
+What leaves the machine afterwards is held by boundary 1a.
 
 - Enforced: `wrapUntrusted` (`packages/runtime/src/parts/untrusted.ts`) and
   `detectInjectionLikelyWithLLM` (`trust-tagging.ts`; the MCP server wraps the same way and has no word-list check of its own).
@@ -265,11 +329,11 @@ Decision 6. Reporting one of these as a vulnerability will get a pointer here.
   the desktop app uses the keychain (and falls back to its settings file for the proxy
   token, search key and GitHub token on a machine with no usable keychain). Protect those
   files with filesystem permissions.
-- **Prompt injection that only changes the model's words is not "handled".** The
-  boundary is at *effects*: injected text can make the assistant say something
-  wrong, but it cannot make it write a file, run a command, or reach a
-  non-allowlisted host without the same staging + approval every other action
-  gets. The `<untrusted_external_content>` tagging and the model's injection check are
+- **Prompt injection that only changes the model's words is not "handled".** Injected
+  text can make the assistant say something wrong. It cannot by itself write a file, run a
+  command or send an email, which stay staged for approval. It **can** make the assistant search or
+  fetch without asking while no private material is in context (open limitations).
+  The `<untrusted_external_content>` tagging and the model's injection check are
   defense-in-depth, not a claimed filter.
 - **The browser build sends keys directly to the provider.** `/chat`, `/write` and `chat-ui`
   in a plain tab put the user's key in `localStorage` and call the provider's API
@@ -282,6 +346,19 @@ Decision 6. Reporting one of these as a vulnerability will get a pointer here.
 These are known weaknesses in the current code that we have not closed. Treat them as
 real when deciding how to deploy.
 
+- **A hostile web page can get saved notes or the user's words sent out without asking.** A
+  fetched page or search result does not by itself make later web requests ask, and saved facts,
+  reminders, session summaries and whatever the user typed are in the model's context. A page that
+  steers the model can have it put any of those in a search query or a URL, with no prompt. The same
+  is true of file names from a directory listing. Keep web access off if that matters.
+- **What else can leave without approval.** An outside tool the user marked as only reading gets its
+  arguments without asking, whatever the conversation holds. Fetching an address a search returned,
+  or one the user typed, tells that server it was fetched, and which result was chosen tells a
+  little. Redirects of an allowed address are followed. Writing tools outside the assistant loop
+  (Aielia Write's research and checking jobs) search with queries a model wrote from the article,
+  started by the user. `ASSISTANT_SHELL_NETWORK_ALLOWLIST` governs approved shell commands only.
+- **Outside content from an earlier turn does not make a later reminder ask.** The rule counts
+  what was read in the turn itself; what an earlier turn read is still in the conversation.
 - **DNS rebinding where name lookup cannot be hooked.** In the browser and the
   Cloudflare Worker proxy, `assertPublicHttpUrl` resolves the hostname to check it and
   the HTTP client resolves it again to connect. A hostname whose DNS answers publicly to

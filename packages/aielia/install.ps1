@@ -9,10 +9,11 @@
 # (or $env:AIELIA_INSTALL_DIR\aielia.exe), then adds that directory to the *user* PATH.
 #
 # Idempotent: re-running upgrades in place, or says "already up to date". Refuses to overwrite an
-# unrelated file at the target path unless $env:AIELIA_FORCE = '1' (the `irm | iex` form can't take
+# unrelated file at the target path, or to downgrade a newer aielia, unless $env:AIELIA_FORCE = '1' (the `irm | iex` form can't take
 # parameters, so --force's equivalent is an environment variable).
-# HTTPS only; hard-fails on any other scheme (test-only: $env:AIELIA_INSTALL_ALLOW_INSECURE = '1'
-# together with $env:AIELIA_MANIFEST_URL — never set these in real use).
+# HTTPS only; hard-fails on any other scheme, and the binary is only downloaded from this project's
+# GitHub releases, whatever the manifest says (test-only: $env:AIELIA_INSTALL_ALLOW_INSECURE = '1'
+# together with $env:AIELIA_MANIFEST_URL and $env:AIELIA_INSTALL_ASSET_URL_PREFIX — never set these in real use).
 #
 # Everything lives in Install-Aielia and is only invoked on the last line, so a truncated
 # download can never execute half a script.
@@ -29,6 +30,17 @@ function Install-Aielia {
     if ($Url -like 'https://*') { return }
     if ($allowInsecure -and ($Url -like 'http://*' -or $Url -like 'file://*')) { return }
     throw "Refusing non-HTTPS URL: $Url"
+  }
+
+  # The binary must be <prefix><tag>/<file>. A rewritten manifest carries a matching checksum, so the
+  # checksum alone cannot catch a foreign URL.
+  function Assert-ReleaseUrl([string]$Url) {
+    $prefix = 'https://github.com/3IVIS/buildaharness/releases/download/'
+    if ($allowInsecure -and $env:AIELIA_INSTALL_ASSET_URL_PREFIX) { $prefix = $env:AIELIA_INSTALL_ASSET_URL_PREFIX }
+    $rest = if ($Url.StartsWith($prefix, [StringComparison]::Ordinal)) { $Url.Substring($prefix.Length) } else { '' }
+    if ($rest.Contains('..') -or $rest -notmatch '^([A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+\z') {
+      throw "Refusing a download URL outside ${prefix}: $Url"
+    }
   }
 
   # No release to install (none published yet, a manifest naming a removed release, a network problem).
@@ -79,12 +91,14 @@ function Install-Aielia {
   $tag = [string]$manifest.tag
   $version = [string]$manifest.version
   if (-not $tag.StartsWith('aielia-v')) { Write-Unavailable "the release manifest lists no release (tag: '$tag')"; return }
+  if ($version -notmatch '^\d+\.\d+\.\d+') { Write-Unavailable "the release manifest lists no release (version: '$version')"; return }
   $asset = $manifest.assets.$platformKey
   if (-not $asset -or -not $asset.url) { Write-Unavailable "release $tag has no binary for $platformKey"; return }
   $expected = ([string]$asset.sha256).ToLowerInvariant()
   if ($expected -notmatch '^[0-9a-f]{64}$') { throw "Manifest has no valid sha256 for $platformKey" }
   $assetUrl = [string]$asset.url
   Assert-Https $assetUrl
+  Assert-ReleaseUrl $assetUrl
 
   # Existing file at the target path: upgrade an aielia binary, refuse anything else without AIELIA_FORCE=1.
   if (Test-Path -LiteralPath $target) {
@@ -95,7 +109,13 @@ function Install-Aielia {
         Write-Host "aielia $installed is already installed at $target - up to date."
         return
       }
-      Write-Host "Upgrading aielia $installed -> $version"
+      $newer = [version](($installed -split '[-+]')[0]) -gt [version](($version -split '[-+]')[0])
+      if ($newer -and -not $force) {
+        Write-Host "aielia $installed at $target is newer than the published $version - leaving it. Set `$env:AIELIA_FORCE = '1' and re-run to downgrade."
+        return
+      }
+      $verb = if ($newer) { 'Downgrading' } else { 'Upgrading' }
+      Write-Host "$verb aielia $installed -> $version"
     } elseif (-not $force) {
       throw "$target already exists and is not an aielia binary. Set `$env:AIELIA_FORCE = '1' and re-run to replace it."
     } else {

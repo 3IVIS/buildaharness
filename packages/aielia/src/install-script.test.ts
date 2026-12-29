@@ -75,6 +75,7 @@ for (const shell of SHELLS) describe.skipIf(!supported)(`install.sh under ${shel
           AIELIA_INSTALL_DIR: installDir,
           AIELIA_MANIFEST_URL: `${base}/aielia-latest.json`,
           AIELIA_INSTALL_ALLOW_INSECURE: '1',
+          AIELIA_INSTALL_ASSET_URL_PREFIX: `${base}/`,
           ...env,
         },
       })
@@ -125,6 +126,22 @@ for (const shell of SHELLS) describe.skipIf(!supported)(`install.sh under ${shel
     expect(r.out).toContain('Upgrading aielia 0.3.1 → 0.4.0')
     expect(installedVersion()).toBe('0.4.0')
     expect(spawnSync('ls', ['-A', installDir], { encoding: 'utf8' }).stdout.trim()).toBe('aielia')
+  })
+
+  it('does not downgrade a newer aielia without --force (10 is newer than 9)', async () => {
+    mkdirSync(installDir, { recursive: true })
+    writeFileSync(target(), fakeBinary('0.10.0'))
+    chmodSync(target(), 0o755)
+    publish({ version: '0.9.0' })
+    const kept = await run()
+    expect(kept.code).toBe(0)
+    expect(kept.out).toContain('newer than the published 0.9.0')
+    expect(installedVersion()).toBe('0.10.0')
+
+    const forced = await run(['--force'])
+    expect(forced.code).toBe(0)
+    expect(forced.out).toContain('Downgrading aielia 0.10.0 → 0.9.0')
+    expect(installedVersion()).toBe('0.9.0')
   })
 
   it('rejects a checksum mismatch against the manifest and installs nothing', async () => {
@@ -190,6 +207,36 @@ for (const shell of SHELLS) describe.skipIf(!supported)(`install.sh under ${shel
     const r = await run()
     expect(r.code).not.toBe(0)
     expect(r.out).toContain('non-HTTPS')
+  })
+
+  it('downloads only from this repository\'s releases by default, even when the checksum matches', async () => {
+    publish()
+    const r = await run([], { AIELIA_INSTALL_ASSET_URL_PREFIX: '' })
+    expect(r.code).not.toBe(0)
+    expect(r.out).toContain('refusing a download URL outside https://github.com/3IVIS/buildaharness/releases/download/')
+    expect(existsSync(target())).toBe(false)
+  })
+
+  it('ignores the prefix override unless the test-only insecure switch is set, and refuses paths that climb out', async () => {
+    publish()
+    const manifest = routes['/aielia-latest.json']
+    const release = 'https://github.com/3IVIS/buildaharness/releases/download/'
+    const manifestFile = join(work, 'aielia-latest.json')
+    for (const url of [
+      'https://evil.test/aielia',
+      'https://github.com/evil/buildaharness/releases/download/aielia-v0.4.0/aielia',
+      `${release}../../../../evil/repo/aielia`,
+      `${release}%2e%2e/aielia`,
+      `${release}a/b/aielia`,
+    ]) {
+      writeFileSync(manifestFile, manifest.replace(`${base}/asset`, url))
+      const r = await run([], { AIELIA_MANIFEST_URL: `file://${manifestFile}`, AIELIA_INSTALL_ASSET_URL_PREFIX: '' })
+      expect(r.out, url).toContain('refusing a download URL outside')
+    }
+    // Without the switch the override does nothing (the https-only check stops the run first).
+    const r = await run([], { AIELIA_INSTALL_ALLOW_INSECURE: '', AIELIA_INSTALL_ASSET_URL_PREFIX: 'https://evil.test/' })
+    expect(r.code).not.toBe(0)
+    expect(existsSync(target())).toBe(false)
   })
 
   it('fails clearly when the release has no binary for this platform', async () => {

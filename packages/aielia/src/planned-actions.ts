@@ -6,6 +6,8 @@
 export interface PlannedAction {
   kind: 'reminder' | 'other'
   text: string
+  /** On the last listed entry only, when the list was cut: how many entries are not shown, and how many of those are reminders. */
+  cut?: { actions: number; reminders: number }
 }
 
 export const MAX_PLANNED_ACTIONS = 20
@@ -27,8 +29,12 @@ export function readPlannedActions(value: unknown): PlannedAction[] {
     // One line each: a line break or control character in the text must not look like another entry or another line of the card.
     const text = entry.text.replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim()
     if (!text) continue
+    if (actions.length === MAX_PLANNED_ACTIONS) {
+      const last = actions[MAX_PLANNED_ACTIONS - 1]!
+      last.cut = { actions: (last.cut?.actions ?? 0) + 1, reminders: (last.cut?.reminders ?? 0) + (entry.kind === 'reminder' ? 1 : 0) }
+      continue
+    }
     actions.push({ kind: entry.kind === 'reminder' ? 'reminder' : 'other', text: text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text })
-    if (actions.length === MAX_PLANNED_ACTIONS) break
   }
   return actions
 }
@@ -38,6 +44,12 @@ export function plannedReminderCount(actions: readonly PlannedAction[] | undefin
   return actions?.length ? actions.filter((a) => a.kind === 'reminder').length : undefined
 }
 
+/** What the card says above its note when the list was cut. */
+function cutNotice({ actions, reminders }: { actions: number; reminders: number }): string {
+  const more = `This list is cut: ${actions} more ${actions === 1 ? 'action is' : 'actions are'} not shown.`
+  return reminders ? `${more} ${reminders} ${reminders === 1 ? 'reminder among them' : 'reminders among them'} will not be set.` : more
+}
+
 export interface PlannedActionsView {
   heading?: string
   items: string[]
@@ -45,8 +57,9 @@ export interface PlannedActionsView {
 }
 
 export function describePlannedActions(actions: readonly PlannedAction[]): PlannedActionsView {
+  const cut = actions.at(-1)?.cut
   return actions.length
-    ? { heading: PLANNED_ACTIONS_HEADING, items: actions.map((a) => a.text), note: PLANNED_ACTIONS_NOTE }
+    ? { heading: PLANNED_ACTIONS_HEADING, items: actions.map((a) => a.text), note: cut ? `${cutNotice(cut)} ${PLANNED_ACTIONS_NOTE}` : PLANNED_ACTIONS_NOTE }
     : { items: [], note: NO_PLANNED_ACTIONS_NOTE }
 }
 

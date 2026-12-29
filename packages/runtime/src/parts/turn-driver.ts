@@ -97,6 +97,8 @@ export interface DriverWording {
   approvalLabels(kind: string | undefined): { kindLabel: string; promptText: string }
   /** The three choices every approval prompt offers; "No" last. */
   approvalOptions: DriverSelectOption[]
+  /** The "don't ask again" choice (key `a`) worded for what it would cover. */
+  rememberLabel?(scope: unknown): string
   /** The choices of a staged whole-plan approval; "Decline" last. */
   planApprovalOptions: DriverSelectOption[]
   defaultApprovalReason: string
@@ -297,7 +299,9 @@ export function createTurnDriver<R extends DriverResult, Progress extends { plan
       say(announce)
       return true
     }
-    const decision = await ports.askSelect(question, approvalChoices(wording.approvalOptions, scope !== undefined))
+    const choices = approvalChoices(wording.approvalOptions, scope !== undefined)
+      .map((o) => (o.key === 'a' && wording.rememberLabel ? { ...o, label: wording.rememberLabel(scope) } : o))
+    const decision = await ports.askSelect(question, choices)
     const outcome = approvalOutcome(decision, scope !== undefined)
     if (outcome.remember) ports.approvalMemory.remember(scope)
     return outcome.confirmed

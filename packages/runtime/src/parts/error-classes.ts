@@ -2,6 +2,8 @@
 // specific first and the first match wins. The app says which backends are direct API backends (their own key) and gives the wording that
 // names its proxy and its missing command; the shapes of the errors (a spawn failure, a runtime FlowExecutionError, a failed fetch) are here.
 
+import { CLAUDE_TOO_OLD } from './claude-cli-protocol'
+
 export interface ErrorClassification {
   message: string
   retryable: boolean
@@ -69,6 +71,8 @@ export function createErrorClassifier(options: ErrorClassifierOptions): ErrorCla
       return { message: "This browser's storage for this page is full, so it could not be saved. Delete some chats or free up disk space, then try again.", retryable: true }
     }
     if (hasCode(err, 'ENOENT') && !isNonSpawnSyscall(err)) return { message: options.missingCommand, retryable: false }
+    // A `claude` too old to run safely: its own words say what to do, and trying again cannot help.
+    if (err instanceof Error && err.message === CLAUDE_TOO_OLD) return { message: err.message, retryable: false }
     // An answer that is not what a model service sends (a wrong address, a sign-in page of the network): the parser's words say nothing to a person.
     if (hasName(err, 'FlowExecutionError') && (err as { cause?: { unreadable?: boolean } }).cause?.unreadable) return { message: (err as Error).message, retryable: true }
     if (hasName(err, 'FlowExecutionError') && typeof (err as { cause?: unknown }).cause === 'object') {

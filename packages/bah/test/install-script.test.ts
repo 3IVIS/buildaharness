@@ -75,6 +75,7 @@ for (const shell of SHELLS) describe.skipIf(!supported)(`install.sh under ${shel
           BAH_INSTALL_DIR: installDir,
           BAH_MANIFEST_URL: `${base}/bah/latest.json`,
           BAH_INSTALL_ALLOW_INSECURE: '1',
+          BAH_INSTALL_ASSET_URL_PREFIX: `${base}/`,
           ...env,
         },
       })
@@ -124,6 +125,22 @@ for (const shell of SHELLS) describe.skipIf(!supported)(`install.sh under ${shel
     expect(r.out).toContain('Upgrading bah 0.3.1 → 0.4.0')
     expect(installedVersion()).toBe('bah 0.4.0')
     expect(spawnSync('ls', ['-A', installDir], { encoding: 'utf8' }).stdout.trim()).toBe('bah')
+  })
+
+  it('does not downgrade a newer bah without --force (10 is newer than 9)', async () => {
+    mkdirSync(installDir, { recursive: true })
+    writeFileSync(target(), fakeBinary('0.10.0'))
+    chmodSync(target(), 0o755)
+    publish({ version: '0.9.0' })
+    const kept = await run()
+    expect(kept.code).toBe(0)
+    expect(kept.out).toContain('newer than the published 0.9.0')
+    expect(installedVersion()).toBe('bah 0.10.0')
+
+    const forced = await run(['--force'])
+    expect(forced.code).toBe(0)
+    expect(forced.out).toContain('Downgrading bah 0.10.0 → 0.9.0')
+    expect(installedVersion()).toBe('bah 0.9.0')
   })
 
   it('rejects a checksum mismatch against the manifest and installs nothing', async () => {
@@ -189,6 +206,22 @@ for (const shell of SHELLS) describe.skipIf(!supported)(`install.sh under ${shel
     const r = await run()
     expect(r.code).not.toBe(0)
     expect(r.out).toContain('non-HTTPS')
+  })
+
+  it("downloads only from this repository's releases by default, even when the checksum matches", async () => {
+    publish()
+    const r = await run([], { BAH_INSTALL_ASSET_URL_PREFIX: '' })
+    expect(r.code).not.toBe(0)
+    expect(r.out).toContain('refusing a download URL outside https://github.com/3IVIS/buildaharness/releases/download/')
+    expect(existsSync(target())).toBe(false)
+
+    const manifestFile = join(work, 'latest.json')
+    const release = 'https://github.com/3IVIS/buildaharness/releases/download/'
+    for (const url of ['https://evil.test/bah', `${release}../../../../evil/repo/bah`, `${release}%2e%2e/bah`, `${release}a/b/bah`]) {
+      writeFileSync(manifestFile, routes['/bah/latest.json']!.replace(`${base}/asset`, url))
+      const out = (await run([], { BAH_MANIFEST_URL: `file://${manifestFile}`, BAH_INSTALL_ASSET_URL_PREFIX: '' })).out
+      expect(out, url).toContain('refusing a download URL outside')
+    }
   })
 
   it('fails clearly when the release has no binary for this platform', async () => {

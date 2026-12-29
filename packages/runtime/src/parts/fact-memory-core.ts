@@ -124,7 +124,10 @@ export interface AdmitDecision<F> {
 export function admitCandidate<F extends MemoryFactShape>(candidate: F, gateOn: boolean): AdmitDecision<F> {
   const { judgement, ...bare } = withoutBlankKey(candidate)
   let fact = { origin: 'user', ...bare } as unknown as F
-  if (!gateOn) return { action: 'admit', fact: bare as unknown as F }
+  // With the gate off nothing else is judged, but a claim the model already called instruction-shaped still waits for the person.
+  if (!gateOn) {
+    return judgement?.looksLikeInstruction === true ? { action: 'flag', fact: { ...(bare as unknown as F), flagged: true } } : { action: 'admit', fact: bare as unknown as F }
+  }
   const nonUser = fact.origin !== 'user'
   if (!nonUser && fact.source !== 'model_inferred') return { action: 'admit', fact }
   const j: FactJudgement = judgement ?? {}

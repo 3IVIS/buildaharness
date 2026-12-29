@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { render, screen, cleanup } from '@testing-library/react'
+import { readPlannedActions } from '@buildaharness/aielia'
 import { ApprovalCard } from './ApprovalCard'
 
 afterEach(cleanup)
@@ -25,5 +26,10 @@ describe('the list on the approval card', () => {
   it('adds nothing to a staged action, whose reason is the exact call', () => {
     card(undefined)
     expect(screen.queryByText(/intends to do|could not list/)).toBeNull()
+  })
+
+  it('says the list was cut and how many reminders will not be set', () => {
+    card(readPlannedActions(Array.from({ length: 23 }, (_, i) => ({ kind: 'reminder', text: `thing ${i}` }))))
+    expect(screen.getByText(/This list is cut: 3 more actions are not shown\. 3 reminders among them will not be set\./)).toBeInTheDocument()
   })
 })

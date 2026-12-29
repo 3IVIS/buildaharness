@@ -17,7 +17,7 @@
   "dependencies": {
     "@buildaharness/runtime": "^0.5.0",
     "@hono/node-server": "^1.12.0",
-    "hono": "^4.0.0"
+    "hono": "^4.13.26"
   },
   "peerDependencies": {
     "pg": "^8.11.0"
