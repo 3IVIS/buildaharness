@@ -97,7 +97,7 @@ The `state` dict is shallow-merged over the stored state: top-level keys provide
 
 Posts the payload to the run's `pending_clarification`; the next harness iteration consumes it (constraint-change propagation). Returns `{ "job_id": "...", "clarification_posted": true }`. 404 if the run has no harness state, 409 if it is not currently escalated, 422 if a batched question set is pending and `answers` is missing or fails validation (every question needs an answer, answers must reference known question ids, and a multi-label answer to a single-select question is rejected).
 
-The Mastra runner sidecar also calls three bridge routes that are not part of the public API: `POST /run/fn_ref`, `POST /run/memory_write` and `POST /run/memory_read`. They take no user token; the caller sends `BRIDGE_API_KEY` in the `X-Bridge-Key` header, and without that variable set on the adapter they answer 503.
+The Mastra runner sidecar also calls three bridge routes that are not part of the public API: `POST /run/fn_ref`, `POST /run/memory_write` and `POST /run/memory_read`. They take no user token; the caller sends `BRIDGE_API_KEY` in the `X-Bridge-Key` header, and without that variable set on the adapter they answer 503. The two memory routes also need `X-Memory-Scope` (the organisation of the run, which the adapter puts into the code it gives the runner; 400 without it).
 
 ### `POST /run` body
 
@@ -198,7 +198,7 @@ GET    /.well-known/mcp/{id}.json     (public) MCP tool manifest
 POST   /deploy/a2a/{flow_id}                      Deploy as A2A agent only
 DELETE /deploy/a2a/{flow_id}                      Undeploy A2A only
 GET    /.well-known/agent/{id}.json               (public) AgentCard
-GET    /.well-known/agent.json                    (public) AgentCard, or an array of them when several flows are deployed
+GET    /.well-known/agent.json                    (public) 404 unless A2A_PUBLIC_DIRECTORY=true; then every AgentCard (one, or an array)
 POST   /a2a/{flow_id}/tasks/send                  Submit A2A task
 GET    /a2a/{flow_id}/tasks/{task_id}             Task status
 GET    /a2a/{flow_id}/tasks/{task_id}/events      SSE stream of task events (JWT auth required)

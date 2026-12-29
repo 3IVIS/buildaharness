@@ -21,5 +21,14 @@ The same is available from code: `import { exportDesign } from '@buildaharness/a
 
 ## Release notes
 
+**0.3.0** (same dependencies as 0.2.0). Some designs that 0.2.0 exported are now refused.
+
+- **LangGraph and CrewAI:** two steps of one flow whose ids give the same name in the generated code (`a-b` and `a_b`, `1_x` and `2_x`)
+  are refused. 0.2.0 wrote the export without a word, and in it the second step ran in place of the first. If you exported such a design
+  with 0.2.0, rename one step and export again. Approval of a decision was not affected: it is in the apply flow, whose step ids are fixed.
+- A design with a spending cap (`model.cap_setting`) now says in `warnings` (printed by the command line, and in `export.json`) that the
+  export has no cap. 0.2.0 said so only in the README of the export. `--check` prints no warnings.
+- A design without `model` is exported with the model `gpt-6-luna`. 0.2.0 wrote `gpt-5-mini`, which OpenAI shut down on 2026-12-11.
+
 **0.2.0** (depends on `@buildaharness/flow-spec` ^1.3.0 and `runtime` ^0.5.0): a custom action with `fn` is exported as one code step and its app
 module is copied; harness canvas nodes in a Python-target export call the node service. The description in `package.json` now names Mastra; it reaches npm with the next release.

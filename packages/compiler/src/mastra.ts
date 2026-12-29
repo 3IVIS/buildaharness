@@ -6,6 +6,7 @@
 import { mastraMapStep, mastraNodeStep, withCodeNodes, type CodeNodesImport } from './registered-nodes.js'
 import { agentHasTools, checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
+import { oneLine } from './emit.js'
 import { parseExpression, toJavaScript, terminationKeyword } from './expression.js'
 import { acts, hasControlState } from './harness-wiring.js'
 import { dumps, get, isName, lookup, replaceAll, repr, splitOnce, str, truthy } from './python.js'
@@ -58,7 +59,7 @@ const propertyName = (name: string) => (isName(name) ? name : dumps(name))
 const property = (object: string, name: string) => (isName(name) ? `${object}.${name}` : `${object}[${dumps(name)}]`)
 
 /** Text for a comment: one line, and unable to close a block comment. */
-const note = (value: unknown) => ['\r', '\n', ' ', ' '].reduce((text, end) => replaceAll(text, end, ' '), replaceAll(str(value), '*/', '* /'))
+const note = (value: unknown) => oneLine(str(value))
 
 /** A numeric setting, which is written into code as it is. */
 const num = (value: unknown, fallback: number) => String(typeof value === 'number' ? value : fallback)
@@ -262,7 +263,7 @@ function harnessStep(node: Node, vid: string): string {
   const ntype = node.type
   const nid = node.id
   const desc = lookup(HARNESS_DESCRIPTIONS, ntype) ?? ntype
-  return `// Harness node: ${ntype} — ${desc}
+  return `// Harness node: ${note(ntype)} — ${note(desc)}
 // State-transparent: receives the full accumulated state and passes it through.
 // Harness side-effects (evidence, world model, etc.) run via the fn_ref bridge.
 const ${vid}Step = createStep({
@@ -707,7 +708,8 @@ ${merge}
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
     const _resp = await fetch(\`\${_adapterUrl}/run/memory_read\`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Bridge-Key': process.env.BRIDGE_API_KEY ?? '' },
+      headers: { 'Content-Type': 'application/json', 'X-Bridge-Key': process.env.BRIDGE_API_KEY ?? '',
+                 'X-Memory-Scope': globalThis.__bahMemoryScope ?? process.env.BUILDAHARNESS_MEMORY_NAMESPACE ?? '' },
       body: JSON.stringify({ store_id: ${dumps(store_id)}, key: _key }),
     })
     if (!_resp.ok) {
@@ -754,7 +756,8 @@ ${merge}
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
     const _resp = await fetch(\`\${_adapterUrl}/run/memory_write\`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Bridge-Key': process.env.BRIDGE_API_KEY ?? '' },
+      headers: { 'Content-Type': 'application/json', 'X-Bridge-Key': process.env.BRIDGE_API_KEY ?? '',
+                 'X-Memory-Scope': globalThis.__bahMemoryScope ?? process.env.BUILDAHARNESS_MEMORY_NAMESPACE ?? '' },
       body: JSON.stringify({ store_id: ${dumps(store_id)}, key: _key, value: _value }),
     })
     if (!_resp.ok) {

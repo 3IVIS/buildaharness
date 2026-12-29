@@ -327,6 +327,10 @@ async def invite_member(request: Request, org_id: str, req: MemberInvite, user: 
     ).scalar_one_or_none()
 
     if existing:
+        # Last-admin guard, as when a role is changed.
+        demoted = existing.role == OrgRole.admin.value and req.role != OrgRole.admin.value
+        if demoted and await _admin_count(oid, db) <= 1:
+            raise HTTPException(status_code=409, detail="Cannot demote the last admin of an org")
         existing.role = req.role
         await db.commit()
         return JSONResponse(

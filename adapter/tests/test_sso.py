@@ -194,6 +194,7 @@ async def test_sso_callback_returns_existing_user(client, auth_headers):
         patches[7],
         patches[8],
         patches[9],
+        patch.object(sso_auth, "OIDC_LINK_EXISTING_ACCOUNTS", True),
     ):
         r = await client.get("/auth/sso/callback?code=authcode&state=teststate")
 
@@ -671,8 +672,62 @@ async def test_provision_user_returns_existing(client):
         patches[7],
         patches[8],
         patches[9],
+        patch.object(sso_auth, "OIDC_LINK_EXISTING_ACCOUNTS", True),
     ):
         r1 = await client.get("/auth/sso/callback?code=authcode&state=teststate")
     assert r1.status_code == 200
     # Same user_id — no duplicate created.
     assert r1.json()["user_id"] == original_user_id
+
+
+# ─── Accounts that already exist ─────────────────────────────────────────────
+
+
+async def _sso(client, claims: dict, **settings):
+    patches = [*_patch_sso_callback(claims), *(patch.object(sso_auth, k, v) for k, v in settings.items())]
+    for p in patches:
+        p.start()
+    try:
+        return await client.get("/auth/sso/callback?code=authcode&state=teststate")
+    finally:
+        for p in reversed(patches):
+            p.stop()
+
+
+@pytest.mark.parametrize(
+    ("claims", "link"),
+    [
+        ({"sub": "s", "email": "dee@corp.com"}, False),
+        ({"sub": "s", "email": "dee@corp.com", "email_verified": False}, True),
+        ({"sub": "s", "email": "dee@corp.com", "email_verified": "false"}, True),
+        ({"sub": "s", "preferred_username": "dee@corp.com"}, True),
+    ],
+)
+async def test_sso_does_not_enter_a_password_account_by_email(client, claims: dict, link: bool):
+    r = await client.post("/auth/register", json={"email": "dee@corp.com", "password": "Password1"})
+    assert r.status_code == 201
+    r = await _sso(client, claims, OIDC_LINK_EXISTING_ACCOUNTS=link)
+    assert r.status_code == 403, r.text
+
+
+async def test_sso_refuses_an_unverified_address_for_a_new_account(client):
+    r = await _sso(client, {"sub": "s", "email": "new@corp.com", "email_verified": False})
+    assert r.status_code == 403, r.text
+
+
+async def test_sso_account_signs_in_again_without_linking(client):
+    claims = {"sub": "s", "email": "eve@corp.com"}
+    first = await _sso(client, claims)
+    second = await _sso(client, claims)
+    assert first.status_code == second.status_code == 200
+    assert first.json()["user_id"] == second.json()["user_id"]
+
+
+async def test_sso_group_change_never_removes_the_last_admin(client):
+    claims = {"sub": "s", "email": "fay@corp.com", "org": "solo", "groups": ["admins"]}
+    settings = {"OIDC_ADMIN_GROUPS": {"admins"}, "OIDC_ORG_SLUG_CLAIM": "org"}
+    assert (await _sso(client, claims, **settings)).status_code == 200
+    r = await _sso(client, {**claims, "groups": []}, **settings)
+    token = {"Authorization": f"Bearer {r.json()['token']}"}
+    orgs = (await client.get("/orgs", headers=token)).json()
+    assert [o["role"] for o in orgs if o["name"] == "solo"] == ["admin"]

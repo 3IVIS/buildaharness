@@ -38,7 +38,7 @@ async def test_a_call_without_the_key_is_refused(
 
 async def test_a_call_with_the_key_is_served(client, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BRIDGE_API_KEY", "right")
-    headers = {"X-Bridge-Key": "right"}
+    headers = {"X-Bridge-Key": "right", "X-Memory-Scope": "org-1"}
     written = await client.post("/run/memory_write", json={"store_id": "s", "key": "k", "value": 7}, headers=headers)
     read = await client.post("/run/memory_read", json={"store_id": "s", "key": "k"}, headers=headers)
     assert written.status_code == 200 and read.json() == {"value": 7}
@@ -55,3 +55,4 @@ def test_the_generated_code_sends_the_key() -> None:
     code, _ = compile_mastra({"id": "x", "nodes": nodes, "edges": edges, "memory_stores": stores})
     assert code.count("}/run/") >= 3
     assert code.count("'X-Bridge-Key': process.env.BRIDGE_API_KEY") == code.count("}/run/")
+    assert code.count("'X-Memory-Scope': globalThis.__bahMemoryScope") == 2  # the two memory calls

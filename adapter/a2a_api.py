@@ -3,7 +3,7 @@ A2A (Agent-to-Agent) protocol endpoints.
 
 Discovery (public — no auth):
   GET  /.well-known/agent/{flow_id}.json  → AgentCard for a deployed flow
-  GET  /.well-known/agent.json            → AgentCard for the first/only deployment
+  GET  /.well-known/agent.json            → every AgentCard, only with A2A_PUBLIC_DIRECTORY=true
 
 Task API (JWT auth required):
   POST /a2a/{flow_id}/tasks/send          → create + start a task (returns Task object)
@@ -26,6 +26,7 @@ task_id == job_id — maps directly onto the Job rows in run_api's Postgres stor
 
 import asyncio
 import json as _json
+import os
 import uuid
 from datetime import UTC, datetime
 
@@ -188,12 +189,13 @@ async def agent_card_default(
     request: Request,
     db: AsyncSession = Depends(get_session),
 ) -> dict | list:
-    """Return the AgentCard for the single deployed flow, or a list if multiple exist.
+    """The directory of deployed agents, for an operator who wants one (A2A_PUBLIC_DIRECTORY=true).
 
-    Convenience endpoint for single-flow deployments.  If multiple flows are
-    deployed, returns an array of AgentCard objects so clients can discover all
-    agents from one URL.
+    It lists every tenant's agents to anyone, so it is off unless set: then it returns the single AgentCard, or an
+    array of them. Without it, an agent is found at /.well-known/agent/{flow_id}.json.
     """
+    if os.getenv("A2A_PUBLIC_DIRECTORY", "false").lower() != "true":
+        raise HTTPException(status_code=404, detail="Use /.well-known/agent/{flow_id}.json")
     rows = (await db.execute(select(A2ADeployment))).scalars().all()
     if not rows:
         raise HTTPException(status_code=404, detail="No A2A agents deployed")

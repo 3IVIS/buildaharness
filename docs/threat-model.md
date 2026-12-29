@@ -1,9 +1,11 @@
-# Threat model — the personal assistant
+# Threat model — the personal assistant and the adapter server
 
 This is the trust model for `@buildaharness/aielia` (a.k.a. Aielia) and
-its browser/desktop surfaces. It describes what the assistant defends against, how,
+its browser/desktop surfaces, and, in [its own section](#the-adapter-server), for the adapter API that
+runs FlowSpecs. It describes what each defends against, how,
 and — just as importantly — what it explicitly does **not** try to defend against.
-The disclosure process is in [`../SECURITY.md`](../SECURITY.md).
+The disclosure process is in [`../SECURITY.md`](../SECURITY.md). Everything up to "The adapter server" is about
+the assistant.
 
 The one-line version: **the assistant runs a large language model that can be
 wrong or adversarially steered, so every action with a real-world effect is either
@@ -318,6 +320,64 @@ real when deciding how to deploy.
   holding the proxy secret or a valid token can spend the configured provider keys.
 - **`ASSISTANT_DANGEROUSLY_SKIP_PERMISSIONS=1` (or `true`) disables approval prompts** for staged
   actions by design. Do not set it outside a throwaway environment.
+
+## The adapter server
+
+The adapter turns a FlowSpec into code and runs most of it **inside its own process** (LangGraph, CrewAI, Microsoft
+Agent Framework); Mastra code runs in the runner sidecar's `vm` context. That process holds every secret of the
+deployment (`JWT_SECRET`, the database URL, provider keys, service keys).
+
+**Adversary:** any registered user, who may submit any FlowSpec. Registration is open unless the deployment closes
+it in front of the adapter.
+
+**What stands between a flow and code execution** is code generation alone; there is no sandbox around the Python.
+
+- Before any code is written, `prepare_for_codegen` (`adapter/codegen_guard.py`, and its twin
+  `packages/compiler/src/codegen-guard.ts`, which every compiler runs) holds names and references to a character set,
+  numbers and booleans to their type, conditions to a small grammar, text settings to one line, and refuses a setting
+  whose JSON value is of the wrong kind.
+- Independently, the compilers write flow values as quoted literals, or through `emit.ts` where they stand in a
+  comment, docstring, number or name.
+- `packages/compiler/src/fuzz-injection.test.ts` gives every setting every JSON shape and breakout texts, with the
+  guard on and with it switched off, and requires that the marker never appears as code. It covers the flows and
+  settings listed in `fuzz-flows.ts`; a new compiler setting needs an entry there. It is testing, not a proof.
+
+Until 2026-12-29 a text setting written as a list or object passed the guard unchecked, and any user could run Python
+in the adapter process. **A server that ran earlier code with users you do not trust should be treated as
+compromised: rotate every secret its environment held, and check its database.**
+
+**Other boundaries**
+
+- *Which Python a flow may call:* `fn_ref` and local tools only from `rag_utils` and `EXTRA_CALLABLE_MODULES`
+  (`flow_modules.py`). A listed module is trusted with anything a flow passes it.
+- *The platform's database:* the `sql_query` tool runs a flow's SQL against `SQL_TOOL_DATABASE_URL` only, and is
+  refused when that is unset or is the platform's database or account. The check compares the URLs; it cannot see that
+  two host names are one server. Give it a read-only account on a database that holds nothing private to any one user:
+  **every user of the server shares it.** (With SQLite, SQL can `ATTACH` other files the process can read: use a
+  server database.)
+- *Server settings:* an MCP tool's `mcp_server_url` can name only a variable ending in `_MCP_URL`.
+- *Flow memory* (`memory_write` / `memory_read`, Redis): keys carry the organisation of the run. Members of one
+  organisation share them, across flows.
+- *Langfuse scores:* read and written only for traces of the caller's own jobs.
+- *SSO:* does not sign in to a password account with the same email unless `OIDC_LINK_EXISTING_ACCOUNTS=true`, and
+  refuses an address the provider marks unverified.
+- *Agent discovery:* a deployed agent's card is public to whoever knows its flow id. The list of all agents is off
+  unless `A2A_PUBLIC_DIRECTORY=true`.
+
+**Open limitations of the server**
+
+- Generated code runs with the adapter's full environment and network. A sandbox (separate process or container
+  without the secrets) is not built.
+- Qdrant collections are **not** separated by organisation: a flow can search any collection by naming it. Treat what
+  is in Qdrant as readable by every user.
+- The built-in Slack and GitHub tools (LangGraph), LLM keys and the harness services act with the server's own
+  credentials for any user's flow.
+- SSO's organisation claim joins the organisation of that *name*; a user can create an organisation of a name before
+  the first SSO user arrives. Create your organisations first. The id token's signature is not verified (it is read
+  from the token endpoint over TLS), and the CSRF state check is skipped when Redis is unreachable.
+- The Mastra runner accepts unauthenticated calls when no `MASTRA_RUNNER_API_KEY` is set, and its `vm` context is
+  not a security boundary. Keep it on the internal network with the key set. Flow code there can read
+  `BRIDGE_API_KEY`, which reaches every organisation's flow memory through the bridge.
 
 ## Verification
 

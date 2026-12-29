@@ -200,6 +200,8 @@ NESTED = [[EVIL]]
     "node",
     [
         {"type": "llm_call", "output_key": NESTED},
+        {"type": "llm_call", "label": NESTED},
+        {"type": "llm_call", "description": NESTED},
         {"type": "llm_call", "fail_branch": {"target": NESTED}},
         {"type": "transform", "mode": "fn_ref", "fn_ref": NESTED},
         {"type": "memory_write", "store_id": NESTED},
@@ -215,7 +217,7 @@ def test_a_nested_value_where_a_name_belongs_is_refused(node: dict[str, Any]) ->
 
 def test_spec_values_are_never_written_as_code(tmp_path: Path) -> None:
     nodes: list[dict[str, Any]] = [
-        {"id": "l", "type": "llm_call", "label": NESTED},
+        {"id": "l", "type": "llm_call", "label": EVIL},
         {"id": "t", "type": "tool_invoke", "tool_id": "s"},
         {"id": "h", "type": "hitl_breakpoint", "timeout_seconds": None, "prompt": EVIL},
         {"id": "g", "type": "agent_role", "config": {"agent_ref": "a"}},
@@ -223,10 +225,10 @@ def test_spec_values_are_never_written_as_code(tmp_path: Path) -> None:
     code, _ = compile_mastra(
         flow(
             nodes,
-            name=NESTED,
+            name=EVIL,
             tools={"s": {"tool_ref": "s", "source": "local", "description": EVIL}},
-            agents=[{"id": "a", "role": NESTED}],
-            state_schema={"type": "object", "properties": {"p": {"type": "string", "description": NESTED}}},
+            agents=[{"id": "a", "role": EVIL}],
+            state_schema={"type": "object", "properties": {"p": {"type": "string", "description": EVIL}}},
         )
     )
     parses(code, tmp_path)

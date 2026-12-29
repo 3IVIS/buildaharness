@@ -21,6 +21,8 @@ only when its own state holds `control_state: 'BLOCKED'`).
 
 Every compiler first runs `checkShape` and `prepareForCodegen` (`codegen-guard.ts`, the twin of
 `adapter/codegen_guard.py`, which the API's validator uses): flow values are written into code that gets executed.
+Where a value stands outside a quoted literal (comment, docstring, number, name) the compiler checks it again with
+`emit.ts`; `fuzz-injection.test.ts` (`FUZZ_FULL=1` for every text) tests both layers, with `fuzz-flows.ts` as input.
 
 `*.golden.test.ts` requires the output to equal the golden files for every flow in `flows/` and
 `packages/compiler/fixtures/flows/`. `UPDATE_GOLDENS=1 pytest adapter/tests/test_export_golden.py` rewrites them.

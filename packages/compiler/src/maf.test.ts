@@ -155,53 +155,6 @@ const CASES: Case[] = [
     "sha256": "09c829c999f1b31ac2e36cd6de3045d0e8ca261d5964e1065ba2ce1452dfb9aa"
   },
   {
-    "name": "input_map and output_map that are not objects",
-    "spec": {
-      "id": "f",
-      "nodes": [
-        {
-          "id": "in",
-          "type": "input"
-        },
-        {
-          "id": "t",
-          "type": "tool_invoke",
-          "input_map": [
-            "a.b"
-          ],
-          "output_map": "out"
-        },
-        {
-          "id": "s",
-          "type": "subgraph",
-          "flow_ref": "other-flow",
-          "input_map": [
-            "x"
-          ]
-        }
-      ],
-      "edges": [
-        {
-          "from": "in",
-          "to": "t"
-        },
-        {
-          "from": "t",
-          "to": "s"
-        }
-      ]
-    },
-    "contains": [
-      "    result = await None(**['a.b'])\n    return 'out'",
-      "    # subgraph: flow_ref='other-flow'\n    # from other_flow_flow import run_flow as _sub_run\n    # return _sub_run(['x'])\n    raise NotImplementedError(\"\"\"Subgraph other-flow not wired \u2014 see comment above\"\"\")"
-    ],
-    "warnings": [
-      "tool_invoke 't': tool_id='' not in tools registry \u2014 stub emitted",
-      "subgraph 's': compile flow_ref='other-flow' separately and call its run_flow() function"
-    ],
-    "sha256": "26559543c9143ec6135aef1a0f641d5a038746b25fe2593db3c4f5e056a8aa13"
-  },
-  {
     "name": "an MCP tool used by an agent, and one nobody implements",
     "spec": {
       "id": "f",
@@ -1106,7 +1059,7 @@ const CASES: Case[] = [
         {
           "id": "g",
           "type": "control_state",
-          "harness_config": "unused"
+          "harness_config": {}
         }
       ],
       "edges": [
@@ -1147,7 +1100,7 @@ const CASES: Case[] = [
       "# \u2500\u2500\u2500 Harness state (node service)"
     ],
     "warnings": [],
-    "sha256": "aba2dbfadf7628394b473595cd8f4eefcdec4ded68d6dbec249a967efa185b2f"
+    "sha256": "762552333170bcf33f64afc493cc9e4d5f5ccab7a9e58b545f00ffe301ae4323"
   },
   {
     "name": "names that exist on every JavaScript object",
@@ -1270,6 +1223,9 @@ const CASES: Case[] = [
 ]
 
 const WRONG: Record<string, RawSpec> = {
+  'an input_map that is a list': { id: 'f', nodes: [{ id: 't', type: 'tool_invoke', input_map: ['a.b'] }] },
+  'an output_map that is text': { id: 'f', nodes: [{ id: 't', type: 'tool_invoke', output_map: 'out' }] },
+  'a harness_config that is text': { id: 'f', nodes: [{ id: 'g', type: 'control_state', harness_config: 'unused' }] },
   "tool_approval=human without an agent_ref string": {
     "id": "f",
     "nodes": [

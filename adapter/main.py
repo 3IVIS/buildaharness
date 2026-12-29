@@ -45,7 +45,7 @@ Endpoints
   GET  /prompts               → list Langfuse-managed prompts (for canvas picker)
   GET  /prompts/{name}        → versions + preview for a specific prompt
 
-  GET  /.well-known/agent.json              → default AgentCard (public)
+  GET  /.well-known/agent.json              → every AgentCard, only with A2A_PUBLIC_DIRECTORY=true
   GET  /.well-known/agent/{flow_id}.json    → AgentCard for specific flow (public)
   GET  /.well-known/mcp/{flow_id}.json      → MCP tool manifest (public)
   POST /a2a/{flow_id}/tasks/send            → create + start A2A task

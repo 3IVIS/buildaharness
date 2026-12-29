@@ -15,10 +15,14 @@ Covered:
   seed_eval_templates()  — no-op in TESTING mode (called twice → still no-op)
 """
 
+import uuid
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from db import Job, User
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -74,11 +78,28 @@ async def _cleanup_job(db_engine, job_id: str = "eval-test-job") -> None:
         await db.commit()
 
 
+async def _own_job_with_trace(db_engine, email: str, trace_id: str) -> None:
+    async with async_sessionmaker(db_engine, expire_on_commit=False)() as db:
+        user = (await db.execute(select(User).where(User.email == email))).scalar_one()
+        db.add(Job(id=str(uuid.uuid4()), user_id=user.id, runtime="langgraph", status="done", trace_id=trace_id))
+        await db.commit()
+
+
+async def test_another_users_trace_is_not_found(client, auth_headers, db_engine):
+    await _own_job_with_trace(db_engine, "ci@example.com", "trace-mine")
+    r = await client.post("/auth/register", json={"email": "other@example.com", "password": "Password1"})
+    other = {"Authorization": f"Bearer {r.json()['token']}"}
+    assert (await client.get("/eval/scores?trace_id=trace-mine", headers=other)).status_code == 404
+    score = {"trace_id": "trace-mine", "name": "faithfulness", "value": 0}
+    assert (await client.post("/eval/score", json=score, headers=other)).status_code == 404
+
+
 # ── POST /eval/score ──────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
-async def test_score_returns_204(client, auth_headers):
+async def test_score_returns_204(client, auth_headers, db_engine):
+    await _own_job_with_trace(db_engine, "ci@example.com", "trace-xyz")
     r = await client.post(
         "/eval/score",
         json={
@@ -92,7 +113,8 @@ async def test_score_returns_204(client, auth_headers):
 
 
 @pytest.mark.asyncio
-async def test_score_with_observation_id(client, auth_headers):
+async def test_score_with_observation_id(client, auth_headers, db_engine):
+    await _own_job_with_trace(db_engine, "ci@example.com", "trace-xyz")
     r = await client.post(
         "/eval/score",
         json={
@@ -287,7 +309,8 @@ async def test_list_templates_requires_auth(client):
 
 
 @pytest.mark.asyncio
-async def test_get_scores_returns_empty_in_test_mode(client, auth_headers):
+async def test_get_scores_returns_empty_in_test_mode(client, auth_headers, db_engine):
+    await _own_job_with_trace(db_engine, "ci@example.com", "trace-abc")
     r = await client.get("/eval/scores?trace_id=trace-abc", headers=auth_headers)
     assert r.status_code == 200, r.text
     body = r.json()
