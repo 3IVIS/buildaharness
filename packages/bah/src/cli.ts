@@ -47,15 +47,13 @@ Exit code: 0 done (and every case passes), 1 a case failed or the project cannot
 export async function main(argv: string[], write: (t: string) => void = (t) => void process.stdout.write(t), fail: (t: string) => void = (t) => void process.stderr.write(t)): Promise<number> {
   const [command, path] = argv
   if (command === 'gateway') {
-    if (argv.includes('--help') || argv.includes('-h')) {
-      write(`${GATEWAY_USAGE}\n`)
+    // only the gateway's own arguments: the server's may well hold -h
+    const own = argv.includes('--') ? argv.slice(0, argv.indexOf('--')) : argv
+    if (own.includes('--help') || own.includes('-h')) {
+      write(`${argv[1] === 'mcp' ? MCP_USAGE : GATEWAY_USAGE}\n`)
       return 0
     }
     if (argv[1] === 'mcp') {
-      if (argv.includes('--help') && !argv.includes('--')) {
-        write(`${MCP_USAGE}\n`)
-        return 0
-      }
       return runMcpGateway(argv.slice(2), { stdin: process.stdin, stdout: process.stdout, note: (line) => fail(`${line}\n`) })
     }
     const started = await startGateway(argv.slice(1), { note: (line) => write(`${line}\n`) })

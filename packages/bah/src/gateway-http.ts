@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { Gateway } from './gateway.js'
 
-const MAX_BODY = 64 * 1024
+const MAX_BODY = 1024 * 1024
 
 export interface RunningGateway {
   port: number

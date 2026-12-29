@@ -38,11 +38,13 @@ class Gateway:
     def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         request = urllib.request.Request(
             self.url + path,
-            data=json.dumps(body).encode("utf-8"),
+            data=json.dumps(body, default=repr).encode("utf-8"),
             headers={"authorization": f"Bearer {self.token}", "content-type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(request, timeout=self.timeout) as response:  # noqa: S310 - a local URL the person gave
+        # Never through a proxy from the environment: it would be sent the token, and its answer would stand for the gateway's.
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(request, timeout=self.timeout) as response:  # noqa: S310 - a local URL the person gave
             return json.loads(response.read().decode("utf-8"))
 
     def check(self, tool: str, input: Any = None) -> tuple[bool, str]:
