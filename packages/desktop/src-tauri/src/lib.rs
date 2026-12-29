@@ -213,6 +213,8 @@ fn confirm_with_user(app_handle: &tauri::AppHandle, title: &str, message: String
     .title(title)
     .kind(MessageDialogKind::Warning)
     .buttons(MessageDialogButtons::OkCancelCustom(accept.to_string(), "Cancel".to_string()));
+  // A window closed to the tray (routines) is hidden: a dialog over it may never be seen.
+  background::show_main(app_handle);
   if let Some(window) = app_handle.get_webview_window("main") {
     dialog = dialog.parent(&window);
   }
@@ -222,7 +224,11 @@ fn confirm_with_user(app_handle: &tauri::AppHandle, title: &str, message: String
 /// A question about an action Aielia is about to take, one at a time, so dialogs never stack up behind each other.
 fn confirm_action(app_handle: &tauri::AppHandle, title: &str, message: &str, accept: &str) -> Result<bool, String> {
   static ASKING: Mutex<()> = Mutex::new(());
-  let _asking = ASKING.try_lock().map_err(|_| "Nothing was done: another action is waiting for confirmation.".to_string())?;
+  let _asking = ASKING.try_lock().map_err(|_| {
+    // bring the question that is waiting back into view
+    background::show_main(app_handle);
+    "Nothing was done: another action is waiting for confirmation.".to_string()
+  })?;
   Ok(confirm_with_user(app_handle, title, message.to_string(), accept))
 }
 
@@ -526,11 +532,18 @@ async fn run_claude_prompt_with_file_tools(
   .map_err(|e| format!("Internal error running claude: {e}"))?
 }
 
+/// For a `claude` too old to know `--setting-sources`. The same words as CLAUDE_TOO_OLD in runtime's claude-cli-protocol.ts, which the page matches.
+const CLAUDE_TOO_OLD: &str = "Your `claude` command is too old for this app: it does not know --setting-sources. Update Claude Code (run `claude update`), then try again.";
+
 /// What to report when `claude` exits with a failure. With `--output-format json` the CLI reports some failures (a logged-out session:
 /// "Not logged in · Please run /login") as `{"is_error":true,"result":"..."}` on stdout and leaves stderr empty, so reading stderr alone lost the
 /// reason. Order: stderr, then the `result` in the JSON on stdout, then the exit status. Mirrors `claudeFailureMessage` in aielia's claude-cli-prompt.ts.
 fn claude_failure_message(stdout: &str, stderr: &str, status: &str) -> String {
   let err = stderr.trim();
+  // Not retried without the flag: it is what keeps a folder's project settings, and their hooks, out.
+  if err.contains("unknown option") && err.contains("--setting-sources") {
+    return CLAUDE_TOO_OLD.to_string();
+  }
   if !err.is_empty() {
     return err.to_string();
   }
@@ -1478,6 +1491,12 @@ mod claude_failure_message_tests {
     assert_eq!(claude_failure_message("{\"is_error\":true,\"result\":\"Not logged in · Please run /login\"}", "", "exit status: 1"), "Not logged in · Please run /login");
     assert_eq!(claude_failure_message("not json", "", "exit status: 2"), "claude exited with status exit status: 2");
     assert_eq!(claude_failure_message("", "", "exit status: 1"), "claude exited with status exit status: 1");
+  }
+
+  #[test]
+  fn an_old_claude_without_setting_sources_is_told_to_update() {
+    assert_eq!(claude_failure_message("", "error: unknown option '--setting-sources'\n", "exit status: 1"), super::CLAUDE_TOO_OLD);
+    assert_eq!(claude_failure_message("", "error: unknown option '--other'", "exit status: 1"), "error: unknown option '--other'");
   }
 }
 

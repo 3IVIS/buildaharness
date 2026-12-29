@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   answerClaudeToolGate, buildClaudeMcpConfig, buildClaudePlainArgs, buildClaudePrompt, buildClaudeStreamArgs, claudeFailureMessage,
-  createClaudeStreamReader, parseClaudeCliOutput, primaryModelFromUsage, stripClaudeMcpToolPrefix, stripJsonCodeFence,
+  createClaudeStreamReader, parseClaudeCliOutput, primaryModelFromUsage, stripClaudeMcpToolPrefix, stripJsonCodeFence, CLAUDE_TOO_OLD,
 } from './claude-cli-protocol'
+import { ClaudeHostClient, type ClaudeHost } from './claude-cli-host-client'
+import { createErrorClassifier } from './error-classes'
 
 describe('claude_cli_protocol', () => {
   it('builds the prompt: bare single message, framed history, fallback system text', () => {
@@ -90,6 +92,29 @@ describe('project settings', () => {
       expect(args[args.indexOf('--setting-sources') + 1]).toBe('user')
       expect(args.indexOf('--setting-sources')).toBeGreaterThanOrEqual(0)
       expect(args.indexOf('--setting-sources')).toBeLessThan(args.indexOf('--'))
+    }
+  })
+})
+
+describe('a claude too old for --setting-sources', () => {
+  it('is told to update, and only for that option', () => {
+    expect(claudeFailureMessage('', "error: unknown option '--setting-sources'\n", 1)).toBe(CLAUDE_TOO_OLD)
+    expect(claudeFailureMessage('', "error: unknown option '--other'", 1)).toBe("error: unknown option '--other'")
+  })
+
+  it('reaches the person through a desktop host that rejects with a bare string, with and without tools', async () => {
+    const host: ClaudeHost = {
+      runPlain: () => Promise.reject(CLAUDE_TOO_OLD),
+      runWithTools: () => Promise.reject(CLAUDE_TOO_OLD),
+      cancel: () => {},
+      newRequestId: () => 'r',
+    }
+    const client = new ClaudeHostClient({ host, fileTools: true })
+    const classify = createErrorClassifier({ directApiBackends: [], missingCommand: 'm', proxyRejected: 'r', proxyUnavailable: 'u', proxyError: 'e', proxyUnreachable: 'x' })
+    const tool = { name: 't', description: 'd', inputSchema: {} } as never
+    for (const call of [client.callChatSync([{ role: 'user', content: 'hi' }]), client.callChatStructured([{ role: 'user', content: 'hi' }], [tool])]) {
+      const error = await call.catch((e: unknown) => e)
+      expect(classify(error, 'claude-cli')).toEqual({ message: CLAUDE_TOO_OLD, retryable: false })
     }
   })
 })

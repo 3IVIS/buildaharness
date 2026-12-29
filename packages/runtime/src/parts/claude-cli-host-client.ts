@@ -3,7 +3,7 @@
 // of the reply and the fence stripping are the shared protocol, so both clients turn a transcript into a prompt and read its reply identically.
 // DEVELOPER TESTING ONLY, as the other client: not for end users and not with anyone else's credentials.
 import type { ChatMessage, ChatOptions, ILLMClient, LLMStructuredResponse, ToolDefinition, ToolStepEvent } from '../llm-client'
-import { buildClaudePrompt, parseClaudeCliOutput, stripJsonCodeFence } from './claude-cli-protocol'
+import { buildClaudePrompt, CLAUDE_TOO_OLD, parseClaudeCliOutput, stripJsonCodeFence } from './claude-cli-protocol'
 
 export interface ClaudeHostCall {
   systemPrompt: string
@@ -38,6 +38,9 @@ export interface ClaudeHostClientOptions {
   stagedResponse?: (recordJson: string) => LLMStructuredResponse
 }
 
+// A host may reject with a bare string (a Tauri command does), which the error classifier cannot read; this one must reach the person.
+const asHostError = (error: unknown): unknown => (error === CLAUDE_TOO_OLD ? new Error(CLAUDE_TOO_OLD) : error)
+
 const modelOf = (options: ChatOptions): string | null => options.model?.trim() || null
 
 export class ClaudeHostClient implements ILLMClient {
@@ -60,6 +63,8 @@ export class ClaudeHostClient implements ILLMClient {
     let stdout: string
     try {
       stdout = await this.options.host.runPlain({ systemPrompt, prompt, model: modelOf(options), requestId })
+    } catch (error) {
+      throw asHostError(error)
     } finally {
       signal?.removeEventListener('abort', onAbort)
     }
@@ -75,7 +80,9 @@ export class ClaudeHostClient implements ILLMClient {
     }
     if (!this.options.fileTools) throw new Error(this.options.unavailableMessage ?? 'ClaudeHostClient does not support tool calls unless fileTools is enabled')
     const { systemPrompt, prompt } = buildClaudePrompt(messages)
-    const outcome = await this.options.host.runWithTools({ systemPrompt, prompt, model: modelOf(options) }, options.onToolStep)
+    const outcome = await this.options.host.runWithTools({ systemPrompt, prompt, model: modelOf(options) }, options.onToolStep).catch((error: unknown) => {
+      throw asHostError(error)
+    })
     if (outcome.stagedAction && this.options.stagedResponse) return this.options.stagedResponse(outcome.stagedAction)
     const { reply, usage } = parseClaudeCliOutput(outcome.stdout)
     if (usage) options.onUsage?.(usage)

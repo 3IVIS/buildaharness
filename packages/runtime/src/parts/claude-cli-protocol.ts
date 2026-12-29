@@ -110,9 +110,16 @@ export function parseClaudeCliOutput(stdout: string): ParsedClaudeCliOutput {
   }
 }
 
+/**
+ * What a `claude` too old to know `--setting-sources` is answered with. The call is not retried without the flag: it is what keeps a
+ * folder's project settings, and their hooks, out. The desktop host says the same words (lib.rs).
+ */
+export const CLAUDE_TOO_OLD = 'Your `claude` command is too old for this app: it does not know --setting-sources. Update Claude Code (run `claude update`), then try again.'
+
 /** What to say when `claude` exits with a failure: stderr first, then the `result` of an `is_error` object on stdout, then the exit code. */
 export function claudeFailureMessage(stdout: string, stderr: string, code: number | string | null): string {
   const err = stderr.trim()
+  if (/unknown option\W+--setting-sources/i.test(err)) return CLAUDE_TOO_OLD
   if (err) return err
   try {
     const data = JSON.parse(stdout.trim()) as { result?: unknown; is_error?: unknown }
