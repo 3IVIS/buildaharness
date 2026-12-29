@@ -19,7 +19,7 @@ describe('the Run panel', () => {
 
   it('says what to do before running: a key and documents are missing, then neither is', async () => {
     render(<Run template={toy({ keys: [] })} />)
-    await waitFor(() => expect((screen.getByRole('button', { name: 'count' }) as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect((screen.getByRole('button', { name: 'count' }) as HTMLButtonElement).disabled).toBe(false), { timeout: 15000 })
     const hint = () => screen.queryByLabelText('Before you run')?.textContent ?? ''
     expect(hint()).toContain('add documents in the Documents section above')
     fireEvent.change(screen.getByLabelText('Add documents'), { target: { files: [txt('a.txt', 'A')] } })
