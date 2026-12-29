@@ -681,7 +681,7 @@ await closeCases()
   const guide = pop.locator('details.provider-guide')
   await guide.locator('summary').click()
   const gtext = await guide.innerText()
-  check(/How to get a OpenRouter key/.test(gtext) && (await guide.locator('a[href="https://openrouter.ai/keys"]').count()) === 1 && /spending limit/i.test(gtext), 'P2: choosing a provider shows how to get its key: steps, where to make it, and for OpenRouter how to set a spending limit')
+  check(/How to get your OpenRouter key/.test(gtext) && (await guide.locator('a[href="https://openrouter.ai/keys"]').count()) === 1 && /spending limit/i.test(gtext), 'P2: choosing a provider shows how to get its key: steps, where to make it, and for OpenRouter how to set a spending limit')
   await provider.selectOption('deepseek')
   check((await pop.locator('details.provider-guide a[href="https://platform.deepseek.com/api_keys"]').count()) === 1, 'P2: the guide follows the provider chosen (DeepSeek)')
   if ((await pop.getByLabel('Key').count()) === 1) {
