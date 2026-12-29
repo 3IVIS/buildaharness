@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { vi, describe, it, expect } from 'vitest'
 import { addTurnToSpend, createSpendMeter, EMPTY_SPEND_STATE, SpendBusyError, SpendCapReachedError, SpendNotSavedError, withSpendCap, type SpendStore } from './spend'
 import { createCapMeter, createCappedClient } from './parts/capped-client'
 import { estimateCostUsd } from './pricing'
@@ -155,5 +155,21 @@ describe('the price of a listed model', () => {
     const usage = { inputTokens: 1e6, outputTokens: 1e6 }
     for (const id of ['gpt-6-luna-pro', 'gpt-4.1-nano-2', 'gpt-4o-audio-preview', 'gpt-4o-mini-realtime-preview']) expect(estimateCostUsd(id, usage)).toBeUndefined()
     for (const id of ['gpt-4o', 'openai/gpt-4o', 'gpt-4o-2024-08-06', 'gpt-4o:free', 'gpt-4.1-mini-2025-04-14']) expect(estimateCostUsd(id, usage)).toBeDefined()
+  })
+})
+
+describe('a page that may not take a lock', () => {
+  it('still saves the total, and allows the next capped call', async () => {
+    vi.stubGlobal('navigator', { locks: { request: () => Promise.reject(new Error('SecurityError')) } })
+    try {
+      const saved = new Map<string, unknown>()
+      const store = { getSetting: async (k: string) => saved.get(k), setSetting: async (k: string, v: unknown) => void saved.set(k, v) }
+      const meter = await createSpendMeter(store, { inputPerMTok: 1, outputPerMTok: 1 } as never)
+      await meter.record({ inputTokens: 10, outputTokens: 10, costUsd: 0.25 }, 'x')
+      expect(saved.get('spend:total-usd')).toBe(0.25)
+      expect(() => meter.assertWithinCap(1)).not.toThrow()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

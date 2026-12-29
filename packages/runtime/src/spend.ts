@@ -173,10 +173,19 @@ const storeQueues = new WeakMap<SpendStore, Promise<unknown>>()
 function underLock<T>(store: SpendStore, name: string, work: () => Promise<T>): Promise<T> {
   if (store.withLock) return store.withLock(name, work)
   const locks = (globalThis as { navigator?: { locks?: { request<R>(name: string, callback: () => Promise<R>): Promise<R> } } }).navigator?.locks
-  if (locks) return locks.request(name, work)
-  const run = (storeQueues.get(store) ?? Promise.resolve()).then(work)
-  storeQueues.set(store, run.then(() => undefined, () => undefined))
-  return run
+  const queued = (): Promise<T> => {
+    const run = (storeQueues.get(store) ?? Promise.resolve()).then(work)
+    storeQueues.set(store, run.then(() => undefined, () => undefined))
+    return run
+  }
+  if (!locks) return queued()
+  // Where the page may not take a lock (Firefox in a sandboxed frame) the save still has to happen, or every further capped call
+  // is refused. `ran` keeps a failure of the work itself from running it a second time.
+  let ran = false
+  return (async () => locks.request(name, () => { ran = true; return work() }))().catch((e: unknown) => {
+    if (ran) throw e
+    return queued()
+  })
 }
 
 export async function createSpendMeter(store: SpendStore, pricing: ModelPricing, keys: SpendStoreKeys = DEFAULT_KEYS): Promise<SpendMeter> {
