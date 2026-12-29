@@ -9,6 +9,26 @@
   },
   "sites": [
     {
+      "id": "untrusted-closing-tag-lookalikes",
+      "file": "packages/runtime/src/parts/untrusted-wrap.ts",
+      "line": 21,
+      "decides": "which characters may sit inside a disguised closing tag of the untrusted wrapper",
+      "inputs": null,
+      "batch": null,
+      "rationale": "Unicode character classes (invisible, control, space, slashes), not words",
+      "class": "A"
+    },
+    {
+      "id": "priced-model-id-suffix",
+      "file": "packages/runtime/src/pricing.ts",
+      "line": 47,
+      "decides": "whether a model id is a listed id with a date, -latest or router variant suffix",
+      "inputs": null,
+      "batch": null,
+      "rationale": "the fixed shape of a model identifier",
+      "class": "A"
+    },
+    {
       "id": "markdown-escape",
       "file": "packages/runtime/src/parts/document-export.ts",
       "line": 179,
@@ -763,6 +783,8 @@
     }
   ],
   "scanBaseline": {
+    "packages/runtime/src/parts/untrusted-wrap.ts": 1,
+    "packages/runtime/src/pricing.ts": 1,
     "packages/aielia/src/planner/operations.ts": 6,
     "packages/aielia/src/activity-log.ts": 1,
     "packages/runtime/src/parts/tool-loop.ts": 1,

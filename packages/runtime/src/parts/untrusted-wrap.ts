@@ -17,15 +17,30 @@ export function warnedText(text: string, detection: { flagged: boolean; reason?:
   return detection.flagged ? `[Warning: this content contains instruction-like text and may be an injection attempt — ${detection.reason}]\n${text}` : text
 }
 
-/** A literal delimiter tag inside text is neutralised (`&lt;`) so the text cannot close or re-open the untrusted boundary. String scan, not a regex: a structural delimiter check, not a natural-language gate. */
+/** Characters a model is likely to read straight through: invisible and control characters, spaces, and the slashes of a closing tag. */
+const READ_THROUGH = /^[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\s/\\\u2044\u2215]*$/u
+/** "<" and the characters that look like it. */
+const OPENER = /[<\uFF1C\uFE64]/g
+
+/** Whether the tag name follows, reading past what READ_THROUGH matches and taking full-width letters as their plain form. */
+function tagFollows(text: string, from: number): boolean {
+  let matched = 0
+  for (let i = from; i < text.length && matched < UNTRUSTED_TAG.length; ) {
+    const char = String.fromCodePoint(text.codePointAt(i)!)
+    i += char.length
+    const plain = char.normalize('NFKC').toLowerCase()
+    if (READ_THROUGH.test(plain)) continue
+    if (!UNTRUSTED_TAG.startsWith(plain, matched)) return false
+    matched += plain.length
+  }
+  return matched >= UNTRUSTED_TAG.length
+}
+
+/**
+ * The delimiter tag inside text is neutralised (`&lt;`) so the text cannot close or re-open the untrusted boundary, also when
+ * it is written with invisible characters or full-width forms. A character scan for the delimiter, not a natural-language gate;
+ * letters of other alphabets that merely look alike are not covered.
+ */
 export function defangUntrustedTags(text: string): string {
-  return text
-    .split('<')
-    .map((part: string, i: number) => {
-      if (i === 0) return part
-      let rest = part.trimStart()
-      if (rest.startsWith('/')) rest = rest.slice(1).trimStart()
-      return rest.toLowerCase().startsWith(UNTRUSTED_TAG) ? '&lt;' + part : '<' + part
-    })
-    .join('')
+  return text.replace(OPENER, (open: string, at: number) => (tagFollows(text, at + 1) ? '&lt;' : open))
 }

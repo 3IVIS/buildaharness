@@ -1,3 +1,4 @@
+import type { PlannedAction } from './planned-actions.js'
 import type { ClaimRefusal } from '@buildaharness/runtime'
 import type { NextStepSuggestion } from './next-step-proposer.js'
 import type { RiskState, LayerActivityEvent, AskQuestion, TaskStatus } from '@buildaharness/harness'
@@ -82,6 +83,11 @@ export interface AssistantTurnResult {
   harnessSkipped?: boolean
   /** Structured harness telemetry for a "Why?" disclosure — the step sequence and verification confidence, not free-text reasoning. */
   trace?: AssistantTrace
+  /**
+   * Set on a message-level `needs_approval` only (nothing has run yet): what the assistant intends to do if approved, empty when
+   * it could not list it. A staged action has none: its `reason` shows the exact call.
+   */
+  plannedActions?: PlannedAction[]
   /** Set only when `needs_approval` was triggered by a `write_file`/`run_shell_command`/`send_email` tool call — pass back into `turn(message, { approved, pendingActionId })` to apply or discard it. */
   pendingActionId?: string
   /** Which kind of action `pendingActionId` refers to — a write shows path + content preview, a shell command shows the exact command + resolved cwd, an email shows recipient + subject + body, a batch confirmation shows the projected remaining search count, a revert (staged only via /undo-action, never by the model) shows which paths will be restored/removed. */

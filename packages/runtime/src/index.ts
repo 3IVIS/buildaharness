@@ -21,7 +21,7 @@ export type { ModelPriceUsd, ModelPricing } from './pricing'
 export { withSideCallPolicy, isTransientFailure, SIDE_CALL_HEDGE_AFTER_MS, SIDE_CALL_TIMEOUT_MS } from './hedging'
 export type { SideCallPolicyOptions } from './hedging'
 export {
-  createSpendMeter, withSpendCap, SpendCapReachedError, estimateInputTokens, withEstimatedInput,
+  createSpendMeter, withSpendCap, SpendCapReachedError, SpendNotSavedError, SpendBusyError, estimateInputTokens, withEstimatedInput,
   checkSpendCap, addTurnToSpend, EMPTY_SPEND_STATE, readSpendCap, estimateRun, describeEstimate } from './spend'
 export type { SpendMeter, SpendSnapshot, SpendStore, SpendStoreKeys, CountedUsage, SpendCapOptions, SpendCapConfig, SpendState, SpendCapCheck, SpendCapHints, PlannedCalls } from './spend'
 export type { MappedItem } from './executors/map-nodes'
@@ -135,7 +135,7 @@ export type { FileLogOptions } from './parts/change-log-files'
 export { chatUndoCodec } from './parts/change-log-chat-format'
 export type { ChatUndoCodecOptions } from './parts/change-log-chat-format'
 export type { Subject, ChangeEntry, LogRecord, ChangeLogStore, ChangeLog, ChangePreview, ChangeResult, UndoPreview, UndoOutcome, UndoRefusal, WholeStepResult } from './parts/change-log'
-export { fileSubject, workspaceSnapshot, diffSnapshots, snapshotEntries, shellUndoOutcome, revertPlanOf, looksBinary, SNAPSHOT_MAX_FILE_BYTES, SNAPSHOT_MAX_FILES, SNAPSHOT_EXCLUDED_DIRS } from './parts/file-changes'
+export { fileSubject, workspaceSnapshot, diffSnapshots, snapshotEntries, shellUndoOutcome, revertPlanOf, looksBinary, SNAPSHOT_MAX_FILE_BYTES, SNAPSHOT_MAX_FILES, SNAPSHOT_EXCLUDED_DIRS, SNAPSHOT_EXCLUDED_MAX_ENTRIES } from './parts/file-changes'
 export type { WorkspaceSnapshot, WorkspaceDiff, ShellUndoOutcome, RevertPlan, RevertibleEntry } from './parts/file-changes'
 export { listDocuments, readDocument, documentModelInput, documentJudgeParts, excludingGate, escapeFileName, unescapeFileName, DOCUMENT_DEFAULT_EXTENSIONS, DOCUMENT_DEFAULT_SKIP_FOLDERS } from './parts/documents'
 export type { DocumentRef, DocumentText, DocumentGate, DocumentExtractor, DocumentFolder, DocumentListing, DocumentRead } from './parts/documents'

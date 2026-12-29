@@ -78,6 +78,8 @@ interface Staged {
   ids: string[]
   /** Message-level requests: a fingerprint of the message (never its words: this outlives the conversation) → the id its approval is claimed under. */
   gates: Record<string, string>
+  /** Message fingerprint → how many reminders the list on its approval card holds. Absent when no list was shown. */
+  reminders?: Record<string, number>
 }
 
 /** A message-level request that nothing is kept of any more (the data was deleted): refused like a gone action. */
@@ -121,6 +123,11 @@ export class PendingApprovals {
   async gateOf(sessionId: string, userMessage: string): Promise<string | undefined> {
     const gate = gateFor(await this.staged(sessionId), userMessage)
     return gate ?? (this.asked.has(`${sessionId}\n${userMessage}`) ? UNKNOWN_GATE : undefined)
+  }
+
+  /** The number of reminders on the list the person was shown for this message; undefined when none was. */
+  async shownReminders(sessionId: string, userMessage: string): Promise<number | undefined> {
+    return (await this.staged(sessionId)).reminders?.[fingerprintPassage(userMessage)]
   }
 
   async gateStands(sessionId: string, userMessage: string, gate: string): Promise<boolean> {
@@ -181,10 +188,14 @@ export class PendingApprovals {
   }
 
   /** A message waits for a yes before anything is done with it. */
-  async gated(sessionId: string, userMessage: string, since?: number): Promise<boolean> {
+  async gated(sessionId: string, userMessage: string, since?: number, shownReminders?: number): Promise<boolean> {
     const stands = await this.listed(sessionId, async (staged) => {
       if (since !== undefined && staged.revoked !== since) return false
-      await this.ports.memory.set(listKey(sessionId), { ...staged, gates: { ...staged.gates, [fingerprintPassage(userMessage)]: `gate-${globalThis.crypto.randomUUID()}` } } satisfies Staged)
+      const key = fingerprintPassage(userMessage)
+      const reminders = { ...staged.reminders }
+      if (shownReminders === undefined) delete reminders[key]
+      else reminders[key] = shownReminders
+      await this.ports.memory.set(listKey(sessionId), { ...staged, reminders: Object.keys(reminders).length ? reminders : undefined, gates: { ...staged.gates, [key]: `gate-${globalThis.crypto.randomUUID()}` } } satisfies Staged)
       return true
     })
     this.asked.add(`${sessionId}\n${userMessage}`)

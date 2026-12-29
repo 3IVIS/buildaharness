@@ -15,7 +15,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.app_identity`](#partsapp_identity) | code / wiring | Who an app is, as data: id, name, version, environment prefix and earlier storage names. |
 | [`parts.app_paths`](#partsapp_paths) | code / wiring | Where an app keeps its data and settings in the user's home. |
 | [`parts.app_session`](#partsapp_session) | code / wiring | The app-to-screen interface: an app declares named actions with typed input; a screen or command line starts them, follows their events and answers their decisions and questions. |
-| [`parts.approval`](#partsapproval) | code / wiring | Approval bound to what was shown: an action is staged and previewed, and applied only against the fingerprint of that preview. |
+| [`parts.approval`](#partsapproval) | code / wiring | Approval bound to what was shown: an action is staged and previewed, and applied only against the fingerprint of that preview: what would be done and what was shown. |
 | [`parts.approval_gate`](#partsapproval_gate) | code / wiring | The deterministic gate that decides whether a turn's message-level risk needs a person's approval: a risk that could not be assessed asks, high asks, a bulk reminder asks, the rest is allowed. The decision is recomputed from the signals, never read from a boolean the model supplied. Abandoning a plan takes effect only when a plan really is active. The words of each reason are the app's. |
 | [`parts.approval_kinds`](#partsapproval_kinds) | code / wiring | Ready kinds of action for approval: write a file in a workspace, run a shell command in it. |
 | [`parts.approval_resolution`](#partsapproval_resolution) | code / helper | What an app keeps while it resolves staged actions by id after a yes in the conversation: a guard that refuses a second overlapping resolution of one id, the record of what was carried out (so a reply claiming an action can be checked against it), where the request now being approved began, the output of recent commands (a long one cut in the middle), the sessions where network containment refused a command, and the wording of a decline, a chain summary, the prompt for the next action of a chain, the containment note and a batch decline. Also the replies to a carried-out write, undo or email (what was done, never a diff), the status line of a command, the debug-log name of any applied action, the running token total and whether an earlier message of a paused loop proposed a staged tool. |
@@ -591,7 +591,7 @@ session.resolve(decision.id, { choice: 'approve', fingerprint: decision.fingerpr
 
 ## parts.approval
 
-Approval bound to what was shown: an action is staged and previewed, and applied only against the fingerprint of that preview.
+Approval bound to what was shown: an action is staged and previewed, and applied only against the fingerprint of that preview: what would be done and what was shown.
 
 - **Import:** `@buildaharness/runtime`: `createApprovals`, `memoryStore`, `fileStore`, `chatPendingCodec`, `NotAppliedError`, `MAYBE_APPLIED_WARNING`
 - **Types:** `Shown`, `Pending`, `ActionKind`, `ApplyContext`, `PendingStore`, `ApproveResult`, `Approvals`, `FileStoreOptions`, `ChatPendingCodecOptions`
@@ -627,7 +627,7 @@ const r = await approvals.approve(p.id, p.fingerprint)                  // what 
 ```
 
 - **A kind:** `parse` (the stored record is untrusted), `preview` (no effects; returns `shown` and `basis`), `apply`, and optionally `lockKey` and `maybeAppliedWarning`.
-- **Binding:** the fingerprint is SHA-256 of `{kind, payload, basis}`, so a kind must put into `basis` every state that must not move. Approval also asks again when a warning appears that was not shown, or the action stops being reversible. `get` and `list` compute the preview afresh; a stored preview is never shown for a record that can be approved.
+- **Binding:** the fingerprint is SHA-256 of `{kind, payload, basis, shown}` (`shown`: summary, details, warnings, reversible, items; plus origin and the number of unknown outcomes), so a kind must put into `basis` every state that must not move, and `preview` must word the same state the same way (no clock, relative time or random id, or it can never be approved; the order of warnings and items does not matter). A listed item that has gone does not void the approval as long as the other words are unchanged, and one listed since is never applied by it. The fixed preview of `trusted_by_conversation` is left out of the hash, so records stored for it keep their fingerprint. `get` and `list` compute the preview afresh; a stored preview is never shown for a record that can be approved.
 - **Items:** only ids that were shown are applied, and of those only the ones the preview still lists. Newly listed ones are not applied.
 - **Results:** `applied` (with `next` for a chain), `refused` (`unknown`, `in_progress`, `changed` with the new preview, `invalid`), `not_applied` (the kind threw `NotAppliedError`, or the signal had aborted; still pending), `outcome_unknown` (any other throw).
 - **May have happened:** after `outcome_unknown` the record is pending again with a warning and a new fingerprint, so only a new approval carrying the warning runs it. A claim left by a process that ended is never run; `recover(id)` makes it approvable with the same warning, and must only be called when nothing else can still be running it.
@@ -687,7 +687,7 @@ const r = await approvals.approve(p.id, p.fingerprint)                  // what 
 ```
 
 - **A kind:** `parse` (the stored record is untrusted), `preview` (no effects; returns `shown` and `basis`), `apply`, and optionally `lockKey` and `maybeAppliedWarning`.
-- **Binding:** the fingerprint is SHA-256 of `{kind, payload, basis}`, so a kind must put into `basis` every state that must not move. Approval also asks again when a warning appears that was not shown, or the action stops being reversible. `get` and `list` compute the preview afresh; a stored preview is never shown for a record that can be approved.
+- **Binding:** the fingerprint is SHA-256 of `{kind, payload, basis, shown}` (`shown`: summary, details, warnings, reversible, items; plus origin and the number of unknown outcomes), so a kind must put into `basis` every state that must not move, and `preview` must word the same state the same way (no clock, relative time or random id, or it can never be approved; the order of warnings and items does not matter). A listed item that has gone does not void the approval as long as the other words are unchanged, and one listed since is never applied by it. The fixed preview of `trusted_by_conversation` is left out of the hash, so records stored for it keep their fingerprint. `get` and `list` compute the preview afresh; a stored preview is never shown for a record that can be approved.
 - **Items:** only ids that were shown are applied, and of those only the ones the preview still lists. Newly listed ones are not applied.
 - **Results:** `applied` (with `next` for a chain), `refused` (`unknown`, `in_progress`, `changed` with the new preview, `invalid`), `not_applied` (the kind threw `NotAppliedError`, or the signal had aborted; still pending), `outcome_unknown` (any other throw).
 - **May have happened:** after `outcome_unknown` the record is pending again with a warning and a new fingerprint, so only a new approval carrying the warning runs it. A claim left by a process that ended is never run; `recover(id)` makes it approvable with the same warning, and must only be called when nothing else can still be running it.
@@ -1084,11 +1084,11 @@ Small mechanics around the model calls and page reads of a service: a model clie
 
 A model client with a spending cap in dollars and a record of what each type of call cost.
 
-- **Import:** `@buildaharness/runtime`: `createCapMeter`, `createCappedClient`, `textModelOf`, `withCallType`, `callTypeByOpening`, `UnpricedModelError`, `SpendCapReachedError`, `createSpendMeter`, `withSpendCap`, `estimateInputTokens`, `withEstimatedInput`, `readSpendCap`, `estimateRun`, `describeEstimate`
+- **Import:** `@buildaharness/runtime`: `createCapMeter`, `createCappedClient`, `textModelOf`, `withCallType`, `callTypeByOpening`, `UnpricedModelError`, `SpendCapReachedError`, `SpendNotSavedError`, `SpendBusyError`, `createSpendMeter`, `withSpendCap`, `estimateInputTokens`, `withEstimatedInput`, `readSpendCap`, `estimateRun`, `describeEstimate`
 - **Types:** `CapMeter`, `CallType`, `UnpricedPolicy`, `SpendMeter`, `TextModelOptions`
 - **Model calls:** 0 itself; it counts and refuses the calls made through it. **Approval:** none. **Effects:** reversible; stores: spend total and totals by type, under two settings keys
 - **Ports it needs:** `store` (SettingsStore, required): Totals survive a restart only with a persistent one.; `inner` (ILLMClient, required): The model client being capped.
-- **Failure:** closed. Once the total reaches the cap no call starts. A model with no known price is counted at the highest known price (never as free) and, under `refuse`, refused after its first call. A call in flight is not cut off, and a client that reports no usage is not counted. Throws: `SpendCapReachedError`, `UnpricedModelError`.
+- **Failure:** closed. Once the total reaches the cap no call starts. A model with no known price is counted at the highest known price (never as free) and, under `refuse`, refused after its first call. A call in flight is not cut off, so the total can end above the cap. A client that reports no usage is counted by the size of the request and reply. Calls run side by side only when they fit under the cap. After a failed save no capped call starts until saving works. Throws: `SpendCapReachedError`, `UnpricedModelError`, `SpendNotSavedError`, `SpendBusyError`.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
 | Operation | What it does | Input | Output |
@@ -2514,12 +2514,12 @@ The four stores live in the fixed sub-folders `transcripts`, `experience`, `chec
 
 Text files as a change-log subject, and snapshots of a workspace to see what a command changed, what undoing it needs (nothing when the walk was truncated; otherwise what to restore and remove, with the paths it could not capture listed), and the revert plan of a flat undo-log entry.
 
-- **Import:** `@buildaharness/runtime`: `fileSubject`, `workspaceSnapshot`, `diffSnapshots`, `snapshotEntries`, `shellUndoOutcome`, `revertPlanOf`, `looksBinary`, `SNAPSHOT_MAX_FILE_BYTES`, `SNAPSHOT_MAX_FILES`, `SNAPSHOT_EXCLUDED_DIRS`
+- **Import:** `@buildaharness/runtime`: `fileSubject`, `workspaceSnapshot`, `diffSnapshots`, `snapshotEntries`, `shellUndoOutcome`, `revertPlanOf`, `looksBinary`, `SNAPSHOT_MAX_FILE_BYTES`, `SNAPSHOT_MAX_FILES`, `SNAPSHOT_EXCLUDED_DIRS`, `SNAPSHOT_EXCLUDED_MAX_ENTRIES`
 - **Types:** `WorkspaceSnapshot`, `WorkspaceDiff`, `ShellUndoOutcome`, `RevertPlan`, `RevertibleEntry`
 - **Model calls:** 0. **Approval:** caller. **Effects:** irreversible; stores: files under the root, through the subject
 - **Ports it needs:** `fs` (FsBackend, required): The workspace files.
 - **Failure:** closed. The subject reports a failed write per item and refuses a file that is not text. A snapshot too large, or a backend without stat, is marked truncated. Throws: `PathOutsideWorkspaceError`.
-- **Limits:** Text only. Writing through the subject alone cannot be undone: use parts.change_log. The snapshot functions only read.
+- **Limits:** Text only: other changes (ignored and excluded folders, binary and large files, permissions, empty folders) are listed as not undoable. Writing through the subject alone cannot be undone: use parts.change_log. The snapshot functions only read.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
 | Operation | What it does | Input | Output |

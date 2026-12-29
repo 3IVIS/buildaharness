@@ -7,6 +7,7 @@ RUN npm install --omit=dev && npm install --no-save esbuild
 COPY packages/proxy/tsconfig.json ./
 COPY packages/proxy/src ./src
 COPY packages/runtime/src/web*.ts ../runtime/src/
+COPY packages/runtime/src/parts/untrusted-wrap.ts ../runtime/src/parts/
 RUN npx esbuild src/server.ts --bundle --platform=node --target=node20 --format=cjs --outfile=dist/server.js
 
 FROM node:20-alpine

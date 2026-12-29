@@ -24,8 +24,7 @@ const PRICING_BY_TIER = {
 } as const satisfies Record<string, ModelPriceUsd>
 
 /**
- * OpenAI families, ordered most-specific first — matching is by substring, so "gpt-4.1-mini"
- * must be tested before "gpt-4.1". OpenRouter ids ("openai/gpt-4o") match too.
+ * Listed ids, see priceForModel. OpenRouter ids ("openai/gpt-4o") match too.
  */
 const OPENAI_PRICING: ReadonlyArray<readonly [string, ModelPriceUsd]> = [
   // developers.openai.com/api/docs/pricing, 2026-12-28 (short-context rates).
@@ -44,13 +43,20 @@ const OPENAI_PRICING: ReadonlyArray<readonly [string, ModelPriceUsd]> = [
   ['deepseek-v4-flash', { inputPerMTok: 0.3, outputPerMTok: 1.2, cachedInputPerMTok: 0.006 }],
 ]
 
-/** Matches by substring rather than an exact model-id list, since versioned date suffixes (e.g. -20241022) change more often than the pricing tier itself. */
+/** What may follow a listed id and still be that model: a date, `-latest`, and a router's `:variant`. */
+const SAME_MODEL_SUFFIX = /^(-\d{4}-\d{2}-\d{2}|-\d{8}|-latest)?(:[a-z0-9-]+)?$/
+
+/**
+ * A Claude model is priced by its family name. Any other id must be a listed one (after a `vendor/` prefix), followed at most by
+ * a date or variant suffix: a longer name is another model with another price, and falls to the highest price instead.
+ */
 function priceForModel(model: string): ModelPriceUsd | undefined {
   const lower = model.toLowerCase()
   if (lower.includes('opus')) return PRICING_BY_TIER.opus
   if (lower.includes('sonnet')) return PRICING_BY_TIER.sonnet
   if (lower.includes('haiku')) return PRICING_BY_TIER.haiku
-  return OPENAI_PRICING.find(([key]) => lower.includes(key))?.[1]
+  const id = lower.slice(lower.lastIndexOf('/') + 1)
+  return OPENAI_PRICING.find(([key]) => id.startsWith(key) && SAME_MODEL_SUFFIX.test(id.slice(key.length)))?.[1]
 }
 
 /**

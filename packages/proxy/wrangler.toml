@@ -10,6 +10,11 @@ compatibility_flags = ["nodejs_compat"]
 enabled = true
 head_sampling_rate = 1
 
+# Cloudflare's own invocation logs record request headers, the full client address among them: more than the privacy page lists.
+# The Worker writes its own line per request, which is the only thing kept.
+[observability.logs]
+invocation_logs = false
+
 # Uncomment and set your Worker route after deploying:
 # [[routes]]
 # pattern = "proxy.yourdomain.com/*"
@@ -36,7 +41,7 @@ WEB_PER_IP_REQUESTS_PER_HOUR = "120"
 # ANTHROPIC_API_KEY
 # OPENAI_API_KEY
 # PROXY_SECRET
-# BRAVE_API_KEY (fallback only — the browser client normally sends its own key per request)
+# BRAVE_API_KEY (fallback for token holders only; anonymous requests must bring their own key)
 
 # Local dev with miniflare (wrangler dev uses miniflare under the hood).
 # Override vars for local dev by creating a .dev.vars file (gitignored):

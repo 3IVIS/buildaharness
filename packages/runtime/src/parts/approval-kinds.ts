@@ -1,6 +1,7 @@
 // Ready kinds of action: write a file in a workspace, run a shell command in it.
 import type { FsBackend } from '../memory/fs-backend'
 import { NotAppliedError, type ActionKind } from './approval'
+import type { ClaimLock } from './approval-claim'
 import { sha256Hex } from './canonical'
 import { looksBinary } from './file-changes'
 import { assertRealPathInWorkspace, resolveInWorkspace } from './workspace-path'
@@ -18,6 +19,35 @@ async function inside(fs: FsBackend, root: string, path: string): Promise<string
   return resolved
 }
 
+const writing = new Map<string, Promise<unknown>>()
+
+/**
+ * Runs `work` alone for one real file: two names for it (a link), and two sets of approvals in one process, take turns, so the
+ * second compares against what the first wrote. `lock` extends that to other tabs or processes.
+ */
+async function alone<T>(fs: FsBackend, resolved: string, lock: ClaimLock | undefined, work: () => Promise<T>): Promise<T> {
+  const real = fs.realpath ? await fs.realpath(resolved).catch(() => resolved) : resolved
+  const run = (writing.get(real) ?? Promise.resolve()).then(async () => {
+    if (!lock) return work()
+    const release = await lock.claim(`file-${(await sha256Hex(real)).slice(0, 32)}`).catch((e: unknown) => {
+      throw new NotAppliedError(message(e))
+    })
+    if (!release) throw new NotAppliedError(`${resolved} is being written by someone else`)
+    try {
+      return await work()
+    } finally {
+      await release().catch(() => undefined)
+    }
+  })
+  const tail = run.then(() => undefined, () => undefined)
+  writing.set(real, tail)
+  try {
+    return await run
+  } finally {
+    if (writing.get(real) === tail) writing.delete(real)
+  }
+}
+
 export interface FileWritePayload { path: string; content: string }
 export interface FileWriteResult {
   path: string
@@ -31,6 +61,8 @@ export function fileWriteKind(fs: FsBackend, root: string, opts: {
   details?(path: string, before: string | null, after: string): string
   /** How the write is done, e.g. through a change log. Default: `fs.writeTextFile`. */
   write?(resolvedPath: string, content: string): Promise<void>
+  /** A lock everyone who writes these files shares (`createFileLock`, `webLocksClaim`). Without it, writes are serialised in this process only. */
+  lock?: ClaimLock
 } = {}): ActionKind<FileWritePayload, FileWriteResult> {
   const hashOf = async (content: string | null): Promise<string | null> => (content === null ? null : sha256Hex(content))
   return {
@@ -52,17 +84,23 @@ export function fileWriteKind(fs: FsBackend, root: string, opts: {
     },
     async apply({ path, content }, ctx) {
       let resolved: string
-      let before: string | null
       try {
         resolved = await inside(fs, root, path)
-        before = (await fs.readTextFile(resolved)) ?? null
-        if ((await hashOf(before)) !== (ctx.basis as { before: string | null }).before) throw new Error(`${path} changed after it was shown`)
       } catch (e) {
         throw new NotAppliedError(message(e))
       }
-      if (opts.write) await opts.write(resolved, content)
-      else await fs.writeTextFile(resolved, content)
-      return { path, resolvedPath: resolved, ...(before !== null && looksBinary(before) ? {} : { previousContent: before }) }
+      return alone(fs, resolved, opts.lock, async () => {
+        let before: string | null
+        try {
+          before = (await fs.readTextFile(resolved)) ?? null
+          if ((await hashOf(before)) !== (ctx.basis as { before: string | null }).before) throw new Error(`${path} changed after it was shown`)
+        } catch (e) {
+          throw new NotAppliedError(message(e))
+        }
+        if (opts.write) await opts.write(resolved, content)
+        else await fs.writeTextFile(resolved, content)
+        return { path, resolvedPath: resolved, ...(before !== null && looksBinary(before) ? {} : { previousContent: before }) }
+      })
     },
   }
 }

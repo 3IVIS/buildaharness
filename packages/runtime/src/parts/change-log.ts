@@ -8,7 +8,13 @@ import { canonicalJson, sha256Hex } from './canonical'
 export interface Subject<S> {
   /** An id may not survive a change: `locator` is how to find the item again. Wait here for a slow writer. */
   read(id: string, locator?: unknown): Promise<S | null>
-  write(changes: { id: string; to: S | null; locator?: unknown }[]): Promise<{ id: string; newId?: string; locator?: unknown; error?: string }[]>
+  /**
+   * `from` is the state the caller just checked: a writer that can should compare it again immediately before writing, and
+   * answer `untouched` with an error instead of overwriting something else. `mode` is the entry's saved permissions.
+   */
+  write(changes: { id: string; to: S | null; locator?: unknown; from?: S | null; mode?: number }[]): Promise<{ id: string; newId?: string; locator?: unknown; error?: string; untouched?: boolean }[]>
+  /** Permissions to keep with an item that is about to be removed, so an undo can put them back. */
+  modeOf?(id: string, locator?: unknown): Promise<number | undefined>
   same(a: S | null, b: S | null): boolean
   /**
    * For writes made of several steps: is `current` a half-way point between `from` and `to` that our own failed undo can have
@@ -25,6 +31,8 @@ export interface ChangeEntry<S> {
   restored?: boolean
   /** `after` is not known: undo cannot check whether the item changed since, and the preview says so. */
   unchecked?: boolean
+  /** Permission bits `before` had, for a subject that has them. */
+  mode?: number
 }
 
 export interface LogRecord<S> {
@@ -32,6 +40,8 @@ export interface LogRecord<S> {
   kind: string
   label: string
   at: string
+  /** Rises with each record, so the newest is known also when times tie or the clock steps back. */
+  seq?: number
   status: 'applying' | 'applied' | 'partial' | 'undone' | 'partly_undone'
   entries: ChangeEntry<S>[]
   notUndoable: { id: string; reason: string }[]
@@ -168,7 +178,13 @@ export function createChangeLog<S>(o: {
   ceiling?: number
   now?: () => number
   newId?: () => string
+  /**
+   * How old another instance's unfinished record must be before it is taken to be abandoned and settled (default 10
+   * minutes). Until then it is left as written, because that instance may still be applying it.
+   */
+  abandonedAfterMs?: number
 }): ChangeLog<S> {
+  const abandonedAfterMs = o.abandonedAfterMs ?? 600_000
   const { subject, store } = o
   const now = o.now ?? Date.now
   const newId = o.newId ?? (() => globalThis.crypto.randomUUID())
@@ -197,8 +213,29 @@ export function createChangeLog<S>(o: {
     return record?.kind === o.kind ? record : undefined
   }
 
+  /** Order numbers of this instance's records, for a store whose stored shape has no room for them. */
+  const made = new Map<string, number>()
+  const seqOf = (r: LogRecord<S>): number => r.seq ?? made.get(r.actionId) ?? 0
+  /** Takes the next number for a record: after the wait, in one step, so two records made at once get different ones. */
+  async function claimSeq(actionId: string): Promise<number> {
+    const stored = await store.list().catch(() => [])
+    const seq = Math.max(0, ...(stored as LogRecord<S>[]).map(seqOf), ...made.values()) + 1
+    made.set(actionId, seq)
+    return seq
+  }
+  const fresh = (record: LogRecord<S>): boolean => Math.abs(now() - Date.parse(record.at)) < abandonedAfterMs
+
   /** A record left `applying` by a process that ended is settled from the current state. Undefined: nothing had happened. */
   async function settleNow(record: LogRecord<S>): Promise<LogRecord<S> | undefined> {
+    // Recent: another instance may be in the middle of it. Nothing is written over its record.
+    if (fresh(record)) {
+      for (const e of record.entries) {
+        const seen = await look(e.id, e.locator)
+        if (!seen || e.unchecked || !subject.same(seen.state, e.after)) return record
+      }
+      // every change is there: it can be listed and undone as applied
+      return { ...record, status: 'applied' }
+    }
     const kept: ChangeEntry<S>[] = []
     const lost = [...record.notUndoable]
     let dropped = false
@@ -234,7 +271,7 @@ export function createChangeLog<S>(o: {
         if (settled) out.push(settled)
       }
     }
-    return out.reverse().sort((a, b) => b.at.localeCompare(a.at))
+    return out.reverse().sort((a, b) => seqOf(b) - seqOf(a) || b.at.localeCompare(a.at))
   }
 
   async function planUndo(record: LogRecord<S>): Promise<{ restorable: { entry: ChangeEntry<S>; current: S | null }[]; conflicts: UndoOutcome['conflicts'] }> {
@@ -257,7 +294,12 @@ export function createChangeLog<S>(o: {
   return {
     list,
     async latestUndoable() {
-      return (await list()).find((r) => (r.status === 'applied' || r.status === 'partial') && r.entries.some((e) => !e.restored))
+      for (const r of await list()) {
+        // The newest action is still under way somewhere: an older one is not "the last".
+        if (r.status === 'applying' && fresh(r)) return undefined
+        if ((r.status === 'applied' || r.status === 'partial') && r.entries.some((e) => !e.restored)) return r
+      }
+      return undefined
     },
 
     async preview(wanted) {
@@ -293,7 +335,15 @@ export function createChangeLog<S>(o: {
         }
         if (live.length === 0) return failed.length ? { status: 'failed', error: failed.map((f) => `${f.id}: ${f.reason}`).join('; ') } : { status: 'nothing' }
 
-        const record: LogRecord<S> = { actionId: newId(), kind: o.kind, label: opts.label, at: at(), status: 'applying', entries: live.map((r) => ({ ...r })), notUndoable: [] }
+        const entriesBefore: ChangeEntry<S>[] = []
+        const modes = new Map<string, number>()
+        for (const r of live) {
+          const mode = r.after === null ? await subject.modeOf?.(r.id, r.locator).catch(() => undefined) : undefined
+          if (mode !== undefined) modes.set(r.id, mode)
+          entriesBefore.push({ ...r, ...(mode !== undefined ? { mode } : {}) })
+        }
+        const actionId = newId()
+        const record: LogRecord<S> = { actionId, kind: o.kind, label: opts.label, at: at(), seq: await claimSeq(actionId), status: 'applying', entries: entriesBefore, notUndoable: [] }
         applying.add(record.actionId)
         try {
           try {
@@ -304,17 +354,23 @@ export function createChangeLog<S>(o: {
           let results: Awaited<ReturnType<Subject<S>['write']>> = []
           let thrown: string | undefined
           try {
-            results = await subject.write(live.map((r) => ({ id: r.id, to: r.after, ...(r.locator !== undefined ? { locator: r.locator } : {}) })))
+            results = await subject.write(live.map((r) => ({ id: r.id, to: r.after, from: r.before, ...(r.locator !== undefined ? { locator: r.locator } : {}) })))
           } catch (e) {
             thrown = message(e)
           }
           const entries: ChangeEntry<S>[] = []
           for (const row of live) {
             const result = results.find((r) => r.id === row.id)
+            // Left alone by the writer: not part of this action, so an undo must not touch it.
+            if (result?.untouched) {
+              failed.push({ id: row.id, reason: 'changed since the preview' })
+              continue
+            }
             const error = result?.error ?? thrown ?? (result ? undefined : 'no result was reported')
             const id = result?.newId ?? row.id
             const locator = result?.locator ?? row.locator
-            const entry = (after: S | null): ChangeEntry<S> => ({ id, before: row.before, after, ...(locator !== undefined ? { locator } : {}) })
+            const mode = modes.get(row.id)
+            const entry = (after: S | null): ChangeEntry<S> => ({ id, before: row.before, after, ...(locator !== undefined ? { locator } : {}), ...(mode !== undefined ? { mode } : {}) })
             const seen = await look(id, locator)
             if (error !== undefined && seen && subject.same(seen.state, row.after)) entries.push(entry(row.after)) // it did happen
             else if (error !== undefined) {
@@ -342,7 +398,9 @@ export function createChangeLog<S>(o: {
     },
 
     async record(entries, label, notUndoable = []) {
-      const record: LogRecord<S> = { actionId: newId(), kind: o.kind, label, at: at(), status: 'applied', entries: structuredClone(entries), notUndoable: structuredClone(notUndoable) }
+      const actionId = newId()
+      const copied = { entries: structuredClone(entries), notUndoable: structuredClone(notUndoable) }
+      const record: LogRecord<S> = { actionId, kind: o.kind, label, at: at(), seq: await claimSeq(actionId), status: 'applied', ...copied }
       await store.put(record)
       return record
     },
@@ -380,12 +438,17 @@ export function createChangeLog<S>(o: {
             let results: Awaited<ReturnType<Subject<S>['write']>> = []
             let thrown = false
             try {
-              results = await subject.write(toWrite.map((e) => ({ id: e.id, to: e.before, ...(e.locator !== undefined ? { locator: e.locator } : {}) })))
+              const current = new Map(restorable.map((r) => [r.entry, r.current]))
+              results = await subject.write(toWrite.map((e) => ({ id: e.id, to: e.before, from: current.get(e), ...(e.locator !== undefined ? { locator: e.locator } : {}), ...(e.mode !== undefined ? { mode: e.mode } : {}) })))
             } catch {
               thrown = true
             }
             for (const entry of toWrite) {
               const result = results.find((r) => r.id === entry.id)
+              if (result?.untouched) {
+                conflicts.push({ id: entry.id, reason: 'changed_since' })
+                continue
+              }
               if (result?.newId !== undefined) entry.id = result.newId
               if (result?.locator !== undefined) entry.locator = result.locator
               if (!thrown && result && result.error === undefined) {

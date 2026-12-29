@@ -20,11 +20,12 @@ export function anonymousWebOrigins(env: Record<string, string | undefined>): st
  * Auth for /web/*: a bearer token, when one is sent, is always checked like on every other route, so a visitor who gives
  * their own proxy token keeps working and a wrong token is refused. With no token (or an empty "Bearer "), the request
  * is let in only when its Origin header is one of ANONYMOUS_WEB_ORIGINS (the hosted myaielia.com pages, which carry no
- * secret). Each anonymous visitor is then counted under their own IP (`anon:<ip>`), so the per-token and per-IP limits
+ * secret). Each anonymous visitor is then counted under their own IP (`anon:<ip>`, an IPv6 address cut to its /64), so the per-token and per-IP limits
  * in the quota middleware protect the proxy and one visitor cannot use up another's allowance.
  *
  * The Origin header is set by browsers and can be set by any other client too, so this is not a lock: the limits are
- * what bounds anonymous use, as they are for a token that is public in a page's script. /llm/chat is never anonymous.
+ * what bounds anonymous use, as they are for a token that is public in a page's script. /llm/chat is never anonymous, and
+ * an anonymous search never uses the shared BRAVE_API_KEY (see web-search.ts).
  */
 export function createWebAuthMiddleware() {
   const withToken = createAuthMiddleware()

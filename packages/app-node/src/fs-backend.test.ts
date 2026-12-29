@@ -37,3 +37,21 @@ describe.skipIf(process.platform === 'win32')('nodeFsBackend file permissions', 
     expect(await mode(file)).toBe(0o664)
   })
 })
+
+describe.skipIf(process.platform === 'win32')('nodeFsBackend stat and chmod', () => {
+  it('reports the permissions and times a snapshot compares, and sets permissions', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'fs-backend-'))
+    try {
+      const file = join(dir, 'f')
+      await writeFile(file, 'x')
+      const backend = nodeFsBackend({ privateRoots: [] })
+      await backend.chmod!(file, 0o600)
+      const info = await backend.stat!(file)
+      expect(info).toMatchObject({ isDirectory: false, size: 1, mode: 0o600 })
+      expect(info!.mtimeMs).toBeGreaterThan(0)
+      expect(info!.ctimeMs).toBeGreaterThan(0)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})

@@ -1,3 +1,6 @@
+/** `mtimeMs`, `ctimeMs` and `mode` (permission bits) are optional; a snapshot sees more changes where a backend gives them. */
+export interface FsStat { isDirectory: boolean; size: number; mtimeMs?: number; ctimeMs?: number; mode?: number }
+
 /**
  * The minimal file-I/O seam FileSystemAdapter and FileSystemExperienceStore need.
  * Neither class imports a filesystem API directly — callers inject a backend built
@@ -32,7 +35,9 @@ export interface FsBackend {
    * doesn't exist, matching `readTextFile`'s "missing means undefined, not a
    * throw" convention rather than `realpath`'s "throw" one.
    */
-  stat?(path: string): Promise<{ isDirectory: boolean; size: number } | undefined>
+  stat?(path: string): Promise<FsStat | undefined>
+  /** Sets the permission bits. Optional: without it, undo recreates a deleted file with the default permissions. */
+  chmod?(path: string, mode: number): Promise<void>
   /**
    * Renames/moves `from` to `to`, overwriting `to` if it already exists — the primitive a
    * write-tmp-then-rename atomic write needs. Optional, same "only backends that need it

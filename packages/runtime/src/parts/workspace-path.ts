@@ -28,8 +28,16 @@ function normalizePath(path: string): string {
 /** `requestedPath` resolved against the root; throws if it escapes. String-only: see assertRealPathInWorkspace for symlinks. */
 export function resolveInWorkspace(workspaceRoot: string, requestedPath: string): string {
   const root = normalizePath(workspaceRoot)
-  const resolved = normalizePath(isAbsolute(requestedPath) ? requestedPath : `${root}/${requestedPath}`)
-  if (resolved !== root && !resolved.startsWith(`${root}/`)) throw new PathOutsideWorkspaceError(requestedPath)
+  if (workspaceRoot === '') throw new PathOutsideWorkspaceError(requestedPath)
+  const resolved = normalizePath(isAbsolute(requestedPath) || root === '' ? requestedPath : `${root}/${requestedPath}`)
+  const climbs = (p: string): boolean => p === '..' || p.startsWith('../')
+  // A root of "." (or "./"): anything relative that does not climb out of it.
+  if (root === '') {
+    if (isAbsolute(requestedPath) || climbs(resolved)) throw new PathOutsideWorkspaceError(requestedPath)
+    return resolved || '.'
+  }
+  // A root that itself starts with "..": what follows it must not climb further.
+  if (resolved !== root && !(resolved.startsWith(`${root}/`) && !climbs(resolved.slice(root.length + 1)))) throw new PathOutsideWorkspaceError(requestedPath)
   return resolved
 }
 
@@ -37,12 +45,14 @@ async function realpathOfNearestExisting(backend: FsBackend, path: string): Prom
   try {
     return await backend.realpath!(path)
   } catch {
-    const parent = path.slice(0, path.lastIndexOf('/')) || '/'
+    const slash = path.lastIndexOf('/')
+    // A relative path with no folder part sits in the current one.
+    const parent = slash < 0 ? '.' : path.slice(0, slash) || '/'
     if (parent === path) return path
     // Something is there but cannot be followed (a link to a missing target): where it leads is unknown, so refuse.
     const entries = await backend.readDir(parent).catch((): string[] => [])
     if (entries.includes(path.slice(path.lastIndexOf('/') + 1))) throw new PathOutsideWorkspaceError(path)
-    return `${await realpathOfNearestExisting(backend, parent)}${path.slice(parent.length)}`
+    return `${await realpathOfNearestExisting(backend, parent)}/${path.slice(slash + 1)}`.replace(/^\/\//, '/')
   }
 }
 

@@ -7,7 +7,8 @@ const env = (backend?: string): ImportMetaEnv => ({ VITE_ASSISTANT_WEB_BACKEND: 
 describe('ProxyNotice', () => {
   it('says what the proxy logs and links the terms on proxy builds', () => {
     render(<ProxyNotice env={env('proxy')} />)
-    expect(screen.getByText(/never your IP or what you searched/)).toBeTruthy()
+    expect(screen.getByText(/logs your IP address \(kept up to seven days, to prevent misuse\).*never your search text/)).toBeTruthy()
+    expect(screen.queryByText(/never your IP/)).toBeNull()
     expect(screen.getByRole('link', { name: 'Privacy' })).toBeTruthy()
   })
   it('bare drops the links', () => {
