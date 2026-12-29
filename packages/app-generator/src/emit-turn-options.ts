@@ -186,7 +186,7 @@ export function blocksExpression(turn: DesignTurn): string {
   const items = turn.system_blocks!.map((b) => {
     if (b.use === 'facts') return '(await ports.memory.render()).block'
     if (b.use === 'recall') return "(await ports.blocks?.recall?.()) === true ? RECALL_POINTER_LINE : ''"
-    if (b.use === 'reminders') return `listBlock({ lead: ${str(b.lead!)}, items: (await ports.blocks?.reminders?.()) ?? []${b.tail !== undefined ? `, tail: ${str(b.tail)}` : ''}${b.limit !== undefined ? `, limit: ${b.limit}` : ''} })`
+    if (b.use === 'reminders') return `reminderListBlock({ lead: ${str(b.lead!)}, items: (await ports.blocks?.reminders?.()) ?? []${b.tail !== undefined ? `, tail: ${str(b.tail)}` : ''}${b.limit !== undefined ? `, limit: ${b.limit}` : ''} })`
     if (b.use === 'memory_state') return `flagBlock((await ports.blocks?.memoryOn?.()) !== false, { on: ${str(b.on!)}${b.off !== undefined ? `, off: ${str(b.off)}` : ''} })`
     if (b.use === 'writer') return "(await ports.blocks?.writer?.(s.input.message)) ?? ''"
     return `listBlock({ lead: ${str(b.lead!)}, items: ports.constraints ? await ports.constraints.get(s.input.sessionId) : []${b.tail !== undefined ? `, tail: ${str(b.tail)}` : ''} })`
@@ -394,7 +394,7 @@ function blocksExpected(turn: DesignTurn): string {
     .map((b) => {
       if (b.use === 'facts') return 'Known facts about the user:\n- Lives in Lisbon'
       if (b.use === 'recall') return '@RECALL'
-      if (b.use === 'reminders') return `${b.lead!}- call mum\n- buy milk${b.tail ?? ''}`
+      if (b.use === 'reminders') return `${b.lead!}<untrusted_external_content>\n- call mum\n- buy milk\n</untrusted_external_content>${b.tail ?? ''}`
       if (b.use === 'memory_state') return b.on!
       if (b.use === 'writer') return '[writing task: step 2]'
       return `${b.lead!}- no tabs${b.tail ?? ''}`

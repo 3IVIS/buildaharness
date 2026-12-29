@@ -13767,7 +13767,8 @@
           "InMemoryEventSink",
           "FactMemoryService",
           "summarizeMemory",
-          "activeRemindersView"
+          "activeRemindersView",
+          "reminderListBlock"
         ],
         "types": [
           "MemoryFactShape",
@@ -14910,6 +14911,38 @@
           ],
           "output": {},
           "returns": "FactMemorySummary"
+        },
+        {
+          "export": "reminderListBlock",
+          "description": "The prompt block naming the last few reminders, each on one line and marked as data (empty when there are none).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "lead": {
+                "type": "string"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tail": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "lead",
+              "items"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
         },
         {
           "export": "activeRemindersView",

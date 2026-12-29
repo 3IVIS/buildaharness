@@ -331,7 +331,7 @@ changes as not undoable, read excluded folders (up to a limit) and restore permi
 record is left alone for ten minutes. A workspace root of `.` now keeps paths inside it. `wrapUntrusted` neutralises
 disguised closing tags. A call made from inside the loop reading a stream on the same capped client is
 refused (`SpendBusyError`) if it would have to wait for that stream. A large excluded folder is listed as not undoable only
-when a change in it is seen. An approval staged before 0.5.3 may be refused once as `changed`: approve the returned preview.
+when a change in it is seen. An approval staged before 0.5.3 may be refused once as `changed`: approve the returned preview. Reminder text in the prompt is now one line each and marked as data (`reminderListBlock`); a claim judged to look like an instruction is held for confirmation even with the memory write gate off.
 A model id that is not listed (such as a deployment name containing a listed one) has no price: it is counted at the highest
 price, and a capped client that requires a price refuses it (`UnpricedModelError`) after the first such call.
 

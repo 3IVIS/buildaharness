@@ -1,3 +1,4 @@
 {
-  "34-audit-undo-grouped": "Consolidation groups (audit `group`, M5) are deferred in Python: it reads and preserves the field but never writes it, and undo of a grouped entry refuses with a fixed message and changes nothing, whereas TS reverts the whole group. The Python grouped-undo message was removed from spec/memory-core.json with the twin (2026-12-09)."
+  "34-audit-undo-grouped": "Consolidation groups (audit `group`, M5) are deferred in Python: it reads and preserves the field but never writes it, and undo of a grouped entry refuses with a fixed message and changes nothing, whereas TS reverts the whole group. The Python grouped-undo message was removed from spec/memory-core.json with the twin (2026-12-09).",
+  "22-gate-off-unchanged": "Since 2026-12-29 a claim the classifier judged to look like an instruction is held for confirmation (`flag`) even with the write gate off, so that text from an attached file or web page cannot become a lasting rule. Python admitted it unchanged."
 }

@@ -184,6 +184,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.page_to_article`](#partspage_to_article) | code / wiring | The text of a fetched page or opened file made ready to edit: HTML turned into Markdown, line endings normalised, blank-line runs cut to one, trailing spaces dropped; the title is the first top-level heading, or the HTML title, or the first short line, or the address's host. |
 | [`parts.panel_views`](#partspanel_views) | code / helper | The view models of the small full-screen panels: the memory panel (write-mode options, the saving button label, pending-fact notes, proposal and history rows with whether each can be undone, digest lines, which archived facts can be restored), the goals panel (visibility label, task summary, status badge, sibling label, loading or empty), search hits (role label, accessible name, no-results line) and the plan graph export (goal, time stamp, the viewer handshake); and what a panel still decided for itself: the 1-based number a list button passes, the memory lists with their defaults, how one search hit reads (plain text, who, when, accessible name, clipped snippet), what a submitted search does (blank clears, a failure is reported and passed on) and the labels of one goal thread row. |
 | [`parts.parse_model_json`](#partsparse_model_json) | code / helper | Reads JSON from a model reply, recovering it from a code fence or surrounding prose. |
+| [`parts.partial_delivery`](#partspartial_delivery) | code / helper | A message a server took for some recipients and not others: reading who got it from the transport's error, and the words told to the person when the approval of it is closed, so it is never sent again as it is. |
 | [`parts.pending_resolution`](#partspending_resolution) | code / helper | The order and the decisions of resolving a staged action by id after the person's yes or no: a stored batch confirmation first; a decline discards the record, says what was not run and offers the next action of a chain; an approval applies it, replies with the receipt or the reading of a command's output, records it, continues the paused tool loop (a failed resume falls back to the plain reply), says what a finished chain changed and offers the next action. Also the batch confirmation: a decline lists only what was probed, an approval resolves the rest without probing again. |
 | [`parts.pinned_fetch`](#partspinned_fetch) | code / wiring | A fetch for Node that connects only to the address that passed the check. |
 | [`parts.plan_approval`](#partsplan_approval) | code / wiring | The decision on a plan that is staged for approval: approve, approve with edits, approve and trust its steps, or decline. A decision is resolved by the approval id (an id that is not the staged one, or a plan that is not awaiting approval, is stale and nothing is touched); no decision or an unknown one leaves the plan staged; edits are all checked before any is written (an unknown task or an empty description fails them all), cancels apply before rewordings, and only approve-with-edits applies them; a failing edit or activation leaves the plan awaiting approval with the record as stored. It moves the record through ports the app gives and says what happened; what to show for each outcome is the app's. |
@@ -1567,7 +1568,7 @@ The protocol of the local `claude -p` command, as pure functions: a transcript a
 
 Pure functions for the local `claude -p` command. `buildClaudePrompt(messages)` gives `{ systemPrompt, prompt }`: system messages joined (a fallback text when there are none), earlier turns framed as a block of things really said, a single message bare. `buildClaudePlainArgs` (no built-in tools, no MCP servers, one JSON result) and `buildClaudeStreamArgs` (stream-json, one MCP config, permission prompts skipped) put the prompt after `--` so one starting with `-` is not read as an option; `buildClaudeMcpConfig` writes the config for one server named `file-tools`.
 
-- `parseClaudeCliOutput(stdout)` gives `{ reply, usage?, model? }`: cache tokens are counted inside `inputTokens`, the main model is the one of `modelUsage` with the most input, text that is not JSON is the reply. `claudeFailureMessage(stdout, stderr, code)`: stderr, then the `result` of an error object, then the exit code. `stripJsonCodeFence` takes off a fence around the whole reply only.
+- `parseClaudeCliOutput(stdout)` gives `{ reply, usage?, model? }`: cache tokens are counted inside `inputTokens`, the main model is the one of `modelUsage` with the most input, text that is not JSON is the reply. `claudeFailureMessage(stdout, stderr, code)`: stderr, then the `result` of an error object, then the exit code (a `claude` that does not know `--setting-sources` is told to update). `stripJsonCodeFence` takes off a fence around the whole reply only.
 - `createClaudeStreamReader(onToolStep?)`: `push(text)` for each chunk, `finish()` for the last `result` line (reads a final line with no newline), `peekResultLine()` for the failure path. A line that is not JSON is skipped.
 - `answerClaudeToolGate(requestLine, handlers)` gives the reply line to one request of the read-only tool gate: a proposal `{tool, input}` gets `{decision}`, a result report `{kind:'result'}` is acknowledged, `{kind:'execute'}` gets `{handled, text?, error?}`. It fails open: an unreadable request, no handler, no tool name or a handler that throws all answer `allow` (an execute error is reported to the model, never retried over the real network). Support in the four frameworks: missing.
 
@@ -2357,7 +2358,7 @@ classifyExecutionMode({ isPlanCancelBypass, isBatchResearch, isTrivial, requires
 
 The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone; then a handoff digest of each conversation with a read-only recall tool over the digests, and a reviewer that, after a turn, proposes what held across turns, has it verified and hands it to the app to stage; then consolidation, one bounded model pass that proposes merges, supersessions and tightenings of the stored facts, plus a rule that proposes archiving a fact whose last sign of use is older than a retention window (it reads timestamps, never text). Proposals are only staged for the user; applying one is the app's write, through the one durable writer and its audit log. Also here: the repository over a key-value store with the transaction that lands several lists at once and the one-writer-at-a-time lock, the transition events (built from the audit entries, scrubbed when a fact is forgotten, replayed to check the log), the undo of one audit entry and the application of one accepted proposal as pure list changes, and the structural reading of a fact (tier it lands in, reliability, status label, migration of an old record). The app supplies the store, the clock and what a fact is made of, and reads the flag that turns consolidation on (it ships off).
 
-- **Import:** `@buildaharness/runtime`: `MEMORY_WRITE_MODES`, `DEFAULT_MEMORY_WRITE_MODE`, `factLine`, `isUnconfirmed`, `withoutBlankKey`, `sameKeyAs`, `admitCandidate`, `excludeInjectedBlock`, `resolveWriteRoute`, `resolveMemoryWriteMode`, `renderFactsBlock`, `planSupersession`, `appendAuditEntries`, `checkUndoable`, `undoGroupMembers`, `withholdForgotten`, `commitDurable`, `mergeFacts`, `sameFact`, `factId`, `DigestStore`, `callDigest`, `writeDigest`, `conversationDigestId`, `endConversation`, `executeRecallTool`, `recallPointerBlock`, `storeDigestReader`, `RECALL_MEMORY_TOOL`, `FactMemoryReviewer`, `FactReviewTrigger`, `digestSystemPrompt`, `InMemoryDigestReader`, `EPISODIC_KEY_PREFIX`, `EPISODIC_INDEX_KEY`, `EPISODIC_CONVERSATION_PREFIX`, `DEFAULT_RETENTION_DAYS`, `DIGEST_SYSTEM_MARKER`, `DEFAULT_FACT_CATEGORIES`, `RECALL_TOOLS`, `RECALL_INDEX_LIMIT`, `RECALL_POINTER_LINE`, `DEFAULT_REVIEW_EVERY`, `MAX_REVIEW_OPS`, `proposeMemoryOps`, `verifyMemoryOps`, `buildUserDigest`, `proposeConsolidationOps`, `findArchiveCandidates`, `CONSOLIDATION_SYSTEM_PROMPT`, `DEFAULT_MEMORY_RETENTION_DAYS`, `MAX_CONSOLIDATION_PROPOSALS`, `MAX_PROPOSAL_TEXT`, `KeyValueFactRepository`, `FactTransaction`, `VersionConflictError`, `createWriteLock`, `eventFromAudit`, `decisionEvent`, `stampEvents`, `appendToEventLog`, `factKey`, `foldDurable`, `formatMemoryEvents`, `certaintyLabel`, `factStatusLabel`, `migrateFact`, `landingTier`, `factReliability`, `knownFactKeys`, `proposalSignature`, `planUndoEntry`, `candidateFromStatedFact`, `planProposalApplication`, `keyOfFactId`, `scrubForgotten`, `trimEvents`, `filterEvents`, `InMemoryEventSink`, `FactMemoryService`, `summarizeMemory`, `activeRemindersView`
+- **Import:** `@buildaharness/runtime`: `MEMORY_WRITE_MODES`, `DEFAULT_MEMORY_WRITE_MODE`, `factLine`, `isUnconfirmed`, `withoutBlankKey`, `sameKeyAs`, `admitCandidate`, `excludeInjectedBlock`, `resolveWriteRoute`, `resolveMemoryWriteMode`, `renderFactsBlock`, `planSupersession`, `appendAuditEntries`, `checkUndoable`, `undoGroupMembers`, `withholdForgotten`, `commitDurable`, `mergeFacts`, `sameFact`, `factId`, `DigestStore`, `callDigest`, `writeDigest`, `conversationDigestId`, `endConversation`, `executeRecallTool`, `recallPointerBlock`, `storeDigestReader`, `RECALL_MEMORY_TOOL`, `FactMemoryReviewer`, `FactReviewTrigger`, `digestSystemPrompt`, `InMemoryDigestReader`, `EPISODIC_KEY_PREFIX`, `EPISODIC_INDEX_KEY`, `EPISODIC_CONVERSATION_PREFIX`, `DEFAULT_RETENTION_DAYS`, `DIGEST_SYSTEM_MARKER`, `DEFAULT_FACT_CATEGORIES`, `RECALL_TOOLS`, `RECALL_INDEX_LIMIT`, `RECALL_POINTER_LINE`, `DEFAULT_REVIEW_EVERY`, `MAX_REVIEW_OPS`, `proposeMemoryOps`, `verifyMemoryOps`, `buildUserDigest`, `proposeConsolidationOps`, `findArchiveCandidates`, `CONSOLIDATION_SYSTEM_PROMPT`, `DEFAULT_MEMORY_RETENTION_DAYS`, `MAX_CONSOLIDATION_PROPOSALS`, `MAX_PROPOSAL_TEXT`, `KeyValueFactRepository`, `FactTransaction`, `VersionConflictError`, `createWriteLock`, `eventFromAudit`, `decisionEvent`, `stampEvents`, `appendToEventLog`, `factKey`, `foldDurable`, `formatMemoryEvents`, `certaintyLabel`, `factStatusLabel`, `migrateFact`, `landingTier`, `factReliability`, `knownFactKeys`, `proposalSignature`, `planUndoEntry`, `candidateFromStatedFact`, `planProposalApplication`, `keyOfFactId`, `scrubForgotten`, `trimEvents`, `filterEvents`, `InMemoryEventSink`, `FactMemoryService`, `summarizeMemory`, `activeRemindersView`, `reminderListBlock`
 - **Types:** `MemoryFactShape`, `FactStorePort`, `AdmitDecision`, `RenderedFacts`, `RenderOptions`, `SupersessionInput`, `AuditEntryOf`, `AuditDraftOf`, `SessionDigest`, `DigestReader`, `ReviewOp`, `VerifiedReviewOp`, `ReviewerMemoryPort`, `ProposalKind`, `ConsolidationProposal`, `ConsolidationState`, `RawProposal`, `ConsolidationInput`, `FactMemoryPorts`, `FactMemoryKeys`, `ServiceFact`, `ServicePending`, `ServiceRejected`, `ConsolidationRunResult`
 - **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the app's fact lists, through its store
 - **Failure:** reports. The rules do not throw for a fact of the right shape; a missing judgement fails closed (session, not durable). commitDurable throws what the store throws. Throws: `Error`.
@@ -2378,6 +2379,7 @@ The rules of a memory of facts about the user, without the storage: the write ga
 | `proposeConsolidationOps` | One bounded model call over the stored facts (each with a ref, text, source and usage counters), the changes since the last pass and the budget; proposes merges (two or more facts that overlap), supersessions (obsolete facts replaced in meaning by another) and tightenings (one fact, fewer words). A proposal that names an unknown or reused ref, or has the wrong shape for its kind, is dropped on its own; at most 50 come back. Nothing is written. A failed or unusable call gives undefined, so the caller changes nothing and retries next time. | facts: array<object>, recentChanges: array<object>, budget: object, model?: string | array |
 | `findArchiveCandidates` | The facts to propose archiving: live ones whose last injection (else the time they were stated) is older than the retention window. Reads timestamps only, never text; "injected" means it was in a prompt, which is weaker than used. | facts: array<object>, nowMs: number, windowDays: number | array |
 | `summarizeMemory` | The memory view of a session: facts, reminders and pending guesses in full, and the last entries of the experience lists (decompositions, recovery sequences) cut to a preview limit, newest first. | previewLimit: number | none |
+| `reminderListBlock` | The prompt block naming the last few reminders, each on one line and marked as data (empty when there are none). | lead: string, items: array<string>, tail?: string, limit?: number | string |
 | `activeRemindersView` | The reminders not yet done, and the prompt block naming the last few of them (empty when none). | cap: number | none |
 | `commitDurable` | The one way the durable list changes: replace it and record the change. | durableKey: string, next: array, drafts: array<object> |  |
 
@@ -4505,7 +4507,7 @@ Sending mail as a decision: the message is staged and shown with every recipient
 - **Types:** `StagedMessage`, `StagedSend`, `SendOptions`, `SendStatus`, `OutgoingTextProblem`
 - **Model calls:** 0. **Approval:** built_in. **Effects:** irreversible; stores: the Sent folder and the recipients' mail; a draft while it is held; network: the mail server the provider talks to
 - **Ports it needs:** `provider` (EmailProvider, required): The mail backend, written by the host.
-- **Failure:** reports. Refused with an EmailSendError: unknown_staged, needs_reapproval, not_pending, no_recipient, bad_address, unfilled_gap, unverified_text, maybe_sent (the message may have been sent). A send the account's switch refuses is not_permitted before the server is reached. Throws: `EmailSendError`, `EmailProviderError`.
+- **Failure:** reports. Refused with an EmailSendError: unknown_staged, needs_reapproval, not_pending, no_recipient, bad_address, unfilled_gap, unverified_text, maybe_sent (the message may have been sent), partly_sent (some recipients have it; it is not sent again). A send the account's switch refuses is not_permitted before the server is reached. Throws: `EmailSendError`, `EmailProviderError`.
 - **Limits:** Only an approval sends: use it through parts.approval and never offer approve to a model. A sent message cannot be recalled; undo works only while it is held. Subjects and bodies are outside text.
 - **Generated by the app generator as:** `decision.mail_send` (decision, `createSendCoordinator`). A part with no template cannot be used in a design.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
@@ -5352,6 +5354,26 @@ const verdict = await askModel({
 
 `parseModelJson(text)` is the reading step alone, for streamed or hand-built calls: everything `JSON.parse` accepts gives the same value; otherwise the outermost object or array inside fences or prose; otherwise the original `SyntaxError`.
 
+## parts.partial_delivery
+
+A message a server took for some recipients and not others: reading who got it from the transport's error, and the words told to the person when the approval of it is closed, so it is never sent again as it is.
+
+- **Import:** `@buildaharness/runtime`: `partialDeliveryOf`, `partialDeliveryReport`, `PARTIAL_DELIVERY_ERROR`
+- **Types:** `PartialDelivery`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** closed. Nothing throws.
+- **Limits:** The transport says a send was partial by throwing an error of this shape; who carries out approvals closes them.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `partialDeliveryOf` | Who did and did not get the message, or nothing for any other failure. | error: any | none |
+| `partialDeliveryReport` | What the person is told. | subject: string, delivery: object | string |
+
+### Usage note
+
+`partialDeliveryOf(error)` (`partial-delivery.ts`) reads who did and did not get a message from a transport's `PartialDeliveryError` (undefined for any other failure), and `partialDeliveryReport(subject, delivery)` words it. Whoever carries out the approval of such a send closes it: the message is never handed over again as it is.
+
 ## parts.pending_resolution
 
 The order and the decisions of resolving a staged action by id after the person's yes or no: a stored batch confirmation first; a decline discards the record, says what was not run and offers the next action of a chain; an approval applies it, replies with the receipt or the reading of a command's output, records it, continues the paused tool loop (a failed resume falls back to the plain reply), says what a finished chain changed and offers the next action. Also the batch confirmation: a decline lists only what was probed, an approval resolves the rest without probing again.
@@ -5952,7 +5974,7 @@ A time the clock jumps over runs at the next minute that exists; a time that hap
 
 The two reminder tools a model can call, `create_reminder` and `list_reminders`, and running them over a reminder store.
 
-- **Import:** `@buildaharness/runtime`: `CREATE_REMINDER_TOOL`, `LIST_REMINDERS_TOOL`, `REMINDER_TOOLS`, `executeReminderToolWith`, `reminderToolsWithClock`, `localDateTime`
+- **Import:** `@buildaharness/runtime`: `CREATE_REMINDER_TOOL`, `LIST_REMINDERS_TOOL`, `REMINDER_TOOLS`, `executeReminderToolWith`, `reminderToolsWithClock`, `localDateTime`, `reminderLine`, `reminderFields`
 - **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: one record per created reminder, in the reminder store
 - **Ports it needs:** `store` (ReminderStore, required): Where reminders are kept.
 - **Failure:** closed. An unknown tool name throws; a missing text argument throws. Throws: `Error`.
@@ -5962,6 +5984,8 @@ The two reminder tools a model can call, `create_reminder` and `list_reminders`,
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `executeReminderToolWith` | Run one reminder tool; the result is the text for the model. | toolName: string, input: object | string |
+| `reminderLine` | A reminder's text as one line. | text: string | string |
+| `reminderFields` | What create_reminder was asked to keep, checked: the text as one line and the due time. | input: object | none |
 
 ### Usage note
 
@@ -6510,7 +6534,7 @@ const code = await runUpdate({ manifestUrl, releasesApiUrl, tagPrefix: 'app-v', 
 const latest = await checkForUpdate({ ...sameSource, cache, currentVersion })   // passive, throttled, never throws
 ```
 
-- **Rule:** https only (a redirect that ends on http is refused); the hash in the manifest is the trusted one and the sidecar next to the binary is a cross-check; the file is hashed again from disk before it is installed; no checksum means no install.
+- **Rule:** https only (a redirect that ends on http is refused); the hash in the manifest is the trusted one and the sidecar next to the binary is a cross-check (a manifest entry without a hash is refused; only the release-list fallback uses the sidecar alone); the file is hashed again from disk before it is installed; no checksum means no install.
 - **Effects:** one download, then one atomic replace of the binary. A failed run removes the temporary file and leaves the old binary in place.
 - **Failure:** `runUpdate` returns 1 and says why; `checkForUpdate` returns nothing. The URLs, tag and asset naming and wording are the app's.
 
@@ -8503,7 +8527,7 @@ Remembers which URLs the user typed, for a host that lets only those be fetched.
 
 The web addresses a person typed themselves, kept so that only these (and the ones a search returned) may be turned into a fetch capability through a signing proxy: the model cannot fetch an address it invented or lifted from untrusted page text. Remembers http and https addresses in a message without the sentence punctuation that trails them; keeps the newest 500.
 
-- **Import:** `@buildaharness/runtime`: `createUserUrlRegistry`, `MAX_REMEMBERED_URLS`
+- **Import:** `@buildaharness/runtime`: `createUserUrlRegistry`, `addressesIn`, `MAX_REMEMBERED_URLS`
 - **Types:** `UserUrlRegistry`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** never. No failure of its own.
@@ -8512,6 +8536,7 @@ The web addresses a person typed themselves, kept so that only these (and the on
 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
+| `addressesIn` | Every http(s) address in a text, without the sentence punctuation that trails it. | text: string | none |
 | `createUserUrlRegistry` | A registry that keeps the newest `max` addresses. | max?: number | UserUrlRegistry |
 | `createUserUrlRegistry` | Record every http(s) address found in a message the person typed. | text: string |  |
 | `createUserUrlRegistry` | Whether this address, normalised, was typed by the person. | url: string | boolean |
