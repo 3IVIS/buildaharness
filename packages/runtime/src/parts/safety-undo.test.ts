@@ -68,11 +68,16 @@ describe('what a command changed and undo cannot put back', () => {
     expect(snapshotEntries(before, await workspaceSnapshot(fs, '/ws')).notUndoable.map((n) => n.id).sort()).toEqual(['/ws/ignored', '/ws/node_modules'])
   })
 
-  it('says a folder too large to check is not tracked', async () => {
+  it('lists a folder too large to check only when a change in it can be seen', async () => {
     mkdirSync(`${w}/node_modules`)
     for (let i = 0; i <= SNAPSHOT_EXCLUDED_MAX_ENTRIES; i++) writeFileSync(`${w}/node_modules/f${i}`, '')
     const before = await workspaceSnapshot(nodeFs(), w)
-    expect(snapshotEntries(before, await workspaceSnapshot(nodeFs(), w)).notUndoable).toEqual([{ id: `${w}/node_modules`, reason: 'not tracked: a change here would not be seen' }])
+    expect(before.untracked).toEqual([`${w}/node_modules`])
+    const same = await workspaceSnapshot(nodeFs(), w)
+    expect(snapshotEntries(before, same).notUndoable).toEqual([])
+    expect(shellUndoOutcome(before, same)).toMatchObject({ unsnapshottableChanges: [] })
+    writeFileSync(`${w}/node_modules/added`, '')
+    expect(snapshotEntries(before, await workspaceSnapshot(nodeFs(), w)).notUndoable).toEqual([{ id: `${w}/node_modules`, reason: 'changed, but its prior content was not captured' }])
   })
 
   it('gives a removed private file its permissions back, and keeps the log owner-only', async () => {

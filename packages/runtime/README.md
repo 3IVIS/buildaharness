@@ -329,7 +329,11 @@ model id no longer prices a longer name (`gpt-4o-audio-preview` is counted at th
 changes as not undoable, read excluded folders (up to a limit) and restore permissions where the backend has the optional
 `chmod` and reports `mode`. `Subject.write` receives `from`. Change records carry `seq`, and another instance's unfinished
 record is left alone for ten minutes. A workspace root of `.` now keeps paths inside it. `wrapUntrusted` neutralises
-disguised closing tags.
+disguised closing tags. A call made from inside the loop reading a stream on the same capped client is
+refused (`SpendBusyError`) if it would have to wait for that stream. A large excluded folder is listed as not undoable only
+when a change in it is seen. An approval staged before 0.5.3 may be refused once as `changed`: approve the returned preview.
+A model id that is not listed (such as a deployment name containing a listed one) has no price: it is counted at the highest
+price, and a capped client that requires a price refuses it (`UnpricedModelError`) after the first such call.
 
 **0.5.2** (same dependencies as 0.5.1). No export was removed. The default OpenAI model is now `gpt-6-luna`: `gpt-5-mini` was shut down on 2026-12-11, so every earlier version fails on that default. A spending cap now counts a client that reports no usage, from the size of the request and reply (marked as estimated), so it may stop where it did not before. Added: connecting an OpenRouter key by sign-in, long documents (the passages that matter for a question), telling tracking images from other images in mail, and the type files load under `nodenext`.
 

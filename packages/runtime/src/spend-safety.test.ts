@@ -74,6 +74,73 @@ describe('a cap under calls made side by side', () => {
     expect(meter.spentUsd()).toBeCloseTo(6)
   })
 
+  /** Like `dear`, but a stream reports its usage when it ends, as a provider does. */
+  const streaming = (seen?: { calls: number; most: number; now: number }): ILLMClient => {
+    const base = dear(seen)
+    return {
+      ...base,
+      async *callChat(_m, o) {
+        if (seen) seen.calls++
+        await later()
+        yield 'x'
+        o?.onUsage?.({ inputTokens: 1e6, outputTokens: 0 })
+      },
+    }
+  }
+  /** Reads a stream and makes a second call on the same client from inside the loop. */
+  const nested = async (model: ILLMClient): Promise<string> => {
+    let got = ''
+    for await (const _ of model.callChat(ask)) got = await model.callChatSync(ask)
+    return got
+  }
+
+  it('makes a call from inside a stream loop when it fits beside the stream', async () => {
+    const meter = await createSpendMeter(store(), sonnet)
+    const model = withSpendCap(streaming(), meter, () => 100)
+    await model.callChatSync(ask)
+    expect(await nested(model)).toBe('x')
+    expect(meter.spentUsd()).toBeCloseTo(9)
+  })
+
+  it.each([
+    ['nothing has been counted yet', 100, 0],
+    ['both do not fit', 3.01, 1],
+  ])('refuses, and does not hang on, a call from inside a stream loop when %s', async (_name, cap, before) => {
+    const meter = await createCapMeter(store(), sonnet)
+    const seen = { calls: 0, most: 0, now: 0 }
+    const model = createCappedClient(streaming(seen), meter, { getCapUsd: () => cap })
+    for (let i = 0; i < before; i++) await model.callChatSync(ask)
+    vi.useFakeTimers()
+    try {
+      const refused = expect(nested(model)).rejects.toBeInstanceOf(SpendBusyError)
+      await vi.advanceTimersByTimeAsync(11_000)
+      await refused
+    } finally {
+      vi.useRealTimers()
+    }
+    // the second call was never started
+    expect(seen.calls).toBe(before + 1)
+  })
+
+  it('lets a call wait for a stream whose reader only pauses briefly', async () => {
+    const meter = await createSpendMeter(store(), sonnet)
+    const model = withSpendCap(streaming(), meter, () => 100)
+    vi.useFakeTimers()
+    try {
+      const stream = model.callChat(ask)[Symbol.asyncIterator]()
+      const first = stream.next()
+      await vi.advanceTimersByTimeAsync(10)
+      await first
+      const second = model.callChatSync(ask)
+      await vi.advanceTimersByTimeAsync(9_000)
+      await stream.next()
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(await second).toBe('x')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('gives up a wait that lasts too long, or when the call is stopped', async () => {
     const meter = await createSpendMeter(store(), sonnet)
     let finish!: () => void
