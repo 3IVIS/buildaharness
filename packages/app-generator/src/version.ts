@@ -5,8 +5,8 @@ export const GENERATOR_VERSION = '0.2.2'
 
 /** The ranges written into a generated package.json. A minor version of a 0.x library is pinned (`^0.5.0` stays below 0.6). */
 export const LIBRARIES = {
-  '@buildaharness/runtime': '^0.5.3',
-  '@buildaharness/app-node': '^0.3.2',
+  '@buildaharness/runtime': '^0.5.4',
+  '@buildaharness/app-node': '^0.3.3',
   zod: '^3.23.8',
   '@types/node': '^20.14.0',
   typescript: '^5.4.5',

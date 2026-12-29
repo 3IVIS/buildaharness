@@ -308,6 +308,8 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 
 ## Release notes
 
+**0.5.4** (same dependencies). On Windows, existing files in a workspace can be read and written (the containment check accepts backslash paths). Writing into a folder that does not exist creates it. No export was removed.
+
 **0.5.3** (same dependencies as 0.5.2). No export was removed. **Behaviour change in approval:** the fingerprint now also covers what was shown (`summary`,
 `details`, `warnings`, `reversible`, `items`), so `approve` answers `refused: changed`, with the new preview, when any of them
 differs. Item and warning order do not matter; a listed item that has gone is still tolerated and a new one is still not applied,

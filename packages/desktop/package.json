@@ -1,6 +1,6 @@
 {
   "name": "@buildaharness/desktop",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "description": "Tauri desktop shell around @buildaharness/chat-ui",
   "private": true,
   "type": "module",
