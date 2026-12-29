@@ -17,9 +17,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import bcrypt
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError, jwt
 from pydantic import BaseModel, EmailStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -143,25 +143,20 @@ async def current_user(
 
     log = logging.getLogger("auth")
 
-    token_preview = creds.credentials[:20] + "…" if creds.credentials else "EMPTY"
-    log.warning("[auth] token received: %s (%d chars)", token_preview, len(creds.credentials))
-    log.warning("[auth] JWT_SECRET set: %s, length: %d", bool(JWT_SECRET), len(JWT_SECRET))
-
     credentials_exception = HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
     try:
         payload = jwt.decode(
             creds.credentials,
             JWT_SECRET,
             algorithms=[JWT_ALGORITHM],
-            options={"leeway": 30},
+            leeway=30,
         )
         user_id: str = payload.get("sub", "")
         jti: str = payload.get("jti", "")
-        log.warning("[auth] decoded ok — sub=%s jti=%s", user_id, jti)
         if not user_id or not jti:
-            log.warning("[auth] FAIL — missing sub or jti in payload: %s", payload)
+            log.warning("[auth] FAIL — missing sub or jti in payload")
             raise ValueError
-    except (JWTError, ValueError) as exc:
+    except (jwt.PyJWTError, ValueError) as exc:
         log.warning("[auth] FAIL — jwt.decode raised %s: %s", type(exc).__name__, exc)
         raise credentials_exception from None
 
@@ -264,11 +259,12 @@ async def logout(
             creds.credentials,
             JWT_SECRET,
             algorithms=[JWT_ALGORITHM],
-            options={"leeway": 30, "verify_exp": False},  # revoke even expired tokens
+            leeway=30,
+            options={"verify_exp": False},  # revoke even expired tokens
         )
         jti: str = payload.get("jti", "")
         exp: int = payload.get("exp", 0)
-    except JWTError:
+    except jwt.PyJWTError:
         return  # malformed token — nothing to revoke; still 204
 
     if jti:
