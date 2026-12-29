@@ -1267,7 +1267,10 @@ mod workspace_fs_tests {
     fs::create_dir_all(&root).unwrap();
     fs::create_dir_all(&outside).unwrap();
     let link = root.join("escape");
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&outside, &link).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_dir(&outside, &link).unwrap();
 
     let root_str = root.to_str().unwrap();
     let escape_str = link.join("secret.txt").to_str().unwrap().to_string();
