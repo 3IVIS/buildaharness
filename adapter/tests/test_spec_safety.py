@@ -247,8 +247,10 @@ def test_a_setting_that_names_one_thing_takes_no_list_or_object(field: str, valu
 
 
 def test_a_nested_list_of_names_is_checked_item_by_item() -> None:
-    with pytest.raises(UnsafeSpecError, match="not allowed"):
+    with pytest.raises(UnsafeSpecError, match="must be text"):
         prepare_for_codegen({"nodes": [{"id": "n", "type": "parallel_join", "wait_for": [["a\nb"]]}]})
+    with pytest.raises(UnsafeSpecError, match="not allowed"):
+        prepare_for_codegen({"nodes": [{"id": "n", "type": "parallel_join", "wait_for": ["a\nb"]}]})
 
 
 def test_a_schema_may_have_a_property_with_a_setting_name() -> None:

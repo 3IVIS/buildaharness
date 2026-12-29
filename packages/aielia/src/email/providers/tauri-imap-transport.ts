@@ -17,6 +17,7 @@ export function mapImapError(e: unknown): Error {
   const text = typeof e === 'string' ? e : e instanceof Error ? e.message : 'unknown error'
   if (text.startsWith('keychain_cancelled')) return new EmailProviderError('unavailable', 'The keychain request was cancelled. Open the account again and choose Always Allow.')
   if (text.startsWith('send_declined')) return new EmailProviderError('not_permitted', 'The message was not sent: it was declined in the system dialog.')
+  if (text.startsWith('delete_declined')) return new EmailProviderError('not_permitted', 'Nothing was removed for good: it was declined in the system dialog.')
   if (text.startsWith('sign_in_needed')) return new SignInNeededError('refresh_rejected', 'The mail server no longer accepts the saved sign-in. Disconnect this account in Email settings, then connect it again with a new app password.')
   if (text.startsWith('sign_in_failed')) return new EmailProviderError('unauthorized', 'The mail server refused the user name or password. If the app password was changed or removed, disconnect this account in Email settings and connect it again.')
   if (text.startsWith('host_rejected') || text.startsWith('bad_request')) return new EmailProviderError('invalid_argument', text)

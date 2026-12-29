@@ -151,6 +151,31 @@ export const TAKEN_BY_CODE = new Set([
   'JudgeError', 'JudgeStatus', 'writeReport', 'buildReport', 'AppActionError', 'FsBackend', 'IDENTITY', 'Promise', 'Object', 'Array', 'Number', 'String', 'Boolean', 'Record', 'Map', 'Set', 'JSON', 'Math',
 ])
 
+/** Names every plain object already has: the generated code looks things up in objects and types them by name. */
+const ON_EVERY_OBJECT = new Set(Object.getOwnPropertyNames(Object.prototype))
+
+/** What the generated code calls its own things, where an action or a judgement of the same name would hide them or be hidden. */
+const APP_NAMES = new Set(['adapter', 'approvals', 'chat', 'claims', 'config', 'edits', 'features', 'fs', 'getModel', 'help', 'mail', 'model', 'platform', 'ready', 'session', 'texts'])
+
+/** Every name of the design that the generated code uses as it is, with its place. */
+function* namesOf(d: AppDesign): Generator<[name: string, path: string]> {
+  for (const section of ['settings', 'ports', 'records', 'judgements', 'decisions', 'actions', 'custom_actions', 'tools'] as const) {
+    for (const name of Object.keys(d[section] ?? {})) yield [name, `${section}.${name}`]
+  }
+  for (const [action, a] of Object.entries(d.actions)) {
+    const state = (a.flow.state_schema as { properties?: Record<string, unknown> } | undefined)?.properties ?? {}
+    for (const name of Object.keys(state)) yield [name, `actions.${action}.flow.state_schema.properties.${name}`]
+    for (const [i, n] of a.flow.nodes.entries()) {
+      if (n.type !== 'input') continue
+      const inputs = (n as { output_schema?: { properties?: Record<string, unknown> } }).output_schema?.properties ?? {}
+      for (const name of Object.keys(inputs)) yield [name, `actions.${action}.flow.nodes[${i}].output_schema.properties.${name}`]
+    }
+  }
+  for (const [action, a] of Object.entries(d.custom_actions ?? {})) {
+    for (const name of Object.keys(a.input?.properties ?? {})) yield [name, `custom_actions.${action}.input.properties.${name}`]
+  }
+}
+
 /** Problems only this generator has (the validator has already passed). Throws one error naming all of them. */
 export function refuseWhatCannotBeGenerated(m: Model): void {
   const issues: Issue[] = []
@@ -182,8 +207,18 @@ export function refuseWhatCannotBeGenerated(m: Model): void {
     if (!m.moves.has(undo.of)) bad(`decisions.${name}.of`, `"${undo.of}" is not a move this version can generate`)
   }
 
+  for (const [name, path] of namesOf(d)) {
+    if (ON_EVERY_OBJECT.has(name)) bad(path, `"${name}" is a name every object already has, so the generated code cannot use it. Choose another name.`)
+  }
+  const taken = (name: string, path: string, names: ReadonlySet<string>): void => {
+    if (names.has(name)) bad(path, `"${name}" is a name the generated code uses itself. Choose another name.`)
+  }
+  for (const name of Object.keys(d.actions)) taken(camel(name), `actions.${name}`, APP_NAMES)
+  for (const name of Object.keys(d.custom_actions ?? {})) taken(camel(name), `custom_actions.${name}`, APP_NAMES)
+  for (const name of m.judgements.keys()) taken(camel(name), `judgements.${name}`, TAKEN_BY_CODE)
+
   // names the generated code would give two things
-  const seen = new Map<string, string>()
+  const seen = new Map<string, string>([['IDENTITY', 'the app’s identity (src/identity.ts)']])
   const claim = (identifier: string, path: string): void => {
     if (RESERVED.has(identifier)) bad(path, `"${identifier}" is a reserved word in generated code. Choose another name.`)
     const other = seen.get(identifier)

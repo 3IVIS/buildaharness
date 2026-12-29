@@ -8,6 +8,14 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 ## [Unreleased]
 
+### Changed — app design file: two string fields are restricted (security)
+
+- `texts.id_prefix`, `texts.suggestions.id_prefix` and `claims.id_prefix` must be letters, digits, `-` and `_`.
+- `decisions.<name>.to_folder` may not hold quotes, backticks, backslashes, `$` or control characters.
+
+Both reached generated TypeScript unescaped in `@buildaharness/app-generator` 0.2.0. A design that used other characters is now refused.
+FlowSpec is unchanged.
+
 ### Added — the app design file
 
 - `changes` (`noun`, `fields`, `operations`, `system`, `reading`): typed changes to records that a model proposes from a message, under chat

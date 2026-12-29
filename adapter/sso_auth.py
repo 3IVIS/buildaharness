@@ -29,6 +29,8 @@ Environment variables
   OIDC_ORG_SLUG_CLAIM     — claim containing the org slug for multi-org installs
                             (default: "org" — if absent, user lands in personal org)
   OIDC_AUTO_PROVISION     — "true" to create users on first SSO login (default: true)
+  OIDC_LINK_EXISTING_ACCOUNTS — "true" to let SSO sign in to a password account with the same email
+                            (default: false; only for a provider that verifies addresses)
   SCIM_BEARER_TOKEN       — static bearer token for SCIM endpoint auth
 
 Token refresh
@@ -75,6 +77,8 @@ OIDC_GROUP_CLAIM = os.getenv("OIDC_GROUP_CLAIM", "groups")
 OIDC_ADMIN_GROUPS = {g.strip() for g in os.getenv("OIDC_ADMIN_GROUPS", "").split(",") if g.strip()}
 OIDC_ORG_SLUG_CLAIM = os.getenv("OIDC_ORG_SLUG_CLAIM", "org")
 OIDC_AUTO_PROVISION = os.getenv("OIDC_AUTO_PROVISION", "true").lower() == "true"
+# Lets an SSO login enter an account that was registered with a password, matched by email alone.
+OIDC_LINK_EXISTING_ACCOUNTS = os.getenv("OIDC_LINK_EXISTING_ACCOUNTS", "false").lower() == "true"
 SCIM_BEARER_TOKEN = os.getenv("SCIM_BEARER_TOKEN", "")
 REFRESH_TOKEN_TTL_DAYS = int(os.getenv("REFRESH_TOKEN_TTL_DAYS", "30"))
 
@@ -241,7 +245,24 @@ async def _provision_user(
     On subsequent logins:
       - Returns the existing user; updates name if the column exists (future migration)
     """
+    # An address the provider says it has not verified proves nothing about who this is.
+    if str(claims.get("email_verified", "")).lower() == "false":
+        raise HTTPException(status_code=403, detail="The identity provider has not verified this email address")
+
     user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
+
+    if user:
+        if user.is_active is False or user.password_hash == "DEACTIVATED":  # noqa: S105
+            raise HTTPException(status_code=403, detail="This account is deactivated")
+        # password_hash "" is an account SSO made itself
+        if user.password_hash and not (OIDC_LINK_EXISTING_ACCOUNTS and claims.get("email") == email):
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "An account with this email already signs in with a password. Its operator can allow SSO to "
+                    "enter it with OIDC_LINK_EXISTING_ACCOUNTS=true."
+                ),
+            )
 
     if not user:
         if not OIDC_AUTO_PROVISION:
@@ -299,9 +320,17 @@ async def _ensure_org_membership(
     ).scalar_one_or_none()
 
     if existing:
-        # Update role if it changed (e.g. promoted to admin in IdP).
+        # Update role if it changed (e.g. promoted to admin in IdP), but never leave the org without an admin.
         if existing.role != role:
-            existing.role = role
+            admins = (
+                await db.execute(
+                    select(OrgMembership.user_id).where(
+                        OrgMembership.org_id == org.id, OrgMembership.role == OrgRole.admin.value
+                    )
+                )
+            ).all()
+            if existing.role != OrgRole.admin.value or len(admins) > 1:
+                existing.role = role
     else:
         db.add(OrgMembership(org_id=org.id, user_id=user.id, role=role))
 

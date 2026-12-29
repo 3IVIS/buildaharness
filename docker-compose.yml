@@ -158,6 +158,10 @@ services:
       - CREWAI_DISABLE_TELEMETRY=true
       # Flow-specific callable modules for the Mastra fn_ref bridge (set in .env).
       - EXTRA_CALLABLE_MODULES=${EXTRA_CALLABLE_MODULES:-}
+      # The sql_query tool's own database (never the platform's); without it flows that use the tool are refused.
+      - SQL_TOOL_DATABASE_URL=${SQL_TOOL_DATABASE_URL:-}
+      # "true" lists every deployed A2A agent at /.well-known/agent.json, to anyone.
+      - A2A_PUBLIC_DIRECTORY=${A2A_PUBLIC_DIRECTORY:-false}
       # Override the LLM used by the generic executor agent (non-agent nodes).
       # Set to a smaller/faster model (e.g. mistral) to speed up classification nodes.
       - CREWAI_EXECUTOR_MODEL=${CREWAI_EXECUTOR_MODEL:-}

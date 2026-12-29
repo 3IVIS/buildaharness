@@ -130,6 +130,7 @@ Set `secrets.oidcClientSecret` to your OAuth2 client secret.
 | `OIDC_ENABLED` | `true` to enable SSO login |
 | `OIDC_ISSUER_URL` | OIDC issuer base URL — e.g. `https://keycloak.example.com/realms/buildaharness` |
 | `OIDC_CLIENT_ID` | OAuth2 client ID |
+| `OIDC_LINK_EXISTING_ACCOUNTS` | `true` to let SSO sign in to an account registered with a password, matched by email (default `false`) |
 | `OIDC_CLIENT_SECRET` | OAuth2 client secret |
 | `OIDC_REDIRECT_URI` | Full callback URL — must match what's registered with the provider |
 | `OIDC_SCOPES` | Space-separated scopes (default: `openid email profile groups`) |

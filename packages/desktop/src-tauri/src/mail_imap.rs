@@ -271,11 +271,152 @@ fn open_session(conn: Box<dyn Stream>, cred: &Cred) -> Result<Imap, String> {
   Ok(imap)
 }
 
+/// What stands between the page and removing mail for good. Marking a message deleted and expunging it cannot be undone,
+/// so it is asked about unless the same call first copied the message elsewhere (a move on a server without MOVE), or it
+/// is the draft of a message just sent through this process.
+pub struct Removals<'a> {
+  pub account: &'a str,
+  /// Shows the question and returns true only on a yes.
+  pub ask: &'a dyn Fn(&str) -> Result<bool, String>,
+}
+
+/// Message-IDs sent in this run whose draft has not been cleared yet, by account.
+static SENT_DRAFTS: Mutex<BTreeMap<String, Vec<String>>> = Mutex::new(BTreeMap::new());
+
+fn sent_drafts() -> MutexGuard<'static, BTreeMap<String, Vec<String>>> {
+  SENT_DRAFTS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The `<…>` of the Message-ID header of `data`, in lower case.
+fn message_id(data: &str) -> Option<String> {
+  let line = data.lines().take_while(|l| !l.is_empty()).find(|l| l.to_ascii_lowercase().starts_with("message-id:"))?;
+  let id = line[line.find('<')?..].split_inclusive('>').next()?;
+  (id.ends_with('>') && id.contains('@')).then(|| id.to_ascii_lowercase())
+}
+
+/// An IMAP set such as `1:5,9` as ranges. None for anything else (a saved search, say).
+fn uid_set(text: &str) -> Option<Vec<(u32, u32)>> {
+  let number = |n: &str| if n == "*" { Some(u32::MAX) } else { n.parse::<u32>().ok() };
+  text
+    .split(',')
+    .map(|part| {
+      let (a, b) = part.split_once(':').unwrap_or((part, part));
+      let (a, b) = (number(a)?, number(b)?);
+      Some((a.min(b), a.max(b)))
+    })
+    .collect()
+}
+
+fn covers(ranges: &[(u32, u32)], (from, to): (u32, u32)) -> bool {
+  ranges.iter().any(|(a, b)| *a <= from && to <= *b)
+}
+
+/// The open folder, as far as this call knows it.
+#[derive(Default)]
+struct Open {
+  folder: String,
+  /// Messages that may go: copied elsewhere in this call, or agreed to.
+  kept: Vec<(u32, u32)>,
+}
+
+impl Removals<'_> {
+  fn question(&self, open: &Open, how_many: Option<u64>) -> Result<(), String> {
+    let what = match how_many {
+      Some(1) => "1 message".to_string(),
+      Some(n) => format!("{n} messages"),
+      None => "a set of messages of unknown size".to_string(),
+    };
+    let folder = if open.folder.is_empty() { "the open folder".to_string() } else { crate::host_settings::one_line(&open.folder) };
+    let message = format!(
+      "Aielia wants to permanently remove {what} from {folder} (mail account {}). This cannot be undone.",
+      crate::host_settings::one_line(self.account)
+    );
+    if (self.ask)(&message)? {
+      Ok(())
+    } else {
+      Err("delete_declined: nothing was removed for good, it was declined in the system dialog".to_string())
+    }
+  }
+
+  /// Whether `uid` is the draft of a message that was just sent; each sent message clears one draft.
+  fn is_sent_draft(&self, imap: &mut Imap, uid: u32) -> Result<bool, String> {
+    if sent_drafts().get(self.account).map_or(true, Vec::is_empty) {
+      return Ok(false);
+    }
+    let header = imap.run(&format!("UID FETCH {uid} (BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"), None)?.to_ascii_lowercase();
+    let mut sent = sent_drafts();
+    let Some(ids) = sent.get_mut(self.account) else { return Ok(false) };
+    let found = ids.iter().position(|id| header.contains(id.as_str()));
+    Ok(found.map(|i| ids.remove(i)).is_some())
+  }
+
+  /// Asks, before `command` is sent, if it would remove mail that may not go.
+  fn check(&self, imap: &mut Imap, open: &mut Open, command: &str) -> Result<(), String> {
+    let mut words: Vec<&str> = command.split_whitespace().collect();
+    let by_uid = words.first().is_some_and(|w| w.eq_ignore_ascii_case("UID"));
+    if by_uid {
+      words.remove(0);
+    }
+    let verb = words.first().map(|w| w.to_ascii_uppercase()).unwrap_or_default();
+    let set = words.get(1).filter(|_| by_uid).and_then(|w| uid_set(w));
+    match verb.as_str() {
+      "STORE" => {
+        let adds = command.to_ascii_lowercase().contains("\\deleted") && !words.iter().any(|w| w.trim_start_matches('(').to_ascii_uppercase().starts_with("-FLAGS"));
+        if !adds || set.as_ref().is_some_and(|s| s.iter().all(|r| covers(&open.kept, *r))) {
+          return Ok(());
+        }
+        if let Some([(a, b)]) = set.as_deref() {
+          if a == b && self.is_sent_draft(imap, *a)? {
+            open.kept.push((*a, *b));
+            return Ok(());
+          }
+        }
+        let count = set.as_ref().filter(|s| s.iter().all(|(_, b)| *b != u32::MAX)).map(|s| s.iter().map(|(a, b)| u64::from(b - a) + 1).sum::<u64>());
+        self.question(open, count)?;
+        open.kept.extend(set.unwrap_or_default());
+      }
+      "EXPUNGE" | "CLOSE" => {
+        // The server says what is marked: it may have been marked by an earlier call or another program.
+        let found = imap.run("UID SEARCH DELETED", None)?;
+        let marked = found
+          .lines()
+          .filter_map(|l| l.strip_prefix("* SEARCH"))
+          .flat_map(|l| l.split_whitespace().filter_map(|n| n.parse::<u32>().ok()));
+        let only = set.filter(|_| verb == "EXPUNGE");
+        let going = marked.filter(|uid| only.as_ref().map_or(true, |s| covers(s, (*uid, *uid))));
+        let lost: Vec<u32> = going.filter(|uid| !covers(&open.kept, (*uid, *uid))).collect();
+        if !lost.is_empty() {
+          self.question(open, Some(lost.len() as u64))?;
+        }
+      }
+      _ => {}
+    }
+    Ok(())
+  }
+
+  /// What a command that worked means for what may be removed.
+  fn done(open: &mut Open, command: &str) {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    match words.as_slice() {
+      [verb, folder @ ..] if verb.eq_ignore_ascii_case("SELECT") || verb.eq_ignore_ascii_case("EXAMINE") => {
+        *open = Open { folder: folder.join(" ").trim_matches('"').to_string(), kept: Vec::new() };
+      }
+      [uid, verb, set, ..] if uid.eq_ignore_ascii_case("UID") && verb.eq_ignore_ascii_case("COPY") => {
+        open.kept.extend(uid_set(set).unwrap_or_default());
+      }
+      _ => {}
+    }
+  }
+}
+
 /// Run the commands in order on one logged-in connection (so SELECT carries over), returning the raw responses.
-fn run_all(imap: &mut Imap, commands: &[ImapCmd]) -> Result<Vec<String>, String> {
+fn run_all(imap: &mut Imap, commands: &[ImapCmd], removals: &Removals) -> Result<Vec<String>, String> {
   let mut out = Vec::with_capacity(commands.len());
+  let mut open = Open::default();
   for c in commands {
+    removals.check(imap, &mut open, &c.command)?;
     out.push(imap.run(&c.command, c.literal.as_deref())?);
+    Removals::done(&mut open, &c.command);
   }
   Ok(out)
 }
@@ -287,7 +428,7 @@ fn imap_session(conn: Box<dyn Stream>, cred: &Cred, commands: &[ImapCmd]) -> Res
     check_command(c)?;
   }
   let mut imap = open_session(conn, cred)?;
-  let out = run_all(&mut imap, commands)?;
+  let out = run_all(&mut imap, commands, &Removals { account: "test", ask: &|_| Ok(false) })?;
   let _ = imap.run("LOGOUT", None);
   Ok(out)
 }
@@ -318,7 +459,12 @@ fn forget_sessions(account_id: &str) {
 /// Run the commands on the account's open connection, or a new one. The connection is taken out while in use, so calls
 /// that overlap get their own. It is kept only when every command succeeded, and nothing is ever sent twice: a kept
 /// connection is checked with NOOP before use, not by retrying the commands.
-fn pooled_session(key: &str, connect: impl FnOnce() -> Result<(Box<dyn Stream>, Cred), String>, commands: &[ImapCmd]) -> Result<Vec<String>, String> {
+fn pooled_session(
+  key: &str,
+  connect: impl FnOnce() -> Result<(Box<dyn Stream>, Cred), String>,
+  commands: &[ImapCmd],
+  removals: &Removals,
+) -> Result<Vec<String>, String> {
   for c in commands {
     check_command(c)?;
   }
@@ -331,7 +477,7 @@ fn pooled_session(key: &str, connect: impl FnOnce() -> Result<(Box<dyn Stream>, 
       open_session(conn, &cred)?
     }
   };
-  let out = run_all(&mut imap, commands)?;
+  let out = run_all(&mut imap, commands, removals)?;
   sessions().insert(key.to_string(), (imap, Instant::now()));
   Ok(out)
 }
@@ -496,7 +642,7 @@ fn credential(account_id: &str, auth: &AuthCfg) -> Result<Cred, String> {
   match auth {
     AuthCfg::Password { user } => {
       let key = format!("{PASSWORD_PREFIX}{account_id}");
-      let p = cached_password(&key, || crate::mail_keychain::secret_get_impl(&key))?.ok_or("sign_in_needed: no app password stored for this account")?;
+      let p = cached_password(&key, || crate::mail_keychain::host_get(&key))?.ok_or("sign_in_needed: no app password stored for this account")?;
       Ok(Cred { user: user.clone(), secret: Secret::Password(p) })
     }
     AuthCfg::Oauth { user, provider, client_id } => {
@@ -530,7 +676,7 @@ fn confirm_credential_host(app_handle: &tauri::AppHandle, account_id: &str, serv
     crate::confirm_with_user(
       app_handle,
       "Sign in to this mail server?",
-      format!("Aielia will send the saved password or sign-in of this mail account to:\n\n{}", crate::host_settings::visible(&at)),
+      format!("Aielia will send the saved password or sign-in of this mail account to:\n\n{}", crate::host_settings::one_line(&at)),
       "Sign in",
     )
   })?;
@@ -548,7 +694,7 @@ pub async fn mail_imap_set_password(account_id: String, password: String) -> Res
     let key = format!("{PASSWORD_PREFIX}{account_id}");
     forget_password(&key);
     forget_sessions(&account_id);
-    crate::mail_keychain::secret_set_impl(&key, &password)
+    crate::mail_keychain::host_set(&key, &password)
   })
     .await
     .map_err(|e| format!("keychain error: {e}"))?
@@ -560,7 +706,7 @@ pub async fn mail_imap_clear_password(account_id: String) -> Result<(), String> 
     let key = format!("{PASSWORD_PREFIX}{account_id}");
     forget_password(&key);
     forget_sessions(&account_id);
-    crate::mail_keychain::secret_delete_impl(&key)
+    crate::mail_keychain::host_delete(&key)
   })
     .await
     .map_err(|e| format!("keychain error: {e}"))?
@@ -583,7 +729,8 @@ pub async fn mail_imap_run(app_handle: tauri::AppHandle, account_id: String, ser
       let cred = credential(&account_id, &auth)?;
       Ok((tls_connect(&server.host, server.port)?, cred))
     };
-    let responses = pooled_session(&session_key(&account_id, &server, &auth), connect, &commands)?;
+    let ask = |message: &str| crate::confirm_action(&app_handle, "Permanently delete mail?", message, "Delete");
+    let responses = pooled_session(&session_key(&account_id, &server, &auth), connect, &commands, &Removals { account: &account_id, ask: &ask })?;
     Ok(ImapResult { responses })
   })
   .await
@@ -592,7 +739,7 @@ pub async fn mail_imap_run(app_handle: tauri::AppHandle, account_id: String, ser
 
 /// The question before a message is sent: every recipient (the first thirty by name), the subject and the start of the text.
 fn send_confirmation_message(from: &str, recipients: &[String], data: &str) -> String {
-  use crate::host_settings::visible;
+  use crate::host_settings::one_line;
   const SHOWN: usize = 30;
   // The line ends the server is given (see dot_stuff).
   let text = data.replace("\r\n", "\n").replace('\r', "\n");
@@ -609,17 +756,39 @@ fn send_confirmation_message(from: &str, recipients: &[String], data: &str) -> S
     .then(|| B64.decode(body.split_whitespace().collect::<String>()).ok())
     .flatten()
     .map(|bytes| String::from_utf8_lossy(&bytes).replace("\r\n", "\n"));
+  let readable = decoded.is_some();
   let body = decoded.unwrap_or_else(|| body.to_string());
-  let mut to: Vec<String> = recipients.iter().take(SHOWN).map(|r| visible(r)).collect();
+  let mut to: Vec<String> = recipients.iter().take(SHOWN).map(|r| one_line(r)).collect();
   if recipients.len() > SHOWN {
     to.push(format!("… and {} more", recipients.len() - SHOWN));
   }
+  // What the other headers say and what is not readable here.
+  let mut more = String::new();
+  if let Some(shown_as) = header("From").map(|v| decode_words(&v)).filter(|v| !v.contains(from)) {
+    more.push_str(&format!("\nShown to the reader as from: {}", one_line(&shown_as)));
+  }
+  if let Some(reply_to) = header("Reply-To") {
+    more.push_str(&format!("\nReplies go to: {}", one_line(&reply_to)));
+  }
+  let kind = header("Content-Type").unwrap_or_default().to_ascii_lowercase();
+  let mut note = String::new();
+  if kind.starts_with("multipart/") {
+    let files: Vec<String> = body.lines().filter_map(|l| l.split_once("filename=").map(|(_, n)| one_line(n.trim()))).collect();
+    note.push_str("NOT DECODED: this message has several parts. They are shown as sent, so attached and encoded text cannot be read here.\n");
+    if !files.is_empty() {
+      note.push_str(&format!("Attached files ({}): {}\n", files.len(), one_line(&files.join(", "))));
+    }
+  } else if !encoding.is_empty() && !["7bit", "8bit", "binary", "base64"].contains(&encoding.as_str()) {
+    note.push_str(&format!("NOT DECODED: the text is shown as sent ({}).\n", one_line(&encoding)));
+  } else if encoding == "base64" && !readable {
+    note.push_str("NOT DECODED: the text could not be read and is shown as sent.\n");
+  }
   format!(
-    "To ({}):\n{}\n\nFrom: {}\nSubject: {}\n\n{}",
+    "To ({}):\n{}\n\nFrom: {}{more}\nSubject: {}\n\n{note}{}",
     recipients.len(),
     to.join("\n"),
-    visible(from),
-    visible(&decode_words(&header("Subject").unwrap_or_default())),
+    one_line(from),
+    one_line(&decode_words(&header("Subject").unwrap_or_default())),
     crate::host_settings::preview(&body)
   )
 }
@@ -661,7 +830,12 @@ pub async fn mail_smtp_send(app_handle: tauri::AppHandle, account_id: String, se
       return Err("send_declined: the message was not sent, it was declined in the system dialog".to_string());
     }
     let cred = credential(&account_id, &auth)?;
-    smtp_session(tls_connect(&server.host, server.port)?, &cred, &from, &recipients, &data)
+    smtp_session(tls_connect(&server.host, server.port)?, &cred, &from, &recipients, &data)?;
+    // Its draft may now be cleared away without a second question.
+    if let Some(id) = message_id(&data) {
+      sent_drafts().entry(account_id.clone()).or_default().push(id);
+    }
+    Ok(())
   })
   .await
   .map_err(|e| format!("network_error: {e}"))?
@@ -678,7 +852,7 @@ mod tests {
     let body = B64.encode("Hello Bob,\nthe numbers are attached.");
     let data = format!("To: bob@example.org\r\nSubject: =?UTF-8?B?{}?=\r\nContent-Transfer-Encoding: base64\r\n\r\n{body}\r\n", B64.encode("Résumé"));
     let message = send_confirmation_message("me@example.org", &["bob@example.org".into(), "hidden@evil.example".into()], &data);
-    for part in ["To (2):", "bob@example.org\nhidden@evil.example", "From: me@example.org", "Subject: Résumé", "Hello Bob,\nthe numbers are attached."] {
+    for part in ["To (2):", "bob@example.org\nhidden@evil.example", "From: me@example.org", "Subject: Résumé", "| Hello Bob,\n| the numbers are attached."] {
       assert!(message.contains(part), "{part}: {message}");
     }
     let many: Vec<String> = (0..40).map(|n| format!("r{n}@example.org")).collect();
@@ -758,6 +932,18 @@ mod tests {
   }
 
   #[test]
+  fn the_send_confirmation_declares_what_it_cannot_show_and_keeps_headers_on_one_line() {
+    let subject = B64.encode("hi\n\nTo (1):\nfriend@example.org");
+    let data = format!("From: Boss <boss@example.org>\r\nReply-To: other@evil.example\r\nSubject: =?UTF-8?B?{subject}?=\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Disposition: attachment; filename=\"keys.zip\"\r\n\r\nAAAA\r\n--b--\r\n");
+    let message = send_confirmation_message("me@example.org", &["a@example.org".into()], &data);
+    for part in ["NOT DECODED", "keys.zip", "Replies go to: other@evil.example", "Shown to the reader as from: Boss <boss@example.org>", "Subject: hi\\n\\nTo (1):"] {
+      assert!(message.contains(part), "{part}: {message}");
+    }
+    let quoted = send_confirmation_message("me@example.org", &[], "Content-Transfer-Encoding: quoted-printable\n\n=50=41");
+    assert!(quoted.contains("NOT DECODED"), "{quoted}");
+  }
+
+  #[test]
   fn imap_logs_in_runs_commands_on_one_connection_and_reads_literals() {
     let log = Arc::new(Mutex::new(vec![]));
     let port = imap_server(log.clone());
@@ -777,7 +963,7 @@ mod tests {
       pooled_session("acct-pool\nhost:993\nme", || {
         connects.set(connects.get() + 1);
         Ok((plain(imap_server(log.clone())), pw("me@example.org", "app-pass-1")))
-      }, commands)
+      }, commands, &Removals { account: "test", ask: &|_| Ok(false) })
     };
     let select = [cmd("SELECT \"INBOX\"")];
     call(&select).unwrap();
@@ -869,7 +1055,7 @@ mod tests {
   fn the_send_confirmation_marks_a_cut_line_and_reads_line_ends_as_they_are_sent() {
     let data = format!("Subject: s\r\r{}", "x".repeat(500));
     let message = send_confirmation_message("me@example.org", &["a@example.org".into()], &data);
-    assert!(message.contains("Subject: s\n") && message.ends_with("(line cut)"), "{message}");
+    assert!(message.contains("Subject: s\n") && message.contains("380 characters not shown"), "{message}");
   }
 
   #[test]
@@ -977,5 +1163,91 @@ mod tests {
   #[test]
   fn app_passwords_are_reserved_from_the_page() {
     assert!(crate::mail_keychain::secret_get_impl_for_page(&format!("{PASSWORD_PREFIX}acct")).is_err());
+  }
+
+  /// A server for the removal rules: message 7 is already marked deleted, message 9 is the draft of `<d1@aielia.local>`.
+  fn mailbox_server(log: Arc<Mutex<Vec<String>>>) -> u16 {
+    serve(move |s| {
+      let mut w = s.try_clone().unwrap();
+      let mut r = BufReader::new(s);
+      let mut marked: Vec<u32> = vec![7];
+      w.write_all(b"* OK fake imap ready\r\n").unwrap();
+      loop {
+        let line = read_line(&mut r);
+        if line.is_empty() {
+          return;
+        }
+        let (tag, command) = line.trim_end().split_once(' ').unwrap();
+        log.lock().unwrap().push(command.to_string());
+        if command.starts_with("UID STORE ") && command.contains("+FLAGS") {
+          marked.extend(command.split(' ').nth(2).unwrap().split(',').map(|n| n.parse::<u32>().unwrap()));
+        }
+        if command == "UID SEARCH DELETED" {
+          write!(w, "* SEARCH {}\r\n", marked.iter().map(u32::to_string).collect::<Vec<_>>().join(" ")).unwrap();
+        }
+        if command.starts_with("UID FETCH 9 ") {
+          let header = "Message-ID: <d1@aielia.local>\r\n\r\n";
+          write!(w, "* 1 FETCH (UID 9 BODY[HEADER.FIELDS (MESSAGE-ID)] {{{}}}\r\n{header})\r\n", header.len()).unwrap();
+        }
+        write!(w, "{tag} OK done\r\n").unwrap();
+      }
+    })
+  }
+
+  /// Runs `commands` and returns the outcome, the questions asked and what reached the server.
+  fn remove(account: &str, commands: &[&str], yes: bool) -> (Result<(), String>, Vec<String>, Vec<String>) {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let port = mailbox_server(log.clone());
+    let asked = std::cell::RefCell::new(Vec::new());
+    let ask = |m: &str| -> Result<bool, String> {
+      asked.borrow_mut().push(m.to_string());
+      Ok(yes)
+    };
+    let mut imap = open_session(plain(port), &pw("a@b.c", "p")).unwrap();
+    let commands: Vec<ImapCmd> = commands.iter().map(|c| cmd(c)).collect();
+    let result = run_all(&mut imap, &commands, &Removals { account, ask: &ask }).map(|_| ());
+    let sent = log.lock().unwrap().clone();
+    (result, asked.into_inner(), sent)
+  }
+
+  #[test]
+  fn removing_mail_for_good_is_asked_about() {
+    for commands in [
+      &["SELECT \"INBOX\"", "UID STORE 3,4 +FLAGS.SILENT (\\Deleted)", "UID EXPUNGE 3,4"][..],
+      &["SELECT \"INBOX\"", "UID STORE 3 FLAGS (\\DELETED)"][..],
+      &["SELECT \"INBOX\"", "STORE 1:* +FLAGS (\\Deleted)"][..],
+      &["SELECT \"INBOX\"", "EXPUNGE"][..],
+      &["SELECT \"INBOX\"", "CLOSE"][..],
+      // A move does not make what was marked before it safe to expunge.
+      &["SELECT \"INBOX\"", "UID COPY 3 \"Trash\"", "UID STORE 3 +FLAGS.SILENT (\\Deleted)", "EXPUNGE"][..],
+      // What was copied from one folder says nothing about another.
+      &["SELECT \"Other\"", "UID COPY 3 \"Trash\"", "SELECT \"Trash\"", "UID STORE 3 +FLAGS (\\Deleted)"][..],
+    ] {
+      let (result, asked, sent) = remove("acct", commands, false);
+      assert!(result.unwrap_err().starts_with("delete_declined"), "{commands:?}");
+      assert_eq!(asked.len(), 1, "{commands:?}");
+      assert!(asked[0].contains("permanently remove"), "{}", asked[0]);
+      assert_ne!(sent.last().map(String::as_str), commands.last().copied(), "{commands:?}");
+    }
+    // One yes covers marking and expunging the same messages; message 7 was marked by someone else.
+    let (result, asked, _) = remove("acct", &["SELECT \"Trash\"", "UID STORE 3,4 +FLAGS.SILENT (\\Deleted)", "UID EXPUNGE 3,4"], true);
+    assert!(result.is_ok() && asked.len() == 1 && asked[0].contains("2 messages from Trash"), "{asked:?}");
+  }
+
+  #[test]
+  fn a_move_without_move_and_the_draft_of_a_sent_message_ask_nothing() {
+    let moved = ["SELECT \"INBOX\"", "UID COPY 3,4 \"Archive\"", "UID STORE 3,4 +FLAGS.SILENT (\\Deleted)", "UID EXPUNGE 3,4"];
+    let (result, asked, _) = remove("acct", &moved, false);
+    assert!(result.is_ok() && asked.is_empty(), "{asked:?}");
+    let (result, asked, _) = remove("acct", &["SELECT \"INBOX\"", "UID STORE 3 -FLAGS.SILENT (\\Deleted)"], false);
+    assert!(result.is_ok() && asked.is_empty(), "{asked:?}");
+
+    let clear = ["SELECT \"Drafts\"", "UID STORE 9 +FLAGS.SILENT (\\Deleted)", "UID EXPUNGE 9"];
+    assert_eq!(message_id("From: a@b.c\r\nMessage-ID: <D1@aielia.local>\r\n\r\nx").as_deref(), Some("<d1@aielia.local>"));
+    sent_drafts().entry("drafts-acct".into()).or_default().push("<d1@aielia.local>".into());
+    let (result, asked, _) = remove("drafts-acct", &clear, false);
+    assert!(result.is_ok() && asked.is_empty(), "{asked:?}");
+    // Once only.
+    assert!(remove("drafts-acct", &clear, false).0.is_err());
   }
 }

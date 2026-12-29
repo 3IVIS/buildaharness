@@ -47,7 +47,10 @@ def _render(template: str, state: dict) -> str:
 
 
 # Shared stores — Redis-backed when REDIS_URL is set, in-memory fallback.
-# Redis keys: buildaharness:store:{store_id}:{key}, TTL 24 h (86400 s).
+# Redis keys: buildaharness:store:{store_id}:{key}, TTL 24 h (86400 s). A server that runs flows for several
+# organisations sets _memory_namespace (or BUILDAHARNESS_MEMORY_NAMESPACE): buildaharness:org:{it}:store:...
+_MEMORY_SCOPE = str(globals().get("_memory_namespace") or os.environ.get("BUILDAHARNESS_MEMORY_NAMESPACE") or "")
+_KEY_PREFIX = f"buildaharness:org:{_MEMORY_SCOPE}:" if _MEMORY_SCOPE else "buildaharness:"
 _STORES: dict[str, dict] = {}
 _REDIS_URL = os.environ.get("REDIS_URL", "")
 _redis_client: Any = None
@@ -66,7 +69,7 @@ def _store_get(store_id: str, key: Any) -> Any:
     _r = _get_redis()
     if _r is not None:
         try:
-            _v = _r.get(f"buildaharness:store:{store_id}:{key}")
+            _v = _r.get(f"{_KEY_PREFIX}store:{store_id}:{key}")
             return json.loads(_v) if _v is not None else None
         except Exception:
             pass
@@ -76,7 +79,7 @@ def _store_set(store_id: str, key: Any, value: Any, overwrite: bool = True) -> N
     _r = _get_redis()
     if _r is not None:
         try:
-            _rk = f"buildaharness:store:{store_id}:{key}"
+            _rk = f"{_KEY_PREFIX}store:{store_id}:{key}"
             if overwrite or not _r.exists(_rk):
                 _r.setex(_rk, 86400, json.dumps(value, default=str))
             return

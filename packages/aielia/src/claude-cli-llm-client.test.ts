@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { EventEmitter } from 'node:events'
-import { mkdtemp, writeFile, mkdir, rm } from 'node:fs/promises'
+import { mkdtemp, writeFile, mkdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createConnection } from 'node:net'
@@ -13,6 +13,13 @@ vi.mock('node:child_process', () => {
   // package-scoped run doesn't require — without it: "[vitest] No 'default'
   // export is defined on the 'node:child_process' mock."
   return { spawn, default: { spawn } }
+})
+
+// The client keeps a folder under the home folder; a test run gets one of its own.
+vi.mock('node:os', async (original) => {
+  const os = await original<typeof import('node:os')>()
+  const homedir = () => process.env.CLI_TEST_HOME ?? `${os.tmpdir()}/cli-llm-home-${process.pid}`
+  return { ...os, homedir, default: { ...os, homedir } }
 })
 
 const { ClaudeCliLLMClient } = await import('./claude-cli-llm-client.js')
@@ -68,14 +75,24 @@ describe('ClaudeCliLLMClient', () => {
     expect(mcpConfig).toEqual({ mcpServers: {} })
   })
 
-  it('callChatSync spawns claude with cwd pinned to the OS temp dir, never the caller\'s own working directory', async () => {
+  it('callChatSync spawns claude in a private folder, never the shared temp folder or the caller\'s own directory', async () => {
     spawnMock.mockImplementation(() => fakeClaudeProcess(JSON.stringify({ result: 'hi there' })))
-    const client = new ClaudeCliLLMClient()
+    const home = await mkdtemp(join(tmpdir(), 'cli-llm-home-'))
+    process.env.CLI_TEST_HOME = home
+    try {
+      const client = new ClaudeCliLLMClient()
 
-    await client.callChatSync([{ role: 'user', content: 'hello' }])
+      await client.callChatSync([{ role: 'user', content: 'hello' }])
 
-    const spawnOptions = spawnMock.mock.calls[0][2] as { cwd?: string }
-    expect(spawnOptions.cwd).toBe(tmpdir())
+      const spawnOptions = spawnMock.mock.calls[0][2] as { cwd?: string }
+      expect(spawnOptions.cwd).toBe(join(home, '.buildaharness', 'claude-cwd'))
+      expect(spawnOptions.cwd).not.toBe(process.cwd())
+      if (process.platform !== 'win32') expect((await stat(spawnOptions.cwd!)).mode & 0o777).toBe(0o700)
+      expect(spawnMock.mock.calls[0][1]).toContain('--setting-sources')
+    } finally {
+      delete process.env.CLI_TEST_HOME
+      await rm(home, { recursive: true, force: true })
+    }
   })
 
   it('callChatSync fires onUsage with parsed token counts and cost', async () => {

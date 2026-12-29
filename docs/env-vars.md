@@ -29,6 +29,8 @@ These are generated with `openssl` and written to `.env` on first run. They must
 | `POSTGRES_PASSWORD` | `openssl rand -base64 24` (with `=+/` stripped) | Postgres `buildaharness` user password. Must match the password baked into the data volume — see `reset-volumes.sh` if they drift. |
 | `REDIS_PASSWORD` | `openssl rand -base64 24` (with `=+/` stripped) | Redis `requirepass` value. Must match `REDIS_URL`. |
 | `DATABASE_URL` | Auto-built from `POSTGRES_PASSWORD` | `postgresql+asyncpg://buildaharness:<pw>@postgres:5432/buildaharness`. Must use the Docker service name `postgres`, not `localhost`. |
+| `SQL_TOOL_DATABASE_URL` | unset | Database of the `sql_query` flow tool. Refused if it is the platform's database or account. |
+| `A2A_PUBLIC_DIRECTORY` | `false` | `true` lists every deployed A2A agent at `/.well-known/agent.json`. |
 | `REDIS_URL` | Auto-built from `REDIS_PASSWORD` | `redis://:<pw>@redis:6379/1`. Must not contain unexpanded shell variables. |
 | `LITELLM_MASTER_KEY` | `openssl rand -base64 32` | Bearer token for the LiteLLM proxy. Also used as `OPENAI_API_KEY` inside the adapter and mastra-runner containers. |
 | `LANGFUSE_NEXTAUTH_SECRET` | `openssl rand -base64 32` | NextAuth.js session signing key for Langfuse web UI. |

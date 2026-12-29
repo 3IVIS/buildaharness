@@ -20,10 +20,11 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import current_user
-from db import User, get_session
+from db import Job, User, get_session
 from org_context import Org, OrgDep, get_langfuse_keys
 
 # ── Langfuse client ───────────────────────────────────────────────────────────
@@ -88,6 +89,14 @@ def _lf_http(org: Org | None = None) -> httpx.AsyncClient:
     )
 
 
+async def _require_own_trace(trace_id: str, user: User, db: AsyncSession) -> None:
+    """A trace's scores belong to whoever ran the job it traces. Organisations may share one Langfuse project, so the
+    keys alone do not keep users apart."""
+    own = await db.execute(select(Job.id).where(Job.trace_id == trace_id, Job.user_id == user.id).limit(1))
+    if own.first() is None:
+        raise HTTPException(status_code=404, detail="Trace not found")
+
+
 # ── Routes ────────────────────────────────────────────────────────────────────
 
 
@@ -103,8 +112,10 @@ async def write_score(
     """Write a programmatic score (e.g. from an LLM-as-judge background task) to
     a Langfuse trace or child observation.
 
+    The trace must be that of one of the caller's own jobs (404 otherwise).
     TESTING=true / Langfuse absent → 204 no-op (no Langfuse call).
     """
+    await _require_own_trace(req.trace_id, user, db)
     if os.getenv("TESTING") == "true" or not _LANGFUSE_ENABLED:
         return
 
@@ -217,8 +228,9 @@ async def get_scores(
     org: OrgDep,
     trace_id: str = Query(..., description="Langfuse trace ID returned by GET /run/{job_id}"),
     user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
 ) -> dict:
-    """Fetch all scores attached to a Langfuse trace.
+    """Fetch all scores attached to a Langfuse trace of one of the caller's own jobs.
 
     Used by the canvas run poller after a job completes to populate per-node
     quality badge arcs on ExecBadge.  Scores are keyed by observationId; the
@@ -227,6 +239,7 @@ async def get_scores(
     Returns {"data": []} when Langfuse is unavailable — the canvas renders
     quality badges as no-ops rather than surfacing an error.
     """
+    await _require_own_trace(trace_id, user, db)
     if os.getenv("TESTING") == "true" or not _LANGFUSE_ENABLED:
         return {"data": []}
 

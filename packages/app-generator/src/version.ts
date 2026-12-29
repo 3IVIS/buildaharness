@@ -1,7 +1,7 @@
 // What the generator is, and the versions of the libraries a generated project depends on. A test holds the ranges to the
 // versions in this repository, so a library release that moves a minor version is noticed here.
 export const GENERATOR_NAME = '@buildaharness/app-generator'
-export const GENERATOR_VERSION = '0.2.0'
+export const GENERATOR_VERSION = '0.2.1'
 
 /** The ranges written into a generated package.json. A minor version of a 0.x library is pinned (`^0.5.0` stays below 0.6). */
 export const LIBRARIES = {

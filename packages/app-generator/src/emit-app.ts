@@ -204,7 +204,7 @@ export function chatFile(m: Model, header: string): string {
     '}',
     '',
     '/** What a person\'s answer to a held call did. */',
-    "export type ChatAnswer = { status: 'applied'; text: string } | { status: 'declined' } | { status: 'gone' } | { status: 'failed'; error: string }",
+    "export type ChatAnswer = { status: 'applied'; text: string } | { status: 'declined' } | { status: 'gone' } | { status: 'failed'; error: string } | { status: 'changed'; reason: string }",
     '',
     '/**',
     ' * What the app supplies: the bodies of the tools the model may call (`src/chat-hooks.ts` is yours to write), and what carries out a held call.',
@@ -372,6 +372,8 @@ export function chatFile(m: Model, header: string): string {
       '      return guarded(async () => {',
       '        const answer = await answerHeld(id, true)',
       "        if (answer.status === 'gone') return { status: 'gone', pendingActionId: id, reason: 'Nothing is waiting under that id.' }",
+      '        // What would be done changed since it was shown: it is shown again, and the loop keeps waiting for the answer.',
+      "        if (answer.status === 'changed') return { status: 'needs_approval', pendingActionId: id, reason: answer.reason }",
       ...(f.guard ? ["        if (answer.status === 'applied') await recordApplied(answer.text)"] : []),
       "        const outcome = answer.status === 'applied' ? answer.text : answer.status === 'failed' ? `The action failed: ${answer.error}` : 'The person declined. Nothing was done.'",
       `        return ${carry('outcome')}`,
@@ -642,7 +644,8 @@ function auditRules(turn: DesignTurn): string[] {
 }
 
 /** A platform for a test: in-memory files and settings, a scripted model. */
-export function chatTestFile(m: Model, header: string): string {
+/** `cli`: the project has a command line (`--target node` or `both`), so its tests may use it. */
+export function chatTestFile(m: Model, header: string, cli = true): string {
   const d = m.d
   const f = facts(d)
   const { turn } = f
@@ -754,7 +757,7 @@ export function chatTestFile(m: Model, header: string): string {
       '  })',
     )
   }
-  if (d.commands) {
+  if (d.commands && cli) {
     push(
       '',
       "  it('help lists the commands of the table, and every command of the table is a command of the command line', async () => {",
@@ -855,7 +858,7 @@ function chatTargetLines(m: Model): string[] {
     'async function target(env: CaseEnv): Promise<CaseTarget> {',
     '  const { features, env: pins, ...own } = (env.config ?? {}) as { features?: Record<string, string | boolean | number>; env?: Record<string, string> } & Record<string, unknown>',
     `  const { config } = settings.resolve({ ${ws ? `${prop(ws)}: env.root, ` : ''}${d.model ? `${prop(d.model.key_setting)}: 'a-test-key-value', ` : ''}...own } as never)`,
-    ...(wiresTexts(d) ? ['  // ids of new texts: the ids the case seeds first, then a sequence (never random, so a case can name a text)', '  const ids: string[] = []', '  let made = 0', `  const newId = (): string => ids.shift() ?? \`${d.texts!.id_prefix}\${++made}\``] : []),
+    ...(wiresTexts(d) ? ['  // ids of new texts: the ids the case seeds first, then a sequence (never random, so a case can name a text)', '  const ids: string[] = []', '  let made = 0', `  const newId = (): string => ids.shift() ?? ${str(d.texts!.id_prefix)} + ++made`] : []),
     `  const app = createApp(config, { fs: ${f.decisions.length ? 'apart(env.fs, env.root)' : 'env.fs'}, dataDir: '/data', settings: createMemorySettingsStore(), client: env.model${m.hasFeatures ? ', env: pins' : ''}${wiresTexts(d) ? ', newId' : ''} })`,
     ...(m.hasFeatures ? ['  for (const [id, value] of Object.entries(features ?? {})) await app.features.set(id, value)'] : []),
     ...(wiresTexts(d)
@@ -1053,7 +1056,7 @@ export function chatAssemblyTestFile(m: Model, header: string): string {
 }
 
 /** The files of a chat design's entry point; none for a design without. */
-export function chatFiles(m: Model, header: string, cases: boolean): AppFile[] {
+export function chatFiles(m: Model, header: string, cases: boolean, cli = true): AppFile[] {
   if (!m.d.chat_app) return []
   return [
     { path: 'src/chat.ts', content: chatFile(m, header) },
@@ -1061,7 +1064,7 @@ export function chatFiles(m: Model, header: string, cases: boolean): AppFile[] {
     { path: 'src/chat-assembly.ts', content: chatAssemblyFile(m, header) },
     { path: 'src/chat-hooks.ts', content: chatHooksFile(m, header), ...(chatHooksComplete(m.d) ? {} : { yours: true as const }) },
     { path: 'test/chat-assembly.test.ts', content: chatAssemblyTestFile(m, header) },
-    { path: 'test/chat.test.ts', content: chatTestFile(m, header) },
+    { path: 'test/chat.test.ts', content: chatTestFile(m, header, cli) },
     ...(cases ? [{ path: 'src/case-target.ts', content: chatCaseTargetFile(m, header) }, { path: 'test/cases.test.ts', content: casesTestFile(header) }] : []),
   ]
 }

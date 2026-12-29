@@ -10,7 +10,7 @@ Checks:
   2. GET  /runtimes       → all 4 runtimes present and executable
   3. POST /compile        → minimal spec compiles to all 4 runtimes
   4. POST /run + poll     → minimal LangGraph flow runs to completion
-  5. GET  /.well-known/agent.json → default AgentCard is present
+  5. GET  /.well-known/agent/debate-agent-a2a-flow.json → that flow's AgentCard is present
 
 Usage:
   python smoke_test.py \\
@@ -146,8 +146,8 @@ def run_smoke_tests(base_url: str, token: str) -> None:
 
         # ── 5. AgentCard ────────────────────────────────────────────────────────
         try:
-            r = client.get("/.well-known/agent.json")
-            _check("/.well-known/agent.json returns 200", r.status_code == 200,
+            r = client.get("/.well-known/agent/debate-agent-a2a-flow.json")
+            _check("the AgentCard returns 200", r.status_code == 200,
                    f"status={r.status_code}")
             card = r.json()
             _check("AgentCard has 'name'", "name" in card)

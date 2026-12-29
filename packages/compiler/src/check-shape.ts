@@ -3,7 +3,7 @@
 import type { RawSpec } from './types.js'
 
 export class SpecError extends Error {
-  override name = 'SpecError'
+  override name: string = 'SpecError'
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)

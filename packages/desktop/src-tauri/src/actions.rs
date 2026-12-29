@@ -174,6 +174,8 @@ pub struct Doing<'a, R> {
   pub run: &'a dyn Fn(&str, &std::path::Path) -> Result<R, String>,
 }
 
+const RUNS_CODE_NOTE: &str = "This changes a hidden or start-up file, which programs may run by themselves. It is always asked about.";
+
 fn declined(what: &str) -> String {
   format!("{what}: it was declined in the system dialog.")
 }
@@ -195,10 +197,14 @@ pub fn carry_out<R>(state: &HostState, root: &str, action: &Action, doing: Doing
     }
     Action::Write { path, content } => {
       let target = state.authorize_action_path(root, path)?;
-      if !state.writes_unconfirmed() {
+      let risky = host_settings::runs_code_later(root, &target);
+      if risky || !state.writes_unconfirmed() {
         let current = std::fs::read_to_string(&target).ok();
         let existing = if target.exists() { Some(current.map(|c| c.lines().count())) } else { None };
-        let message = host_settings::write_confirmation_message(root, &target.to_string_lossy(), existing, content);
+        let mut message = host_settings::write_confirmation_message(root, &target.to_string_lossy(), existing, content);
+        if risky {
+          message = format!("{RUNS_CODE_NOTE}\n\n{message}");
+        }
         if !(doing.confirm)("Write this file?", &message, "Write")? {
           return Err(declined("The file was not written"));
         }
@@ -210,9 +216,14 @@ pub fn carry_out<R>(state: &HostState, root: &str, action: &Action, doing: Doing
       // Every path is checked before the first change.
       let restore = restore.iter().map(|r| Ok((state.authorize_action_path(root, &r.path)?, &r.content))).collect::<Result<Vec<_>, String>>()?;
       let remove = remove.iter().map(|p| state.authorize_action_path(root, p)).collect::<Result<Vec<_>, String>>()?;
-      if !state.writes_unconfirmed() {
+      let risky = restore.iter().map(|(p, _)| p).chain(remove.iter()).any(|p| host_settings::runs_code_later(root, p));
+      if risky || !state.writes_unconfirmed() {
         let text = |p: &PathBuf| p.to_string_lossy().to_string();
-        let message = host_settings::revert_confirmation_message(root, &restore.iter().map(|(p, _)| text(p)).collect::<Vec<_>>(), &remove.iter().map(text).collect::<Vec<_>>());
+        let restored: Vec<(String, String)> = restore.iter().map(|(p, c)| (text(p), (*c).clone())).collect();
+        let mut message = host_settings::revert_confirmation_message(root, &restored, &remove.iter().map(text).collect::<Vec<_>>());
+        if risky {
+          message = format!("{RUNS_CODE_NOTE}\n\n{message}");
+        }
         if !(doing.confirm)("Undo these changes?", &message, "Undo")? {
           return Err(declined("Nothing was undone"));
         }
@@ -319,7 +330,7 @@ mod tests {
     let (result, asked) = run(&state, &root, &action, false);
     assert!(result.unwrap_err().contains("declined"));
     assert!(!dir.join("workspace/sub/a.txt").exists());
-    assert!(asked[0].contains("sub/a.txt") && asked[0].contains("(new file)") && asked[0].contains("line one\nline two"), "{}", asked[0]);
+    assert!(asked[0].contains("sub/a.txt") && asked[0].contains("(new file)") && asked[0].contains("| line one\n| line two"), "{}", asked[0]);
     let (result, _) = run(&state, &root, &action, true);
     assert_eq!(result, Ok(None));
     assert_eq!(fs::read_to_string(dir.join("workspace/sub/a.txt")).unwrap(), "line one\nline two\n");
@@ -330,6 +341,27 @@ mod tests {
     let (result, asked) = run(&state, &root, &write("b.txt", "z"), false);
     assert_eq!(result, Ok(None));
     assert!(asked.is_empty());
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn a_hidden_or_hook_file_is_asked_about_even_with_standing_approval() {
+    let dir = scratch("hooks");
+    let root = text(dir.join("workspace"));
+    let state = HostState::load(dir.join("host")).unwrap();
+    assert!(state.set_unconfirmed_writes(true, || true).unwrap());
+    let actions = [
+      write(".git/hooks/pre-commit", "#!/bin/sh"),
+      write(".zshrc", "x"),
+      Action::Revert { restore: vec![Restore { path: ".claude/settings.json".into(), content: "{}".into() }], remove: vec![] },
+    ];
+    for action in actions {
+      let (result, asked) = run(&state, &root, &action, false);
+      assert!(result.unwrap_err().contains("declined"), "{action:?}");
+      assert_eq!(asked.len(), 1);
+    }
+    assert!(!dir.join("workspace/.git").exists() && !dir.join("workspace/.zshrc").exists());
+    assert_eq!(run(&state, &root, &write("plain.txt", "x"), false).1.len(), 0);
     fs::remove_dir_all(&dir).ok();
   }
 

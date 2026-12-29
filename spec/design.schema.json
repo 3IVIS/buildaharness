@@ -2138,7 +2138,7 @@
             },
             "id_prefix": {
               "type": "string",
-              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
               "description": "Ids of new texts start with this (`a-`)."
             },
             "stored_at": {
@@ -2470,7 +2470,7 @@
               "properties": {
                 "id_prefix": {
                   "type": "string",
-                  "minLength": 1
+                  "pattern": "^[A-Za-z0-9_-]+$"
                 },
                 "noun": {
                   "type": "string",
@@ -2955,7 +2955,7 @@
             },
             "id_prefix": {
               "type": "string",
-              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
               "description": "Ids of claims start with this and a number (`c`)."
             },
             "judge": {
@@ -4573,7 +4573,7 @@
                   },
                   "to_folder": {
                     "type": "string",
-                    "minLength": 1,
+                    "pattern": "^[^\\u0000-\\u001f\\u007f\\u2028\\u2029'\"`\\\\$]+$",
                     "description": "The folder inside the workspace the file moves into (created if missing). The file keeps its name; a file of that name already there is never overwritten."
                   },
                   "pending_dir": {
