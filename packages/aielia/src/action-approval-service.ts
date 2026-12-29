@@ -221,6 +221,9 @@ export class ActionApprovalService {
       },
       describe: (applied) => ((applied as { kind: string }).kind === 'web' ? `${(applied as unknown as PendingWebRecord).tool}(${(applied as unknown as PendingWebRecord).input})` : appliedToolCallLabel(applied)),
       record: (applied) => {
+        // A command's or outside tool's output goes into the conversation, with or without a tool loop to resume.
+        if (applied.kind === 'shell') this.agentLoop.noteToolOutput(sessionId, 'run_shell_command')
+        if (applied.kind === 'external') this.agentLoop.noteToolOutput(sessionId, `ext_${applied.tool}`)
         // An email only some got: the person is told so ahead of whatever the resumed loop goes on to say.
         if (applied.kind === 'email' && (applied as { partial?: PartialDelivery }).partial) {
           const report = appliedActionReply(applied as Parameters<typeof appliedActionReply>[0])

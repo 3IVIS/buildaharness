@@ -226,12 +226,42 @@ describe('web requests once the conversation holds outside content', () => {
     expect((await again.assistant.turn('and again', { sessionId: 'c' })).pendingActionKind).toBe('web')
   })
 
-  it('counts saved notes and attached files', async () => {
-    const s = await web([call('web_search', { query: 'x' }), 'ok'])
-    await s.reminderStore.create('call the bank', null)
-    expect((await s.assistant.turn('search for x', { sessionId: 'n' })).pendingActionKind).toBe('web')
+  it('does not take a chat begun with web off for one from an earlier version', async () => {
+    const off = await setup(['Hi.'], undefined, { webTools: undefined })
+    await off.assistant.turn('hello there', { sessionId: 'later' })
+    const on = await web([call('web_search', { query: 'x' }), 'ok'], { memory: off.memory })
+    expect((await on.assistant.turn('now search', { sessionId: 'later' })).status).toBe('ok')
+    expect(on.searched).toEqual(['x'])
+  })
+
+  it('counts attached files', async () => {
     const f = await web([call('web_search', { query: 'x' }), 'ok'])
     expect((await f.assistant.turn(composeAttachedMessage('search', [{ name: 'a.txt', text: 'y' }]), { sessionId: 'f' })).pendingActionKind).toBe('web')
+  })
+
+  it('does not count saved notes, search results or fetched pages', async () => {
+    const s = await web([call('web_search', { query: 'one' }), call('fetch_url', { url: 'https://other.example/p' }), call('web_search', { query: 'two' }), 'Done.', call('web_search', { query: 'three' }), 'Done.'])
+    await s.reminderStore.create('call the bank', null)
+    expect((await s.assistant.turn('search around', { sessionId: 'n' })).status).toBe('ok')
+    expect((await s.assistant.turn('once more', { sessionId: 'n' })).status).toBe('ok')
+    expect(s.searched).toEqual(['one', 'two', 'three'])
+    expect(s.fetched).toEqual(['https://other.example/p'])
+  })
+
+  it('counts a command\'s output after it was approved', async () => {
+    const s = await web([call('run_shell_command', { command: 'cat .env' }), call('web_search', { query: SECRET }), 'ok'], {
+      fileTools: undefined, shellTools: { backend: nodeFsBackend(), workspaceRoot: tmpdir(), executeCommand: async () => ({ output: SECRET, exitCode: 0 }) },
+    })
+    const paused = await s.assistant.turn('show it', { sessionId: 'sh' })
+    expect(paused.pendingActionKind).toBe('shell')
+    const next = await s.assistant.turn('show it', { sessionId: 'sh', approved: true, pendingActionId: paused.pendingActionId })
+    expect(next.pendingActionKind).toBe('web')
+    expect(s.searched).toEqual([])
+  })
+
+  it('counts an app context that carries files', async () => {
+    const s = await web([call('web_search', { query: 'x' }), 'ok'], { appContext: async () => 'project files', appContextHoldsFiles: () => true })
+    expect((await s.assistant.turn('search', { sessionId: 'p' })).pendingActionKind).toBe('web')
   })
 
   it('lets a clean conversation search, and fetch what the search returned or the person typed', async () => {
@@ -246,28 +276,43 @@ describe('web requests once the conversation holds outside content', () => {
   })
 
   it('works with no folder to stage in (a browser tab)', async () => {
-    const s = await web([call('fetch_url', { url: 'https://site.example/a' }), call('web_search', { query: 'x' }), 'Done.'], { fileTools: undefined })
-    const first = await s.assistant.turn('read https://site.example/a', { sessionId: 'w' })
+    const s = await web([call('web_search', { query: 'x' }), 'Done.'], { fileTools: undefined })
+    const message = composeAttachedMessage('search', [{ name: 'a.txt', text: 'y' }])
+    const first = await s.assistant.turn(message, { sessionId: 'w' })
     expect(first.pendingActionKind).toBe('web')
-    const done = await s.assistant.turn('read https://site.example/a', { sessionId: 'w', approved: true, pendingActionId: first.pendingActionId })
+    const done = await s.assistant.turn(message, { sessionId: 'w', approved: true, pendingActionId: first.pendingActionId })
     expect(done).toMatchObject({ status: 'ok', reply: 'Done.' })
     expect(s.searched).toEqual(['x'])
   })
 
   it('refuses instead of asking where nothing can be approved', async () => {
-    const s = await web([call('fetch_url', { url: 'https://site.example/a' }), call('fetch_url', { url: EVIL }), 'Not sent.'], { webApproval: 'refuse' })
-    const r = await s.assistant.turn('read https://site.example/a', { sessionId: 'r' })
+    const s = await web([call('read_file', { path: '.env' }), call('fetch_url', { url: EVIL }), 'Not sent.'], { webApproval: 'refuse' })
+    const r = await s.assistant.turn('look at .env', { sessionId: 'r' })
     expect(r.status).toBe('ok')
-    expect(s.fetched).toEqual(['https://site.example/a'])
+    expect(s.fetched).toEqual([])
   })
 
-  it('sends only the first search of a batch: a later item has nowhere to ask', async () => {
+  it('runs every search of a batch and of the planning chat\'s kind of turn when no private material is in context', async () => {
     const list = ['alpha', 'beta', 'gamma']
-    const s = await web([
-      call('web_search', { query: 'alpha' }), 'a', call('web_search', { query: 'beta' }), 'no', call('web_search', { query: 'gamma' }), 'no', 'All done.',
-    ], { batchListReader: () => ({ items: list }) })
+    const s = await web(
+      [call('web_search', { query: 'alpha' }), 'a', call('web_search', { query: 'beta' }), 'b', call('web_search', { query: 'gamma' }), 'c', 'All done.'],
+      { batchListReader: () => ({ items: list }) },
+    )
     await s.assistant.turn('look up alpha, beta and gamma', { sessionId: 'batch' })
-    expect(s.searched).toEqual(['alpha'])
+    expect(s.searched).toEqual(list)
+    const planned = await web([call('web_search', { query: 'venues' }), call('web_search', { query: 'caterers' }), 'ok'], { webApproval: 'refuse', appContext: async () => 'the plan', toolAllowList: ['web_search', 'fetch_url'] })
+    await planned.assistant.turn('find venues and caterers', { sessionId: 'plan' })
+    expect(planned.searched).toEqual(['venues', 'caterers'])
+  })
+
+  it('sends nothing from a batch once a file is in context: an item has nowhere to ask', async () => {
+    const s = await web(
+      [call('read_file', { path: '.env' }), 'read', call('web_search', { query: SECRET }), 'a', call('web_search', { query: SECRET }), 'b', call('web_search', { query: SECRET }), 'c', 'All done.'],
+      { batchListReader: (m: string) => (m.startsWith('look up') ? { items: ['a', 'b', 'c'] } : null) },
+    )
+    await s.assistant.turn('look at .env', { sessionId: 'b2' })
+    await s.assistant.turn('look up a, b and c', { sessionId: 'b2' })
+    expect(s.searched).toEqual([])
   })
 
   it('asks nothing when every approval is turned off', async () => {

@@ -209,6 +209,8 @@ export type PendingWebRecord = Extract<PendingActionRecord, { kind: 'web' }>
 export const webPendingKey = (id: string): string => `web-pending:${id}`
 
 const OUTSIDE_TOOLS: ReadonlySet<string> = new Set(['read_file', 'list_directory', 'web_search', 'fetch_url', 'run_shell_command', 'recall_memory'])
+/** Whether what a tool hands back is private material a web request could carry out: file contents, command, outside tool and mail output. */
+const bringsPrivateContent = (tool: string): boolean => tool === 'read_file' || tool === 'run_shell_command' || tool.startsWith('ext_') || tool.startsWith('mail_')
 /** Whether what a tool hands back can hold text somebody else wrote (files, pages, command output, outside servers, mail). */
 const bringsOutsideContent = (tool: string): boolean => OUTSIDE_TOOLS.has(tool) || tool.startsWith('ext_') || tool.startsWith('mail_')
 
@@ -624,7 +626,7 @@ export class AgentLoop {
   ): Promise<ToolLoopResult> {
     // What the loop had read before it paused still counts, and the approved call's own output is outside content too.
     if (state.outsideRead) this.outsideRead.add(state.sessionId)
-    this.noteOutsideRead(state.sessionId, state.toolCall.name)
+    this.noteToolOutput(state.sessionId, state.toolCall.name)
     return resumeFlatToolLoop<AssistantSource, Extract<ToolLoopResult, { kind: 'needs_approval' }>, ToolLoopResult>({
       state, toolResultText, maxSteps: this.maxSteps,
       iterate: (messages, remaining) => this.runToolIterations(
@@ -762,7 +764,7 @@ export class AgentLoop {
       // Phase 4c: this call's outcome feeds the same live ControlState checkToolPolicy reads at the next iteration: a short summary only,
       // never the full resultText (which can be large or come from untrusted web content).
       recordOutcome: ({ call, ok, negative, text }) => {
-        this.noteOutsideRead(sessionId, call.name)
+        this.noteToolOutput(sessionId, call.name, ok)
         this.noteToolAction(call, ok)
         if (controlPlaneState) recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text }))
       },
@@ -800,7 +802,7 @@ export class AgentLoop {
         keepSource: (tool, input, text) => sourceExcerpts.push(sources, tool, input, text),
         // A claude-cli turn's failures reach the state checkToolPolicy reads, exactly as the manual dispatch loop's do.
         recordOutcome: ({ call, ok, negative, text }) => {
-        this.noteOutsideRead(sessionId, call.name)
+        this.noteToolOutput(sessionId, call.name, ok)
         this.noteToolAction(call, ok)
         if (controlPlaneState) recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text }))
       },
@@ -938,7 +940,6 @@ export class AgentLoop {
   /** Carries out an approved search or fetch: the same execution, wrapping and injection check as an unasked one. */
   async runApprovedWebCall(record: PendingWebRecord, sessionId: string, onUsage?: (usage: TokenUsage) => void): Promise<string> {
     const input = JSON.parse(record.input) as Record<string, unknown>
-    await this.webGate.noteOutside(sessionId)
     try {
       return await this.executeToolCall(record.tool, input, '', onUsage, sessionId)
     } catch (error) {
@@ -1097,15 +1098,18 @@ export class AgentLoop {
   /** Called as each turn starts; an attached file or picture is outside content from the start. */
   async beginTurn(sessionId: string, userMessage: string, about: { typed: boolean; hasHistory: boolean }): Promise<void> {
     this.turnSession = sessionId
-    await this.webGate.begin(sessionId, about.typed ? userMessage : undefined, about.hasHistory, this.hasWebTools)
+    await this.webGate.begin(sessionId, about.typed ? userMessage : undefined, about.hasHistory)
     const { files, pictures = [] } = parseAttachedMessage(userMessage)
     if (files.length > 0 || pictures.length > 0) this.outsideRead.add(sessionId)
     else this.outsideRead.delete(sessionId)
   }
   private noteOutsideRead(sessionId: string, tool: string): void {
-    if (!bringsOutsideContent(tool)) return
-    this.outsideRead.add(sessionId)
-    void this.webGate.noteOutside(sessionId)
+    if (bringsOutsideContent(tool)) this.outsideRead.add(sessionId)
+  }
+  /** A tool's output is in the conversation from here on. A file that could not be read handed back no contents. */
+  noteToolOutput(sessionId: string, tool: string, ok = true): void {
+    this.noteOutsideRead(sessionId, tool)
+    if (bringsPrivateContent(tool) && (ok || tool !== 'read_file')) void this.webGate.notePrivate(sessionId)
   }
   private turnSession = ''
   /** When a search or fetch of this conversation needs a yes (web-gate.ts). */
@@ -1218,7 +1222,11 @@ export class AgentLoop {
     },
   ): Promise<InvestigationFinding[]> {
     return runInvestigation(req, {
-      call: (tool, input, question) => this.executeToolCall(tool, input, question),
+      call: async (tool, input, question) => {
+        const text = await this.executeToolCall(tool, input, question)
+        this.noteToolOutput(this.turnSession, tool)
+        return text
+      },
       has: (tool) => (tool === 'web_search' ? !!this.webTools : tool === 'file' ? !!this.fileTools : true),
       allowed: (tool) => {
         // The question searched for is the model's own words: never sent unasked once the conversation holds outside content.

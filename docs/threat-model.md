@@ -12,9 +12,11 @@ wrong or adversarially steered, so writing a file, running a command, sending an
 and calling an outside tool that changes things are staged for explicit human approval.**
 The model's *text* is never trusted to be safe on its own.
 
-`web_search` and `fetch_url` run without approval only while nothing but the user's own words is
-in the conversation, or, for a fetch, for an address the user typed or a search returned
-(boundary 1a). That rule has gaps, listed under open limitations.
+**`web_search` and `fetch_url` run without approval until private material is in the conversation**
+(file contents, command output, an outside tool's or mail output, an attachment). After that a
+search, and a fetch of an address the user did not type and no search returned, wait for a yes
+(boundary 1a). **A hostile web page can still get saved facts, reminders or the user's typed words
+sent out without asking.**
 
 ## Assets
 
@@ -79,29 +81,33 @@ from the text of attached files.
   `wholeApprovalReason` (`action-approval-service.ts`), `rememberLabel` (`approval-memory.ts`).
 - Tested: `attack-fixes.test.ts`, `cli.test.ts`.
 
-### 1a. Web requests after outside content need a yes
+### 1a. Web requests after private material need a yes
 
 A search query and a URL are chosen by the model, so either can carry what the model has read. Once
-a conversation holds anything besides what the user typed (a file or directory listing, command or
-tool output, mail, recalled history, saved facts or reminders, an app's own context such as a plan,
-an attachment, a fetched page or search results), in this turn or an earlier one:
+a conversation has had any of these in context, in this turn or an earlier one:
 
-- every `web_search` waits for approval;
-- `fetch_url` waits unless the user typed that exact address or a search in this conversation
-  returned it.
+- the contents of a file (`read_file`, the files of an app's project, the supervisor's reads);
+- the output of a shell command or of an outside (MCP) tool;
+- what a mail tool returned;
+- an attachment or picture on a message;
+
+then every `web_search` waits for approval, and `fetch_url` waits unless the user typed that exact
+address or a search in this conversation returned it. **Email counts**: it is content from outside
+that is also private.
+
+**These do not count** (owner's decision, 2026-12-29): web search results, fetched pages, saved facts
+and reminders, summaries of earlier sessions, an app's own notes or plan, and a directory listing
+(file names, not contents).
 
 The request shows the whole query or address, is never remembered by "don't ask again", and a
 trusted plan does not cover it. This holds across restarts (the record is kept with the assistant's
 memory until the conversation is cleared or deleted); a conversation with history and no record,
-from an earlier version, counts as holding outside content. `dangerouslySkipPermissions` turns this
+from an earlier version, is taken to hold private material. `dangerouslySkipPermissions` turns this
 off with every other approval.
 
-Because search results are outside content, **a second search in the same conversation asks**, and
-with any saved fact or reminder the first one does too.
-
-Where nothing can ask, the request is refused instead: the planning chat (no approve button),
-items of a batch lookup (so only the first search of a batch goes out), the supervisor's
-investigation, and the `claude-cli` backend. Under `claude-cli` in the CLI the refusal is made by
+Where nothing can ask, a request that would need a yes is refused instead: the planning chat (no
+approve button), items of a batch lookup, the supervisor's investigation, and the `claude-cli`
+backend. Under `claude-cli` in the CLI the refusal is made by
 the tool gate, which now **fails closed** for these two tools when it is configured but cannot
 answer. The gate is still a check inside the tool server, not a boundary against another local
 process (open limitations). The desktop `claude-cli` backend has no gate, so it is not given
@@ -111,7 +117,7 @@ Routines do not go through this rule: the Routines chat has no tools, and a rout
 and fetch steps send the query or address written in the routine, which no model changes at run
 time. Check them when turning a routine on.
 
-- Enforced: `WebGate` (`web-gate.ts`), `checkToolPolicy` / `stageWebCall` (`agent-loop.ts`),
+- Enforced: `WebGate` (`web-gate.ts`), `noteToolOutput` / `checkToolPolicy` / `stageWebCall` (`agent-loop.ts`),
   `closedTools` (`packages/runtime/src/parts/tool-gate-client.ts`).
 - Tested: `attack-fixes.test.ts`, `parts/tool-gate-closed.test.ts`.
 
@@ -325,8 +331,8 @@ Decision 6. Reporting one of these as a vulnerability will get a pointer here.
   files with filesystem permissions.
 - **Prompt injection that only changes the model's words is not "handled".** Injected
   text can make the assistant say something wrong. It cannot by itself write a file, run a
-  command, send an email, or (boundary 1a) send words of its choosing to a search or a new
-  address without approval.
+  command or send an email, which stay staged for approval. It **can** make the assistant search or
+  fetch without asking while no private material is in context (open limitations).
   The `<untrusted_external_content>` tagging and the model's injection check are
   defense-in-depth, not a claimed filter.
 - **The browser build sends keys directly to the provider.** `/chat`, `/write` and `chat-ui`
@@ -340,14 +346,17 @@ Decision 6. Reporting one of these as a vulnerability will get a pointer here.
 These are known weaknesses in the current code that we have not closed. Treat them as
 real when deciding how to deploy.
 
-- **What can still leave without approval.** While only the user's own words are in the
-  conversation, the model may search for or fetch anything public, so it can send those words.
-  An outside tool the user marked as only reading gets its arguments without asking, whatever the
-  conversation holds. Fetching an address a search returned, or one the user typed, tells that
-  server it was fetched, and a search result chosen from several tells a little. Redirects of an
-  allowed address are followed. Writing tools outside the assistant loop (Aielia Write's research
-  and checking jobs) search with queries a model wrote from the article, started by the user.
-  `ASSISTANT_SHELL_NETWORK_ALLOWLIST` governs approved shell commands only.
+- **A hostile web page can get saved notes or the user's words sent out without asking.** A
+  fetched page or search result does not by itself make later web requests ask, and saved facts,
+  reminders, session summaries and whatever the user typed are in the model's context. A page that
+  steers the model can have it put any of those in a search query or a URL, with no prompt. The same
+  is true of file names from a directory listing. Keep web access off if that matters.
+- **What else can leave without approval.** An outside tool the user marked as only reading gets its
+  arguments without asking, whatever the conversation holds. Fetching an address a search returned,
+  or one the user typed, tells that server it was fetched, and which result was chosen tells a
+  little. Redirects of an allowed address are followed. Writing tools outside the assistant loop
+  (Aielia Write's research and checking jobs) search with queries a model wrote from the article,
+  started by the user. `ASSISTANT_SHELL_NETWORK_ALLOWLIST` governs approved shell commands only.
 - **Outside content from an earlier turn does not make a later reminder ask.** The rule counts
   what was read in the turn itself; what an earlier turn read is still in the conversation.
 - **DNS rebinding where name lookup cannot be hooked.** In the browser and the

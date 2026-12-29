@@ -394,9 +394,11 @@ export interface PersonalAssistantOptions {
   webTools?: WebToolsContext
   /**
    * `'refuse'` for a surface with no way to answer an approval: a search or fetch that would need a yes (web-gate.ts) is refused
-   * instead of asked about. `'off'` asks nothing: for a host that controls what leaves the machine itself, and for tests of the loops.
+   * instead of asked about.
    */
-  webApproval?: 'ask' | 'refuse' | 'off'
+  webApproval?: 'ask' | 'refuse'
+  /** Whether `appContext` currently puts the contents of files in front of the model (an app's project files). */
+  appContextHoldsFiles?: () => boolean | Promise<boolean>
   /**
    * When set, `turn()` gives the model a real run_shell_command tool scoped to `workspaceRoot`.
    * Every call is gated on approval, full stop — there is no "safe subset" the way `read_file` is
@@ -582,6 +584,7 @@ export class PersonalAssistant {
   private readonly onDebugLog?: (entry: DebugLogEntry) => void
   private readonly dangerouslySkipPermissions: boolean
   private readonly turnContext: TurnContextSource
+  private readonly appContextHoldsFiles?: PersonalAssistantOptions['appContextHoldsFiles']
   /** Whenever any of fileTools/webTools/shellTools is configured, `turn()` routes through AgentLoop instead of a single plain chat call — computed once here since it never changes for the lifetime of an instance. */
   private readonly toolLoopWillRun: boolean
   private readonly conversations: ConversationList
@@ -775,7 +778,8 @@ export class PersonalAssistant {
       discardLoop: (id) => this.memory.delete(toolLoopPendingKey(id)),
       reason: (record) => this.actionApproval.stagedReason(record),
     })
-    this.agentLoop.skipWebApproval = this.dangerouslySkipPermissions || options.webApproval === 'off'
+    this.agentLoop.skipWebApproval = this.dangerouslySkipPermissions
+    this.appContextHoldsFiles = options.appContextHoldsFiles
     this.agentLoop.canAskAboutWeb = options.webApproval !== 'refuse'
     this.agentLoop.onToolAction = (clause) => this.actionApproval.recordAction(clause)
     this.loopPause = createLoopPause({
@@ -1690,7 +1694,6 @@ export class PersonalAssistant {
     }),
     prepare: async (ctx) => {
       const { sessionId, userMessage, accumulateUsage } = ctx
-      let holdsSavedContent = false
       const prepared = await runPrepareStage({
         // The app's own context (Aielia Write reads the message for chat-held state here), before the prompt is built. Inert without a source.
         writerBlock: () => this.turnContext({ message: userMessage, llmClient: this.llmClient, model: this.model, onUsage: accumulateUsage }),
@@ -1710,15 +1713,14 @@ export class PersonalAssistant {
           on: '\n\n[Memory state: memory writes are ON. The system saves what the user tells you about themselves, so do not say that nothing is being saved. Anything the user said while memory was off was NOT saved: do not say it was, and do not offer to keep or remember it unless they say it again now.]',
         },
         // The single insertion point for advisor instruction fragments (tool-use slot, only when a tool loop runs); empty slot = byte-identical prompt.
-        compose: (b) => (holdsSavedContent = Boolean(b.facts || b.recall || b.reminders || b.writer), withInstructionFragments(`${SYSTEM_PROMPT}${this.agentLoop.answerOnly ? ANSWER_ONLY_NOTE : ''}${b.facts}${b.recall}${b.reminders}${b.memoryState}${b.writer}`, this.toolLoopWillRun ? this.instructionFragments : undefined, 'tool_use')),
+        compose: (b) => withInstructionFragments(`${SYSTEM_PROMPT}${this.agentLoop.answerOnly ? ANSWER_ONLY_NOTE : ''}${b.facts}${b.recall}${b.reminders}${b.memoryState}${b.writer}`, this.toolLoopWillRun ? this.instructionFragments : undefined, 'tool_use'),
       })
       ctx.transcript = prepared.transcript
       ctx.facts = prepared.facts
       ctx.knownFactKeys = prepared.knownFactKeys
       ctx.recallBlock = prepared.recallBlock
       ctx.systemPrompt = prepared.systemPrompt
-      // Saved notes, a summary of earlier sessions and the app's own context are in front of the model: web requests now need a yes.
-      if (holdsSavedContent) await this.agentLoop.webGate.noteOutside(sessionId)
+      if (await this.appContextHoldsFiles?.()) await this.agentLoop.webGate.notePrivate(sessionId)
       return proceedTurn()
     },
     classify: async (ctx) => {

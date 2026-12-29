@@ -1,6 +1,7 @@
 // When a web search or a page fetch may leave without asking. A query or an address is chosen by the model, so once a conversation holds
-// anything besides what the person typed (files, saved notes, command or tool output, earlier pages) it could carry that out. From then
-// on only addresses the person typed, or a search returned, are fetched without a yes; every search asks. No node:* and no DOM imports.
+// private material (file contents, command output, what an outside tool or mail returned, an attachment) it could carry that out. From
+// then on only addresses the person typed, or a search returned, are fetched without a yes; every search asks. Search results, fetched
+// pages, saved facts and reminders do not count (owner's decision, 2026-12-29). No node:* and no DOM imports.
 import { addressesIn, type MemoryAdapter } from '@buildaharness/runtime'
 import { parseAttachedMessage } from './attachments.js'
 import { showHiddenCharacters } from './diff-format.js'
@@ -10,11 +11,12 @@ const MAX_KEPT_URLS = 500
 
 /** Said to a model whose call cannot be asked about where it runs. */
 export const WEB_NEEDS_APPROVAL_REASON =
-  'This conversation holds content from outside what the person typed, so this web request needs their yes. Call it again on its own so ' +
+  'This conversation holds file contents, command or tool output or an attachment, so this web request needs their yes. Call it again on its own so ' +
   'they can be asked; if it is refused again, tell them what you wanted to search or fetch and that it was not sent.'
 
 interface Kept {
-  outside: boolean
+  /** Private material has been in the conversation's context. */
+  holdsPrivate: boolean
   /** Addresses the person typed or a search returned. */
   urls: string[]
 }
@@ -35,7 +37,7 @@ export class WebGate {
 
   private kept(sessionId: string): Kept {
     let kept = this.sessions.get(sessionId)
-    if (!kept) this.sessions.set(sessionId, (kept = { outside: false, urls: [] }))
+    if (!kept) this.sessions.set(sessionId, (kept = { holdsPrivate: false, urls: [] }))
     return kept
   }
 
@@ -45,18 +47,18 @@ export class WebGate {
 
   /**
    * Called as a turn starts. `typed` is the message as the person sent it (undefined for text the app wrote itself); `hasHistory` says the
-   * conversation already had messages, which without a record (an earlier version) counts as outside content.
+   * conversation already had messages, which without a record (an earlier version) is taken to hold private material.
    */
-  async begin(sessionId: string, typed: string | undefined, hasHistory: boolean, webOn: boolean): Promise<void> {
+  async begin(sessionId: string, typed: string | undefined, hasHistory: boolean): Promise<void> {
     const stored = (await this.memory().get(key(sessionId))) as Kept | null | undefined
-    this.sessions.set(sessionId, stored ?? { outside: hasHistory, urls: [] })
+    this.sessions.set(sessionId, stored ?? { holdsPrivate: hasHistory, urls: [] })
     if (typed !== undefined) {
       const { text, files, pictures = [] } = parseAttachedMessage(typed)
-      if (files.length > 0 || pictures.length > 0) this.kept(sessionId).outside = true
+      if (files.length > 0 || pictures.length > 0) this.kept(sessionId).holdsPrivate = true
       this.addUrls(sessionId, addressesIn(text))
     }
-    // Without web access there is nothing to keep unless outside content was seen: a missing record with history reads as outside.
-    if (webOn || stored || this.kept(sessionId).outside) await this.save(sessionId)
+    // Always written, with web access off too: a missing record with history reads as holding private material.
+    await this.save(sessionId)
   }
 
   private addUrls(sessionId: string, urls: readonly string[]): void {
@@ -65,9 +67,9 @@ export class WebGate {
     kept.urls = all.slice(-MAX_KEPT_URLS)
   }
 
-  async noteOutside(sessionId: string): Promise<void> {
-    if (this.kept(sessionId).outside) return
-    this.kept(sessionId).outside = true
+  async notePrivate(sessionId: string): Promise<void> {
+    if (this.kept(sessionId).holdsPrivate) return
+    this.kept(sessionId).holdsPrivate = true
     await this.save(sessionId)
   }
 
@@ -76,12 +78,12 @@ export class WebGate {
     await this.save(sessionId)
   }
 
-  holdsOutsideContent(sessionId: string): boolean {
-    return this.kept(sessionId).outside
+  holdsPrivateContent(sessionId: string): boolean {
+    return this.kept(sessionId).holdsPrivate
   }
 
   needsApproval(sessionId: string, tool: string, input: Record<string, unknown>): boolean {
-    if (!WEB_TOOL_NAMES.includes(tool) || !this.holdsOutsideContent(sessionId)) return false
+    if (!WEB_TOOL_NAMES.includes(tool) || !this.holdsPrivateContent(sessionId)) return false
     if (tool === 'web_search') return true
     const url = typeof input.url === 'string' ? normalized(input.url) : undefined
     return url === undefined || !this.kept(sessionId).urls.includes(url)
@@ -98,5 +100,5 @@ export function webApprovalReason(tool: string, input: Record<string, unknown>):
   const sent = showHiddenCharacters(String(tool === 'web_search' ? input.query : input.url))
   const what = tool === 'web_search' ? `Proposes searching the web for:\n  ${JSON.stringify(sent)}` : `Proposes fetching:\n  ${sent}`
   const why = tool === 'web_search' ? 'the search words leave this device' : 'you did not type this address and no search returned it'
-  return `${what}\nAsked because this conversation holds content from outside what you typed (files, saved notes, pages or tool results), and ${why}.`
+  return `${what}\nAsked because this conversation holds file contents, command or tool output, mail or an attachment, and ${why}.`
 }
