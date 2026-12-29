@@ -34,8 +34,8 @@ describe('opening a project', () => {
 
   it('an edited copy that kept the id and version is not replaced by the built-in app', async () => {
     const template = asDoc()
-    const edited = structuredClone(toyDesign()) as { identity: { description?: string } }
-    edited.identity.description = 'changed by hand'
+    const edited = structuredClone(toyDesign()) as { identity: { name?: string } }
+    edited.identity.name = 'Changed by hand'
     const c = createRunController({ ...template, project: { design: edited as never, cases: [] } }, { fs: await openIdbFsBackend({ factory: null }), settings: createMemorySettingsStore() })
     await c.init()
     const exported = c.exportProject()
