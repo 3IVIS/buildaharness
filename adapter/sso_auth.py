@@ -49,6 +49,7 @@ import hashlib
 import hmac
 import os
 import secrets
+import time
 import uuid
 from urllib.parse import urlencode
 
@@ -206,12 +207,11 @@ async def _get_userinfo(access_token: str, discovery: dict) -> dict:
 
 def _decode_id_token_claims(id_token: str) -> dict:
     """
-    Decode the id_token payload WITHOUT full signature verification.
+    Decode the id_token payload without checking its signature.
 
-    Full verification (checking kid, nbf, aud, iss against JWKS) is done
-    by the provider SDK in production; here we extract claims for provisioning.
-    In a hardened deployment, swap this for python-jose's jwt.decode() with the
-    provider's JWKS URI.
+    The token comes straight from the provider's token endpoint over TLS, authenticated with the client secret, where
+    OpenID Connect Core 3.1.3.7 lets TLS stand in for the signature. Never use this on a token from anywhere else.
+    The issuer, audience and expiry are still checked, by _check_id_token_claims.
     """
     import base64
     import json as _json
@@ -224,6 +224,18 @@ def _decode_id_token_claims(id_token: str) -> dict:
         return _json.loads(base64.urlsafe_b64decode(padded))
     except Exception:
         return {}
+
+
+def _check_id_token_claims(claims: dict, issuer: str) -> None:
+    """Refuse an id_token made for another issuer or client, or one that has expired (OpenID Connect Core 3.1.3.7)."""
+    audience = claims.get("aud")
+    audiences = audience if isinstance(audience, list) else [audience]
+    expires = claims.get("exp")
+    wrong_issuer = "iss" in claims and bool(issuer) and claims["iss"] != issuer
+    wrong_audience = audience is not None and OIDC_CLIENT_ID not in audiences
+    expired = isinstance(expires, (int, float)) and expires < time.time() - 60
+    if wrong_issuer or wrong_audience or expired:
+        raise HTTPException(status_code=502, detail="The identity provider returned a token that is not valid here")
 
 
 async def _provision_user(
@@ -546,6 +558,7 @@ async def sso_callback(
 
     # Decode id_token claims (email, sub, groups).
     id_claims = _decode_id_token_claims(id_token)
+    _check_id_token_claims(id_claims, discovery.get("issuer", ""))
 
     # Fetch userinfo for any claims not in the id_token (Keycloak puts groups there).
     userinfo = await _get_userinfo(access_token, discovery)

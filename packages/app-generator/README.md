@@ -92,6 +92,8 @@ Naming and layout only, except as listed. The tests (`test/behaviour.test.ts`) c
 
 ## Release notes
 
+**0.2.2** (generated projects ask for `runtime` ^0.5.3 and `app-node` ^0.3.2). In a generated chat app, saved reminders now reach the model one line each and marked as data, so text a web page or file put into a reminder is not read as an instruction.
+
 **0.2.1** (generated projects ask for `runtime` ^0.5.2 and `app-node` ^0.3.1). **Security fix: upgrade from 0.2.0.**
 
 - **A design file could put its own code into the generated project** through `decisions.<name>.to_folder` (it ran on `npm test`) and

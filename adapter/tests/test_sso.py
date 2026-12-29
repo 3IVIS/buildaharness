@@ -731,3 +731,25 @@ async def test_sso_group_change_never_removes_the_last_admin(client):
     token = {"Authorization": f"Bearer {r.json()['token']}"}
     orgs = (await client.get("/orgs", headers=token)).json()
     assert [o["role"] for o in orgs if o["name"] == "solo"] == ["admin"]
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [{"aud": "another-client"}, {"iss": "https://elsewhere.example"}, {"exp": 1}],
+)
+def test_id_token_for_someone_else_or_expired_is_refused(claims, monkeypatch):
+    from fastapi import HTTPException
+
+    import sso_auth
+
+    monkeypatch.setattr(sso_auth, "OIDC_CLIENT_ID", "this-client")
+    with pytest.raises(HTTPException):
+        sso_auth._check_id_token_claims(claims, "https://idp.example")
+
+
+def test_id_token_for_this_client_is_accepted(monkeypatch):
+    import sso_auth
+
+    monkeypatch.setattr(sso_auth, "OIDC_CLIENT_ID", "this-client")
+    claims = {"aud": ["this-client"], "iss": "https://idp.example", "exp": 4102444800}
+    sso_auth._check_id_token_claims(claims, "https://idp.example")
