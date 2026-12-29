@@ -4,9 +4,12 @@ Writes a standalone TypeScript app from an **app design file** (`<id>.app.json`,
 
 The project it writes is ordinary code over the published libraries `@buildaharness/runtime` and `@buildaharness/app-node`: one short function per action, no flow interpreter at run time, a command line, the screen interface (`createApp(...).session`), settings and identity from the design, and tests that use a scripted model and the design's behaviour cases. Generation is one way: edit the project freely; the generator never overwrites it and never reads it again.
 
-```
-buildaharness-generate packages/doc-triage-reference/design/doc-triage.app.json --out ../doc-triage
-cd ../doc-triage && npm install && npm test
+Try it with the example that ships in the package, in an empty folder:
+
+```bash
+npm install @buildaharness/app-generator
+npx buildaharness-generate node_modules/@buildaharness/app-generator/examples/notes/design/note-check.app.json --out note-check
+cd note-check && npm install && npm test
 ```
 
 ```ts

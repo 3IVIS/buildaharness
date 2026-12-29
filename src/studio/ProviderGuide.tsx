@@ -8,7 +8,7 @@ export function ProviderGuide({ backend }: { backend: string }) {
   const info = getProviderGuide(id)
   return (
     <details className="provider-guide">
-      <summary>How to get a {info.name} key</summary>
+      <summary>How to get your {info.name} key</summary>
       <p>{info.blurb}</p>
       <ol>{info.steps.map((s) => <li key={s}>{s}</li>)}</ol>
       <p><a href={info.keyUrl} target="_blank" rel="noopener noreferrer">Open {info.keyUrlLabel}</a> (a new tab). The key starts with <code>{info.keyPrefix}</code>.</p>

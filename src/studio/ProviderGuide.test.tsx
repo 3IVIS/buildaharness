@@ -12,7 +12,7 @@ describe('how to get a key', () => {
     ['deepseek', 'DeepSeek', 'https://platform.deepseek.com/api_keys'],
   ])('has numbered steps and a link to make the key for %s', (backend, name, url) => {
     render(<ProviderGuide backend={backend} />)
-    expect(screen.getByText(`How to get a ${name} key`)).toBeTruthy()
+    expect(screen.getByText(`How to get your ${name} key`)).toBeTruthy()
     expect(screen.getAllByRole('listitem').length).toBeGreaterThanOrEqual(3)
     const link = screen.getAllByRole('link').find((a) => a.getAttribute('href') === url)!
     expect(link.getAttribute('target')).toBe('_blank')
