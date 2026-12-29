@@ -40,7 +40,7 @@ jobs:
     steps:
       # The manifest generator comes from main. The installers come from the release's tag (see the sync step): a
       # merge to main must not reach `curl | sh` users without a release. So an installer fix ships with the next
-      # aielia-v* release, and re-running this for an old tag puts that tag's installers back.
+      # aielia-v* release. A tag older than the published manifest is refused.
       - name: Checkout buildaharness (main)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
