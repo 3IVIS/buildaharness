@@ -96,3 +96,19 @@ describe('measuring a project with a model that is not scripted', () => {
     expect(m.cases[0]?.runs ?? 0).toBe(0)
   }, 120_000)
 })
+
+describe('what a measurement cannot be tricked into spending', () => {
+  it('refuses a flag with no value rather than falling back to the default backend', async () => {
+    const { main } = await import('../src/cli.js')
+    for (const flags of [['--runs'], ['--model'], ['--backend', '--runs', '1']]) {
+      expect(await main(['measure', 'nowhere', ...flags], () => undefined, () => undefined)).toBe(2)
+    }
+  })
+
+  it('counts the cost of a call the claude command reports as failed', async () => {
+    const { createClaudeCliClient } = await import('../src/claude-client.js')
+    const client = createClaudeCliClient({ run: async () => JSON.stringify({ is_error: true, total_cost_usd: 5, result: 'no' }) })
+    await expect(client.callChatSync([{ role: 'user', content: 'x' }])).rejects.toThrow('claude reported an error')
+    expect(client.totalCostUsd).toBe(5)
+  })
+})

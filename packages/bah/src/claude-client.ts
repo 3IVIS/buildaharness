@@ -22,7 +22,8 @@ const runClaudeProcess: RunClaude = (args, stdin) =>
     child.stdout.on('data', (d) => (out += d))
     child.stderr.on('data', (d) => (err += d))
     child.on('error', (e) => reject(new Error(`the claude command could not be started: ${e.message}`)))
-    child.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(err.trim() || `claude exited with ${code}`))))
+    // a failed run still answers in JSON, with what it cost and why: that is read by the caller
+    child.on('close', (code) => (code === 0 || out.trim().startsWith('{') ? resolve(out) : reject(new Error(err.trim() || `claude exited with ${code}`))))
     child.stdin.end(stdin)
   })
 
@@ -42,8 +43,9 @@ export function createClaudeCliClient(options: { run?: RunClaude; model?: string
     } catch {
       throw new Error('the claude command did not answer in the expected form')
     }
-    if (parsed.is_error === true) throw new Error(`claude reported an error: ${String(parsed.result ?? '').slice(0, 200)}`)
+    // counted before the error: a call that failed may still have cost money
     if (typeof parsed.total_cost_usd === 'number') totalCostUsd += parsed.total_cost_usd
+    if (parsed.is_error === true) throw new Error(`claude reported an error: ${String(parsed.result ?? '').slice(0, 200)}`)
     return typeof parsed.result === 'string' ? parsed.result : ''
   }
   return {

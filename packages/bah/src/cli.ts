@@ -119,7 +119,8 @@ export async function main(argv: string[], write: (t: string) => void = (t) => v
       return i >= 0 ? flags[i + 1] : undefined
     }
     const known = new Set(['--runs', '--max-cost', '--case', '--backend', '--model'])
-    const bad = flags.filter((f, i) => f.startsWith('--') ? !known.has(f) : !known.has(flags[i - 1] ?? ''))
+    // a flag with no value must not fall back to the default: the default backend makes real calls
+    const bad = flags.filter((f, i) => f.startsWith('--') ? !known.has(f) || flags[i + 1] === undefined || flags[i + 1]!.startsWith('--') : !known.has(flags[i - 1] ?? ''))
     const runs = Number(take('--runs') ?? 3)
     const maxCost = Number(take('--max-cost') ?? 1)
     const backend = take('--backend') ?? 'claude-cli'
@@ -144,6 +145,10 @@ export async function main(argv: string[], write: (t: string) => void = (t) => v
     }
     try {
       const only = take('--case')
+      if (only && !loadedForMeasure.project.cases.some((c) => c.name === only)) {
+        fail(`there is no case "${only}": the cases are ${loadedForMeasure.project.cases.map((c) => c.name).join(', ')}\n`)
+        return 2
+      }
       const m = await measureProject(loadedForMeasure.project, { client, runs, maxCostUsd: maxCost, ...(only ? { only: [only] } : {}) })
       write(`${formatMeasurement(m)}\n`)
       return 0
