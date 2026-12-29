@@ -210,7 +210,7 @@ def _decode_id_token_claims(id_token: str) -> dict:
 
     Full verification (checking kid, nbf, aud, iss against JWKS) is done
     by the provider SDK in production; here we extract claims for provisioning.
-    In a hardened deployment, swap this for python-jose's jwt.decode() with the
+    In a hardened deployment, swap this for PyJWT's jwt.decode() with the
     provider's JWKS URI.
     """
     import base64

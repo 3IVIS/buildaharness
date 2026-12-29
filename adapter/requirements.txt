@@ -20,7 +20,7 @@ alembic>=1.13.0                 # Schema migrations — replaces create_all() in
 python-dotenv>=1.0.0            # loads .env automatically when running python main.py locally
 
 # ── Auth ──────────────────────────────────────────────────────────────────────
-python-jose[cryptography]==3.3.0
+PyJWT>=2.15.1                   # HS256 tokens (python-jose has an unpatched advisory)
 bcrypt>=4.0.0                  # replaces passlib (abandoned, incompatible with bcrypt 4.x)
 email-validator>=2.1.1
 redis[asyncio]>=5.0.0          # JWT revocation blocklist (jti → Redis SETEX)
