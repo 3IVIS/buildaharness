@@ -8,6 +8,10 @@ prepare_for_codegen() first, so no route to execution can skip these rules:
 * condition expressions: a small grammar of values and comparisons, with no calls, subscripts or attributes of values;
 * single-line text (names, labels, descriptions, roles): kept to one line and unable to close a comment or docstring.
 
+A setting these rules know must also have the right kind of JSON value: a list or object where text belongs is
+refused, never passed on unchecked. The exceptions are the author's own data (schema defaults and examples, initial
+inputs, a registered node's config), which the compilers only ever write as quoted literals.
+
 Free text (prompts, goals) may hold anything; the compilers escape it where they write it.
 """
 
@@ -54,10 +58,19 @@ _SINGLE_FIELDS = frozenset(
 _PATH_MAPS = frozenset(["input_map", "output_map"])
 _NUMBER_FIELDS = frozenset(
     "max_rounds max_iter max_tokens temperature top_p top_k min_score timeout_seconds max_attempts max_retries "
-    "delay_ms dimensions frequency_penalty presence_penalty".split()
+    "delay_ms dimensions frequency_penalty presence_penalty concurrency node_version".split()
 )
 _BOOLEAN_FIELDS = frozenset("async_execution allow_delegation allow_repeat_speaker enabled".split())
-_LINE_FIELDS = frozenset(["name", "label", "description", "role"])
+_LINE_FIELDS = frozenset(["name", "label", "description", "role", "title"])
+# Free text: any characters, but it must be text.
+_TEXT_FIELDS = frozenset(
+    "goal backstory system_prompt prompt_template prompt task_description expected_output retry_prompt "
+    "initial_message key_expr query_expr value_expr over".split()
+)
+# Maps keyed by names the author chose: an entry called "name" or "model" is not a setting.
+_NAMED_MAPS = frozenset(["tools", "memory_stores", "properties", "$defs", "definitions", "patternProperties"])
+# The author's own data inside a schema.
+_SCHEMA_DATA = frozenset(["default", "enum", "const", "example", "examples"])
 
 # JSON Schemas written by the flow's author: their keys are property names, their values are not settings of ours.
 _SCHEMA_FIELDS = frozenset(["output_schema", "input_schema", "resume_schema", "schema", "state_schema"])
@@ -66,7 +79,7 @@ _TOKEN = re.compile(
     r"""\s*(?:
         (?P<path>\$(?:\.[A-Za-z_]\w*|\[\d+\])+)
       | (?P<number>-?\d+(?:\.\d+)?)
-      | (?P<string>'[^'"\\\n\r{}`$]*'|"[^'"\\\n\r{}`$]*")
+      | (?P<string>'[^'"\\\x00-\x08\x0a-\x1f\x85\u2028\u2029{}`$]*'|"[^'"\\\x00-\x08\x0a-\x1f\x85\u2028\u2029{}`$]*")
       | (?P<word>[A-Za-z_]\w*)
       | (?P<op>==|!=|>=|<=|&&|\|\||>|<|!|\(|\))
     )""",
@@ -148,34 +161,87 @@ def check_expression(expression: str) -> None:
 
 
 def _single_line(text: str) -> str:
-    text = re.sub(r"[\r\n  \x00]+", " ", text)
+    # every character str.splitlines() (which the compilers indent by) or JavaScript may end a line at
+    text = re.sub(r"[\n\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029\x00]+", " ", text)
     text = text.replace('"""', "'''").replace("*/", "* /").rstrip("\\")
     # a trailing quote would merge with the quotes that close a docstring
     return text + " " if text.endswith('"') else text
 
 
 def _match(value: Any, pattern: re.Pattern[str], where: str) -> None:
-    if isinstance(value, str):
-        if not pattern.fullmatch(value):
-            raise UnsafeSpecError(f"{where} has characters that are not allowed: {value[:80]!r}")
-    elif isinstance(value, list):
-        for item in value:
-            _match(item, pattern, where)
+    """Text of the allowed characters, a list of such texts, or nothing. Any other kind of value is refused."""
+    if value is None:
+        return
+    for item in value if isinstance(value, list) else [value]:
+        if not isinstance(item, str):
+            raise UnsafeSpecError(f"{where} must be text")
+        if not pattern.fullmatch(item):
+            raise UnsafeSpecError(f"{where} has characters that are not allowed: {item[:80]!r}")
 
 
 def _paths(value: Any, where: str) -> None:
+    """A map from a name to a path, or to a literal number or boolean."""
     if isinstance(value, dict):
         for item in value.values():
             _paths(item, where)
-    else:
+    elif not isinstance(value, (int, float)):
         _match(value, _NAME, where)
 
 
-def _walk(value: Any, where: str, in_schema: bool, depth: int) -> Any:
+def _check_setting(key: str, item: Any, here: str, where: str, in_schema: bool) -> None:
+    """The rule for the setting called ``key``: its kind of value, and for names and references its characters."""
+    if key == "expr":
+        if isinstance(item, str):
+            check_expression(item)
+        elif item is not None:
+            raise UnsafeSpecError(f"{here} must be text")
+    elif key in _AGENT_FIELDS:
+        # the top-level agents list holds the agents themselves
+        if key == "agents" and not where and isinstance(item, list) and all(isinstance(a, dict) for a in item):
+            return
+        _match(item, _AGENT, here)
+    elif key == "type" and in_schema:
+        _match(item, _NAME, here)
+    elif key == "id" and where == "agents":
+        _match(item, _AGENT, here)
+    elif key in _NAME_FIELDS:
+        if key == "tools" and isinstance(item, dict):  # the tool definitions, not a list of their ids
+            return
+        if key == "wait_for" and isinstance(item, int):
+            return
+        _match(item, _NAME, here)
+    elif key in _REF_FIELDS:
+        _match(item, _REF, here)
+    elif key in _URL_FIELDS:
+        _match(item, _URL, here)
+    elif key in _PROJECT_FIELDS:
+        _match(item, _PROJECT, here)
+    elif key in _PATH_MAPS and not in_schema:
+        if item is not None and not isinstance(item, dict):
+            raise UnsafeSpecError(f"{here} must be an object")
+        _paths(item, here)
+    elif key in _LINE_FIELDS or key in _TEXT_FIELDS:
+        if item is not None and not isinstance(item, str):
+            raise UnsafeSpecError(f"{here} must be text")
+
+
+def _check_harness_config(config: dict, where: str) -> None:
+    """Harness settings are written into code as they are: only plain names are allowed as text."""
+    for setting, value in config.items():
+        here = f"{where}.{setting}"
+        for item in value if isinstance(value, list) else [value]:
+            if isinstance(item, (dict, list)):
+                raise UnsafeSpecError(f"{here} must not be an object")
+            if isinstance(item, str):
+                _match(item, _NAME, here)
+
+
+def _walk(value: Any, where: str, in_schema: bool, data: bool, depth: int, named: bool = False) -> Any:
+    """``named``: the keys of this object are names the author chose. ``data``: this is the author's own data."""
     if depth > 40:
         raise UnsafeSpecError("spec is nested too deeply")
     if isinstance(value, list):
-        return [_walk(item, where, in_schema, depth + 1) for item in value]
+        return [_walk(item, where, in_schema, data, depth + 1) for item in value]
     if not isinstance(value, dict):
         return value
     result: dict = {}
@@ -184,39 +250,26 @@ def _walk(value: Any, where: str, in_schema: bool, depth: int) -> Any:
             raise UnsafeSpecError(f"key has characters that are not allowed in {where or 'spec'}: {str(key)[:80]!r}")
         here = f"{where}.{key}" if where else key
         schema_here = in_schema or key in _SCHEMA_FIELDS
+        data_here = data or (in_schema and key in _SCHEMA_DATA) or key == "initial_inputs"
+        data_here = data_here or (key == "config" and "node_id" in value)
         if not schema_here and key in _SINGLE_FIELDS and isinstance(item, (dict, list)):
             raise UnsafeSpecError(f"{here} must be a single value")
-        if key == "expr" and isinstance(item, str):
-            check_expression(item)
-        elif key in _AGENT_FIELDS:
-            _match(item, _AGENT, here)
-        elif key == "type" and schema_here:
-            _match(item, _NAME, here)
-        elif key == "id" and where == "agents":
-            _match(item, _AGENT, here)
-        elif key in _NAME_FIELDS:
-            _match(item, _NAME, here)
-        elif key in _REF_FIELDS:
-            _match(item, _REF, here)
-        elif key in _URL_FIELDS:
-            _match(item, _URL, here)
-        elif key in _PROJECT_FIELDS:
-            _match(item, _PROJECT, here)
-        elif key in _PATH_MAPS and not schema_here:
-            _paths(item, here)
-        if not schema_here:
+        if not data and not named:
+            _check_setting(key, item, here, where, schema_here)
+        elif not named and isinstance(item, str) and key not in _PATH_MAPS:
+            # inside the author's data only what is text is held to the rules of its key
+            _check_setting(key, item, here, where, schema_here)
+        if not schema_here and not named:
             numeric = key in _NUMBER_FIELDS or key.startswith("max_")
             if numeric and not (item is None or isinstance(item, (int, float))):
                 raise UnsafeSpecError(f"{here} must be a number")
             boolean = key in _BOOLEAN_FIELDS or key.startswith(("show_", "require_")) or key == "read_only"
             if boolean and not (item is None or isinstance(item, bool)):
                 raise UnsafeSpecError(f"{here} must be true or false")
-        # harness settings are written into code as they are: only plain names are allowed as text
-        if key == "harness_config" and isinstance(item, dict):
-            for setting, setting_value in item.items():
-                _match(setting_value, _NAME, f"{here}.{setting}")
-                if isinstance(setting_value, dict):
-                    raise UnsafeSpecError(f"{here}.{setting} must not be an object")
+        if key == "harness_config" and not named and item is not None:
+            if not isinstance(item, dict):
+                raise UnsafeSpecError(f"{here} must be an object")
+            _check_harness_config(item, here)
         # transform mappings name where to read from and write to
         if key == "mapping" and isinstance(item, list):
             for entry in item:
@@ -226,8 +279,14 @@ def _walk(value: Any, where: str, in_schema: bool, depth: int) -> Any:
             raise UnsafeSpecError(f"{here}.version must be a number")
         if key in _LINE_FIELDS and isinstance(item, str):
             result[key] = _single_line(item)
-        else:
-            result[key] = _walk(item, here, schema_here, depth + 1)
+            continue
+        # the keys of a named map, and of a schema written as a plain {field: ...} map, are not settings
+        entries_named = not named and (
+            key in _NAMED_MAPS
+            or key in _PATH_MAPS
+            or (key in _SCHEMA_FIELDS and isinstance(item, dict) and not {"type", "properties"} & item.keys())
+        )
+        result[key] = _walk(item, here, schema_here, data_here, depth + 1, entries_named)
     return result
 
 
@@ -235,4 +294,4 @@ def prepare_for_codegen(spec: dict) -> dict:
     """Returns a copy of the spec that is safe to write code from, or raises UnsafeSpecError."""
     if not isinstance(spec, dict):
         raise UnsafeSpecError("spec must be a JSON object")
-    return _walk(spec, "", False, 0)
+    return _walk(spec, "", False, False, 0)

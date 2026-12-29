@@ -222,6 +222,9 @@ _CHOICES: dict = {}
 
 
 _memory: dict = {}  # in-process stores: they last as long as this module
+# a server that runs flows for several organisations sets _memory_namespace (or BUILDAHARNESS_MEMORY_NAMESPACE)
+_MEMORY_SCOPE = str(globals().get('_memory_namespace') or os.environ.get('BUILDAHARNESS_MEMORY_NAMESPACE') or '')
+_KEY_PREFIX = f'buildaharness:org:{_MEMORY_SCOPE}:' if _MEMORY_SCOPE else 'buildaharness:'
 
 
 def _redis():
@@ -238,7 +241,7 @@ def _remember(store: str, key, value, shared: bool) -> str:
         return ''
     client = _redis() if shared else None
     if client:
-        client.setex(f'buildaharness:store:{store}:{key}', 86400, _js.dumps(value, default=str))
+        client.setex(f'{_KEY_PREFIX}store:{store}:{key}', 86400, _js.dumps(value, default=str))
     else:
         _memory.setdefault(store, {})[str(key)] = value
     return ''
@@ -248,7 +251,7 @@ def _recall(store: str, key, shared: bool):
     client = _redis() if shared else None
     if not client:
         return _memory.get(store, {}).get(str(key))
-    found = client.get(f'buildaharness:store:{store}:{key}')
+    found = client.get(f'{_KEY_PREFIX}store:{store}:{key}')
     return None if found is None else _js.loads(found)
 
 

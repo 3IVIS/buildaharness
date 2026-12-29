@@ -244,6 +244,8 @@ def _subflow(ref: str, inputs: dict, outputs: dict) -> str:
         raise RuntimeError(f'subgraph {ref!r}: more than 10 subgraphs inside one another')
     inputs = {name: value for name, value in inputs.items() if value is not None}
     child = {'_inputs': inputs, '_subflows': _subflows, '_subflow_depth': _subflow_depth + 1}
+    if '_memory_namespace' in globals():
+        child['_memory_namespace'] = _memory_namespace
     exec(compile(code, f'<subgraph {ref}>', 'exec'), child)
     result = child['crew'].kickoff(inputs=dict(child.get('_flow_state') or inputs) or None)
     if after := child.get('_post_crew'):

@@ -36,6 +36,7 @@ import contextvars
 import hmac
 import json as _json
 import os
+import re
 import uuid
 import weakref
 from contextlib import asynccontextmanager
@@ -212,11 +213,13 @@ class MemoryReadRequest(BaseModel):
 
 
 # ─── Shared key-value store for memory_write/memory_read bridge ───────────────
-# Redis-backed when REDIS_URL is set (key: buildaharness:store:{store_id}:{key},
+# Redis-backed when REDIS_URL is set (key: buildaharness:org:{scope}:store:{store_id}:{key},
 # TTL 24 h), in-memory dict fallback otherwise.  Shared across LangGraph and
 # Mastra paths so session state written by one runtime is readable by the other.
+# ``scope`` is the organisation a run belongs to: no flow reads another organisation's values.
+# Keys written before 2026-12-29 (buildaharness:store:...) carry no owner and are no longer read.
 
-_BRIDGE_STORES: dict[str, dict] = {}
+_BRIDGE_STORES: dict[tuple[str, str], dict] = {}
 _BRIDGE_REDIS_CLIENT: Any = None
 
 
@@ -234,32 +237,48 @@ def _bridge_redis() -> Any:
     return _BRIDGE_REDIS_CLIENT
 
 
-def _bridge_store_get(store_id: str, key: str) -> Any:
+def _bridge_store_get(scope: str, store_id: str, key: str) -> Any:
     r = _bridge_redis()
     if r is not None:
         try:
-            v = r.get(f"buildaharness:store:{store_id}:{key}")
+            v = r.get(f"buildaharness:org:{scope}:store:{store_id}:{key}")
             return _json.loads(v) if v is not None else None
         except Exception:
             pass
-    return _BRIDGE_STORES.get(store_id, {}).get(str(key))
+    return _BRIDGE_STORES.get((scope, store_id), {}).get(str(key))
 
 
-def _bridge_store_set(store_id: str, key: str, value: Any) -> None:
+def _bridge_store_set(scope: str, store_id: str, key: str, value: Any) -> None:
     r = _bridge_redis()
     if r is not None:
         try:
             r.setex(
-                f"buildaharness:store:{store_id}:{key}",
+                f"buildaharness:org:{scope}:store:{store_id}:{key}",
                 86400,
                 _json.dumps(value, default=str),
             )
             return
         except Exception:
             pass
-    if store_id not in _BRIDGE_STORES:
-        _BRIDGE_STORES[store_id] = {}
-    _BRIDGE_STORES[store_id][str(key)] = value
+    _BRIDGE_STORES.setdefault((scope, store_id), {})[str(key)] = value
+
+
+_MEMORY_SCOPE_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+async def _memory_scope(job_id: str, org_id: str | None) -> str:
+    """Whose memory stores a run uses: its organisation's, or its user's when it has none."""
+    if org_id:
+        return str(org_id)
+    async with _job_session() as db:
+        job = await _jobs_get(job_id, db)
+    return f"user-{job.user_id}" if job else f"job-{uuid.uuid4().hex}"
+
+
+def _require_scope(scope: str | None) -> str:
+    if not scope or not _MEMORY_SCOPE_RE.fullmatch(scope):
+        raise HTTPException(status_code=400, detail="X-Memory-Scope is missing or malformed")
+    return scope
 
 
 class HitlState(BaseModel):
@@ -744,7 +763,11 @@ async def _run_crewai(
         require_listed_modules(spec)
         mode = _service_run(job_id, harness_nodes, spec=spec)
         code, warnings = await asyncio.to_thread(compile_crewai, spec, mode)
-        namespace: dict = {"_inputs": inputs or {}, "_subflows": await _crewai_subflows(job_id, spec, org_id, mode)}
+        namespace: dict = {
+            "_inputs": inputs or {},
+            "_subflows": await _crewai_subflows(job_id, spec, org_id, mode),
+            "_memory_namespace": await _memory_scope(job_id, org_id),
+        }
         exec(compile(code, "<crewai_generated>", "exec"), namespace)
 
         crew = namespace.get("crew")
@@ -1149,6 +1172,8 @@ async def _run_mastra(job_id: str, spec: dict, org_id: str | None = None, inputs
     try:
         # ── 1. Codegen ────────────────────────────────────────────────────────
         code, warnings = await asyncio.to_thread(compile_mastra, spec)
+        # the generated bridge calls send this back as X-Memory-Scope
+        code = f"globalThis.__bahMemoryScope = {_json.dumps(await _memory_scope(job_id, org_id))}\n{code}"
 
         # ── 2. Submit to sidecar ──────────────────────────────────────────────
         payload = {
@@ -1330,7 +1355,8 @@ async def _run_langgraph(
         require_listed_modules(spec)
         mode = _service_run(job_id, harness_nodes, spec=spec)
         code, warnings = await asyncio.to_thread(compile_langgraph, spec, mode)
-        namespace: dict = {}
+        scope = await _memory_scope(job_id, org_id)
+        namespace: dict = {"_memory_namespace": scope}
         exec(compile(code, "<langgraph_generated>", "exec"), namespace)
 
         # Compile referenced subgraph flows and inject into namespace so subgraph
@@ -1347,7 +1373,7 @@ async def _run_langgraph(
                         require_listed_modules(_sub_flow.current_spec)
                         try:
                             _sub_code, _ = await asyncio.to_thread(compile_langgraph, _sub_flow.current_spec, mode)
-                            _sub_ns: dict = {}
+                            _sub_ns: dict = {"_memory_namespace": scope}
                             exec(compile(_sub_code, f"<langgraph_{_flow_ref}>", "exec"), _sub_ns)
                             _sub_compiled = _sub_ns.get("compiled")
                             if _sub_compiled is not None:
@@ -1563,6 +1589,9 @@ async def call_fn_ref(body: FnRefRequest) -> dict:
             detail=f"Module '{body.module}' is not in the fn_ref callable allowlist. Allowed: {sorted(allowed)}",
         )
 
+    if body.function.startswith("_"):
+        raise HTTPException(status_code=400, detail="Names starting with '_' are not callable")
+
     try:
         mod = importlib.import_module(body.module)
     except ModuleNotFoundError as exc:
@@ -1585,25 +1614,29 @@ async def call_fn_ref(body: FnRefRequest) -> dict:
 
 
 @router.post("/memory_write", dependencies=_BRIDGE)
-async def bridge_memory_write(body: MemoryWriteRequest) -> dict:
+async def bridge_memory_write(
+    body: MemoryWriteRequest, x_memory_scope: str | None = Header(default=None, alias="X-Memory-Scope")
+) -> dict:
     """Write a value to the shared key-value store on behalf of the Mastra runner.
 
     Uses the same Redis/in-memory backend as the LangGraph adapter's _store_set,
     so session state written by one runtime is readable by the other.
     No user auth: the caller holds BRIDGE_API_KEY.
     """
-    _bridge_store_set(body.store_id, body.key, body.value)
+    _bridge_store_set(_require_scope(x_memory_scope), body.store_id, body.key, body.value)
     return {"written": True}
 
 
 @router.post("/memory_read", dependencies=_BRIDGE)
-async def bridge_memory_read(body: MemoryReadRequest) -> dict:
+async def bridge_memory_read(
+    body: MemoryReadRequest, x_memory_scope: str | None = Header(default=None, alias="X-Memory-Scope")
+) -> dict:
     """Read a value from the shared key-value store on behalf of the Mastra runner.
 
     Returns {"value": <stored_value>} — value is null when the key has no entry.
     No user auth: the caller holds BRIDGE_API_KEY.
     """
-    value = _bridge_store_get(body.store_id, body.key)
+    value = _bridge_store_get(_require_scope(x_memory_scope), body.store_id, body.key)
     return {"value": value}
 
 

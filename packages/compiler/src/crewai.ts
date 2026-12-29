@@ -6,7 +6,8 @@
 // a value of the wrong kind, this raises SpecError; the helpers below say which kinds Python would have taken.
 import { pythonMapStep, pythonNodeStep } from './registered-nodes.js'
 import { agentHasTools, checkDistinctNames, checkShape, SpecError } from './check-shape.js'
-import { prepareForCodegen } from './codegen-guard.js'
+import { KEY, NAME, prepareForCodegen } from './codegen-guard.js'
+import { DOTTED, ident, numeric, oneLine, docLine } from './emit.js'
 import { parseExpression, toPython } from './expression.js'
 import * as wiring from './harness-wiring.js'
 import * as svc from './harness-service.js'
@@ -59,6 +60,11 @@ function repr(value: unknown): string {
 
 /** str(): what an f-string writes. */
 const str = (value: unknown): string => (typeof value === 'string' ? value : repr(value))
+
+/** For a comment or docstring, whatever the value is. */
+const inline = (value: unknown): string => oneLine(str(value))
+/** For a numeric or boolean setting written into code. */
+const num = (value: unknown): string => str(numeric(value))
 
 const isDict = (value: unknown): value is Dict => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -119,7 +125,7 @@ export function safeId(id: unknown): string {
 
 /** Names the generated module uses itself; a variable of the same name would replace them. */
 const TAKEN = new Set(
-  'Agent Task Crew Process LLM BaseTool TaskOutput Future Callable os crew _executor _executor_model _inputs _sub _make_llm _flow_state _routes _fixed _stored _runs _took _again _loop _subflows _subflow_depth _subflow _output_tasks _debate _ends harness_state load_process list_processes get_current_step complete_step _check_action _new_harness_state _start_run _GatedTask _ACTS bool dict float int list str type'.split(' '),
+  'Agent Task Crew Process LLM BaseTool TaskOutput Future Callable os crew _executor _executor_model _inputs _sub _make_llm _memory_namespace _MEMORY_SCOPE _KEY_PREFIX _PROFILE_PREFIX _flow_state _routes _fixed _stored _runs _took _again _loop _subflows _subflow_depth _subflow _output_tasks _debate _ends harness_state load_process list_processes get_current_step complete_step _check_action _new_harness_state _start_run _GatedTask _ACTS bool dict float int list str type'.split(' '),
 )
 
 /** The variable an agent or tool is held in: its id, with `_` added when Python or the module already uses the word. */
@@ -483,6 +489,8 @@ def _subflow(ref: str, inputs: dict, outputs: dict) -> str:
         raise RuntimeError(f'subgraph {ref!r}: more than ${MAX_SUBFLOW_DEPTH} subgraphs inside one another')
     inputs = {name: value for name, value in inputs.items() if value is not None}
     child = {'_inputs': inputs, '_subflows': _subflows, '_subflow_depth': _subflow_depth + 1}
+    if '_memory_namespace' in globals():
+        child['_memory_namespace'] = _memory_namespace
     exec(compile(code, f'<subgraph {ref}>', 'exec'), child)
     result = child['crew'].kickoff(inputs=dict(child.get('_flow_state') or inputs) or None)
     if after := child.get('_post_crew'):
@@ -525,6 +533,9 @@ def _debate(speakers: list, turns: int, opening: str, until: str | None, into: s
 
 const MEMORY_HELPERS = `
 _memory: dict = {}  # in-process stores: they last as long as this module
+# a server that runs flows for several organisations sets _memory_namespace (or BUILDAHARNESS_MEMORY_NAMESPACE)
+_MEMORY_SCOPE = str(globals().get('_memory_namespace') or os.environ.get('BUILDAHARNESS_MEMORY_NAMESPACE') or '')
+_KEY_PREFIX = f'buildaharness:org:{_MEMORY_SCOPE}:' if _MEMORY_SCOPE else 'buildaharness:'
 
 
 def _redis():
@@ -541,7 +552,7 @@ def _remember(store: str, key, value, shared: bool) -> str:
         return ''
     client = _redis() if shared else None
     if client:
-        client.setex(f'buildaharness:store:{store}:{key}', 86400, _js.dumps(value, default=str))
+        client.setex(f'{_KEY_PREFIX}store:{store}:{key}', 86400, _js.dumps(value, default=str))
     else:
         _memory.setdefault(store, {})[str(key)] = value
     return ''
@@ -551,7 +562,7 @@ def _recall(store: str, key, shared: bool):
     client = _redis() if shared else None
     if not client:
         return _memory.get(store, {}).get(str(key))
-    found = client.get(f'buildaharness:store:{store}:{key}')
+    found = client.get(f'{_KEY_PREFIX}store:{store}:{key}')
     return None if found is None else _js.loads(found)
 `
 
@@ -777,7 +788,7 @@ function stepBody(spec: RawSpec, node: Node, graph: Routing, warnings: string[])
     const fnRef = get<unknown>(node, 'fn_ref', '')
     if (mode === 'fn_ref' && truthy(fnRef)) {
       const [module, fn] = fnRefParts(fnRef)
-      return [`# fn_ref: ${str(fnRef)}`, `return _call(${repr(module)}, ${repr(fn)})`]
+      return [`# fn_ref: ${inline(fnRef)}`, `return _call(${repr(module)}, ${repr(fn)})`]
     }
     const mapping = get<unknown>(node, 'mapping', [])
     if (truthy(mapping)) {
@@ -864,6 +875,9 @@ import importlib as _imp
 import re as _re_s
 
 _flow_state: dict = dict(_inputs)
+# a server that runs flows for several organisations sets _memory_namespace (or BUILDAHARNESS_MEMORY_NAMESPACE)
+_MEMORY_SCOPE = str(globals().get('_memory_namespace') or os.environ.get('BUILDAHARNESS_MEMORY_NAMESPACE') or '')
+_PROFILE_PREFIX = f'buildaharness:org:{_MEMORY_SCOPE}:profile:' if _MEMORY_SCOPE else 'profile:'
 
 def _sub_state(s: str) -> str:
     """Substitute {key} and {key.subkey} from _flow_state (superset of _inputs, enriched by fn_refs)."""
@@ -1003,7 +1017,7 @@ function header(spec: RawSpec): string {
   const ec = get<unknown[]>(spec, 'edges', []).length
   return `"""
 CrewAI code generated by buildaharness-adapter v${ADAPTER_VERSION}
-Flow   : ${String(name).split('\\').join('\\\\')}  (${fid})
+Flow   : ${docLine(str(name))}  (${docLine(str(fid))})
 Nodes  : ${nc}  |  Edges: ${ec}
 Requires: crewai${CREWAI_MIN}
 """
@@ -1080,7 +1094,8 @@ const PY_TYPES = new Map<unknown, string>([
 /** A source=local tool with tool_ref 'module:function': [import lines, body lines]. */
 function localTool(tid: string, tool: Dict): [string[], string[]] {
   const [modulePart, run] = fnRefParts(text(get(tool, 'tool_ref', ''), 'tool.tool_ref'), 'run')
-  const module = str(modulePart)
+  const module = ident(modulePart, DOTTED, `the module of tool '${tid}'`)
+  ident(run, DOTTED, `the function of tool '${tid}'`)
   const vid = safeId(tid)
   const instance = varName(tid)
   const clsName = `_${capitalize(vid)}Tool`
@@ -1099,6 +1114,7 @@ function localTool(tid: string, tool: Dict): [string[], string[]] {
     const optional: string[] = []
     const fieldNames = Object.keys(inputSchema)
     for (const [fname, definition] of Object.entries(inputSchema)) {
+      if (!isName(fname)) throw new SpecError(`tool '${tid}': input_schema field '${fname}' is not a Python name`)
       const fdef: Dict = isDict(definition) ? definition : {}
       const ftype = get<unknown>(fdef, 'type', 'string')
       if (ftype === 'array') {
@@ -1156,8 +1172,8 @@ function qdrantTools(spec: RawSpec): string {
     const inst_name = `${safeId(store_id)}_search_tool`
     lines.push(
       `class ${clsName}(BaseTool):`,
-      `    name: str = "${str(store_id)}_search"`,
-      `    description: str = "Semantic search over the ${str(store_id)} knowledge base. Input: a plain-text query string."`,
+      `    name: str = "${ident(store_id, KEY, 'a memory store id')}_search"`,
+      `    description: str = "Semantic search over the ${ident(store_id, KEY, 'a memory store id')} knowledge base. Input: a plain-text query string."`,
       '    def _run(self, query: str) -> str:',
       "        _base = os.environ.get('EMBED_BASE_URL') or os.environ.get('OPENAI_BASE_URL', '')",
       "        _key  = os.environ.get('OPENAI_API_KEY', 'ollama')",
@@ -1167,7 +1183,7 @@ function qdrantTools(spec: RawSpec): string {
       '        try:',
       '            # qdrant-client 1.x: search() removed; use query_points()',
       `            _res = _cli.query_points(collection_name=${repr(store_id)}, query=_vec,`,
-      `                                     limit=${str(top_k)}, with_payload=True)`,
+      `                                     limit=${num(top_k)}, with_payload=True)`,
       '            _hits = _res.points',
       '        except Exception as _e:',
       '            _s = str(_e)',
@@ -1200,14 +1216,14 @@ function tools(spec: RawSpec): string {
     if (builtin) {
       const [importLine, instance] = builtin
       imports.push(importLine)
-      body.push(`# tool_ref: ${str(ref)}`, instance, '')
+      body.push(`# tool_ref: ${inline(ref)}`, instance, '')
     } else if (get(tool, 'source', null) === 'local' && contains(ref, ':', 'tool.tool_ref')) {
       const [localImports, localBody] = localTool(tid, tool)
       imports.push(...localImports)
-      body.push(`# tool_ref: ${str(ref)} (local)`, ...localBody, '')
+      body.push(`# tool_ref: ${inline(ref)} (local)`, ...localBody, '')
     } else {
       body.push(
-        `# tool_ref: ${str(ref)}`,
+        `# tool_ref: ${inline(ref)}`,
         '# Stub — replace _run with real logic.',
         `class _${capitalize(vid)}Tool(BaseTool):`,
         `    name: str = ${repr(tid)}`,
@@ -1252,8 +1268,8 @@ function agents(spec: RawSpec): string {
     if (truthy(effective_model)) lines.push(`    llm=_make_llm(${repr(effective_model)}),`)
     if (agentTools.length) lines.push(`    tools=[${agentTools.map(varName).join(', ')}],`)
     if (useMemory) lines.push('    memory=True,')
-    lines.push(`    max_iter=${str(max_iter)},`)
-    lines.push(`    allow_delegation=${str(allow_d)},`)
+    lines.push(`    max_iter=${num(max_iter)},`)
+    lines.push(`    allow_delegation=${num(allow_d)},`)
     lines.push('    verbose=True,')
     lines.push(')')
     lines.push('')
@@ -1307,7 +1323,7 @@ function pythonCondition(cond: Record<string, unknown>): string {
   const value = repr(get<unknown>(cond, 'value', ''))
   if (op === 'exists') return `${lhs} is not None`
   if (op === 'contains') return `${value} in (${lhs} or '')`
-  const sign = ({ neq: '!=', gt: '>', gte: '>=', lt: '<', lte: '<=' } as Record<string, string>)[op] ?? '=='
+  const sign = new Map([['neq', '!='], ['gt', '>'], ['gte', '>='], ['lt', '<'], ['lte', '<=']]).get(op) ?? '=='
   return `${lhs} ${sign} ${value}`
 }
 
@@ -1376,8 +1392,8 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
     /** Where this node's hybrid Python goes. */
     const python = (type: string): string[] => {
       if (!deferring) return lines
-      lines.push(`# ${node.id} (${type}) — runs in _post_crew(), after the Crew`, '')
-      deferred.push(`# ${node.id} (${type})`)
+      lines.push(`# ${inline(node.id)} (${inline(type)}) — runs in _post_crew(), after the Crew`, '')
+      deferred.push(`# ${inline(node.id)} (${inline(type)})`)
       return deferred
     }
     const ntype: string = node.type
@@ -1394,14 +1410,14 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
     const isParallel = parallel.has(nid)
 
     if (ntype === 'input' || ntype === 'output' || ntype === 'annotation') {
-      lines.push(`# '${nid}' (${ntype}) — no Task needed`)
+      lines.push(`# '${inline(nid)}' (${inline(ntype)}) — no Task needed`)
       continue
     }
 
     if (ntype === 'parallel_fork') {
       const tgts = get<unknown>(node, 'targets', [])
-      lines.push(`# parallel_fork '${nid}' — ${hierarchical ? 'branches run one after another (hierarchical process)' : 'downstream tasks have async_execution=True'}`)
-      lines.push(`# targets: ${str(tgts)}`)
+      lines.push(`# parallel_fork '${inline(nid)}' — ${hierarchical ? 'branches run one after another (hierarchical process)' : 'downstream tasks have async_execution=True'}`)
+      lines.push(`# targets: ${inline(tgts)}`)
       lines.push('')
       continue
     }
@@ -1443,7 +1459,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
     if (harness) {
       if (hybrid) {
         // Python no-ops: their state is threaded through _flow_state, no LLM call is needed
-        lines.push(`# harness node: ${nid} (${ntype}) — Python no-op in hybrid mode`, '# (harness logic handled by pre/post-crew fn_ref transforms)', '')
+        lines.push(`# harness node: ${inline(nid)} (${inline(ntype)}) — Python no-op in hybrid mode`, '# (harness logic handled by pre/post-crew fn_ref transforms)', '')
         continue
       }
       const desc = harness(nid)
@@ -1468,7 +1484,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
     if (graph && CODE_NODES.has(ntype)) {
       const body = stepBody(spec, node, graph, warnings)
       if (!body) {
-        lines.push(`# '${nid}' (${ntype}) — nothing to carry out, no Task`, '')
+        lines.push(`# '${inline(nid)}' (${inline(ntype)}) — nothing to carry out, no Task`, '')
         continue
       }
       lines.push(`def _step_${vid}() -> str:`, ...body.map((line) => `    ${line}`), '')
@@ -1531,14 +1547,14 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
         .map((a) => `[${varName(a)}]`)
         .join(' + ')
       lines.push(
-        `# agent_debate '${nid}' — synthesised as an inner sequential Crew`,
+        `# agent_debate '${inline(nid)}' — synthesised as an inner sequential Crew`,
         '# (CrewAI has no native GroupChat; production should use a loop)',
         `_debate_crew_${vid} = Crew(`,
         `    agents=${a_vars || '[]'},`,
         '    tasks=[],  # populate debate turn tasks at runtime',
         '    process=Process.sequential,',
         '    verbose=True,',
-        `    # max_rounds=${str(max_rounds)}`,
+        `    # max_rounds=${inline(max_rounds)}`,
         ')',
       )
       emitTask(`Orchestrate a ${str(max_rounds)}-round debate between agents ${str(a_refs)}.`, 'Debate transcript and verdict.' + storedIn(out_field, 'config.output_field'), '_executor', [`# invoke _debate_crew_${vid}.kickoff() inside the agent callback`], '', out_field)
@@ -1554,10 +1570,10 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
         // must not pause an automated run: only record that the flow passed here
         if (typeof prompt !== 'string' && !Array.isArray(prompt)) throw new SpecError('node.prompt must be text')
         const start = typeof prompt === 'string' ? Array.from(prompt).slice(0, 80).join('') : prompt.slice(0, 80)
-        lines.push(`# hitl_breakpoint: ${nid} — flagged in _flow_state (hybrid, no console pause)`, `_flow_state.setdefault('_hitl_flags', []).append({'node': ${repr(nid)}, 'prompt': ${repr(start)}})`, '')
+        lines.push(`# hitl_breakpoint: ${inline(nid)} — flagged in _flow_state (hybrid, no console pause)`, `_flow_state.setdefault('_hitl_flags', []).append({'node': ${repr(nid)}, 'prompt': ${repr(start)}})`, '')
         continue
       }
-      emitTask(prompt, 'Human reviewer decision.' + storedIn(out_key, 'node.output_key'), '_executor', [`callback=_require_yes(${repr(nid)}),  # hitl_breakpoint: nothing after it runs without a yes`, `# timeout_seconds=${str(timeout_s)} — enforce at orchestration layer`], prompt)
+      emitTask(prompt, 'Human reviewer decision.' + storedIn(out_key, 'node.output_key'), '_executor', [`callback=_require_yes(${repr(nid)}),  # hitl_breakpoint: nothing after it runs without a yes`, `# timeout_seconds=${inline(timeout_s)} — enforce at orchestration layer`], prompt)
       continue
     }
 
@@ -1572,8 +1588,8 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       if (truthy(target)) {
         const retry = dictOrEmpty(get(branch, 'retry', null), 'fail_branch.retry')
         const max_a = get<unknown>(retry, 'max_attempts', 3)
-        extra.push(`# fail_branch → target=${repr(target)}, max_attempts=${str(max_a)}`)
-        extra.push(`# Use Task(max_retries=${str(max_a)}) or wrap crew.kickoff() in a try/except`)
+        extra.push(`# fail_branch → target=${repr(target)}, max_attempts=${inline(max_a)}`)
+        extra.push(`# Use Task(max_retries=${inline(max_a)}) or wrap crew.kickoff() in a try/except`)
         warnings.push(`llm_call '${nid}': fail_branch.target='${str(target)}' noted above`)
       }
       const written = [get(node, 'system_prompt', ''), get(node, 'prompt_template', '')].filter(Boolean).join('\n\n')
@@ -1590,7 +1606,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       if (truthy(target)) {
         const retry = dictOrEmpty(get(branch, 'retry', null), 'fail_branch.retry')
         const max_a = get<unknown>(retry, 'max_attempts', 3)
-        extra.push(`# fail_branch → target=${repr(target)}, max_attempts=${str(max_a)}`)
+        extra.push(`# fail_branch → target=${repr(target)}, max_attempts=${inline(max_a)}`)
         warnings.push(`tool_invoke '${nid}': fail_branch.target='${str(target)}' noted above`)
       }
       emitTask(`Invoke tool '${str(tool_id)}' with the current state inputs.`, 'Tool invocation result.', '_executor', extra)
@@ -1611,14 +1627,14 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       gate(lines)
       if (retrieval_mode === 'semantic' && backend === 'qdrant') {
         const inst_name = `${safeId(store_id)}_search_tool`
-        lines.push(`# memory_read: ${nid} → ${str(store_id)} (qdrant, semantic) [hybrid Python]`, 'try:', `    _q_${vid} = str(_flow_state.get(${repr(qkey)}, '') or '') if ${repr(qkey)} else ''`, `    if _q_${vid}:`, `        _flow_state[${repr(out_key)}] = ${inst_name}._run(_q_${vid})`, '    else:', `        _flow_state.setdefault(${repr(out_key)}, None)`, 'except Exception as _me:', "    _flow_state.setdefault('_fn_ref_errors', []).append(", `        f'memory_read:${nid} -> {type(_me).__name__}: {_me}')`, `    _flow_state.setdefault(${repr(out_key)}, None)`, '')
+        lines.push(`# memory_read: ${inline(nid)} → ${inline(store_id)} (qdrant, semantic) [hybrid Python]`, 'try:', `    _q_${vid} = str(_flow_state.get(${repr(qkey)}, '') or '') if ${repr(qkey)} else ''`, `    if _q_${vid}:`, `        _flow_state[${repr(out_key)}] = ${inst_name}._run(_q_${vid})`, '    else:', `        _flow_state.setdefault(${repr(out_key)}, None)`, 'except Exception as _me:', "    _flow_state.setdefault('_fn_ref_errors', []).append(", `        f'memory_read:${ident(nid, NAME, 'a node id')} -> {type(_me).__name__}: {_me}')`, `    _flow_state.setdefault(${repr(out_key)}, None)`, '')
       } else if (backend === 'postgres') {
-        lines.push(`# memory_read: ${nid} → ${str(store_id)} (postgres, key_value) [hybrid Python]`, `_flow_state.setdefault(${repr(out_key)}, _inputs.get(${repr(out_key)}) or None)`, '')
+        lines.push(`# memory_read: ${inline(nid)} → ${inline(store_id)} (postgres, key_value) [hybrid Python]`, `_flow_state.setdefault(${repr(out_key)}, _inputs.get(${repr(out_key)}) or None)`, '')
       } else if (backend === 'redis') {
         const key_suffix = truthy(qkey) ? qkey : 'session_id'
-        lines.push(`# memory_read: ${nid} → ${str(store_id)} (redis, key_value) [hybrid Python]`, 'try:', '    import redis as _redis_mod, json as _rjson', "    _redis_r = _redis_mod.from_url(os.environ.get('REDIS_URL', 'redis://localhost:6379'))", `    _rkey_${vid} = str(_flow_state.get(${repr(key_suffix)}, '') or '')`, `    _rval_${vid} = _redis_r.get(f'profile:{_rkey_${vid}}') if _rkey_${vid} else None`, `    _flow_state[${repr(out_key)}] = _rjson.loads(_rval_${vid}) if _rval_${vid} else None`, 'except Exception as _me:', "    _flow_state.setdefault('_fn_ref_errors', []).append(", `        f'memory_read:${nid} -> {type(_me).__name__}: {_me}')`, `    _flow_state.setdefault(${repr(out_key)}, None)`, '')
+        lines.push(`# memory_read: ${inline(nid)} → ${inline(store_id)} (redis, key_value) [hybrid Python]`, 'try:', '    import redis as _redis_mod, json as _rjson', "    _redis_r = _redis_mod.from_url(os.environ.get('REDIS_URL', 'redis://localhost:6379'))", `    _rkey_${vid} = str(_flow_state.get(${repr(key_suffix)}, '') or '')`, `    _rval_${vid} = _redis_r.get(f'{_PROFILE_PREFIX}{_rkey_${vid}}') if _rkey_${vid} else None`, `    _flow_state[${repr(out_key)}] = _rjson.loads(_rval_${vid}) if _rval_${vid} else None`, 'except Exception as _me:', "    _flow_state.setdefault('_fn_ref_errors', []).append(", `        f'memory_read:${ident(nid, NAME, 'a node id')} -> {type(_me).__name__}: {_me}')`, `    _flow_state.setdefault(${repr(out_key)}, None)`, '')
       } else {
-        lines.push(`# memory_read: ${nid} → ${str(store_id)} (${str(backend)}, ${str(retrieval_mode)}) [hybrid stub]`, `_flow_state.setdefault(${repr(out_key)}, None)`, '')
+        lines.push(`# memory_read: ${inline(nid)} → ${inline(store_id)} (${inline(backend)}, ${inline(retrieval_mode)}) [hybrid stub]`, `_flow_state.setdefault(${repr(out_key)}, None)`, '')
       }
       continue
     }
@@ -1635,10 +1651,10 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       const out = python(ntype)
       gate(out)
       if (backend === 'redis') {
-        out.push(`# memory_write: ${nid} → ${str(store_id)} (redis, ${str(write_mode)}) [hybrid Python]`, 'try:', '    import redis as _redis_mod, json as _wjson', "    _redis_w = _redis_mod.from_url(os.environ.get('REDIS_URL', 'redis://localhost:6379'))", `    _wkey_${vid} = str(_flow_state.get(${repr(kkey)}, '') or '') if ${repr(kkey)} else ''`, `    _wval_${vid} = _flow_state.get(${repr(vkey)})`, `    if _wkey_${vid} and _wval_${vid} is not None:`, `        _redis_w.set(f'profile:{_wkey_${vid}}', _wjson.dumps(_wval_${vid}, default=str))`, "        _flow_state.setdefault('_memory_write_log', []).append(", `            {'store': ${repr(store_id)}, 'key': _wkey_${vid}, 'status': 'written'})`, 'except Exception as _me:', "    _flow_state.setdefault('_fn_ref_errors', []).append(", `        f'memory_write:${nid} -> {type(_me).__name__}: {_me}')`, '')
+        out.push(`# memory_write: ${inline(nid)} → ${inline(store_id)} (redis, ${inline(write_mode)}) [hybrid Python]`, 'try:', '    import redis as _redis_mod, json as _wjson', "    _redis_w = _redis_mod.from_url(os.environ.get('REDIS_URL', 'redis://localhost:6379'))", `    _wkey_${vid} = str(_flow_state.get(${repr(kkey)}, '') or '') if ${repr(kkey)} else ''`, `    _wval_${vid} = _flow_state.get(${repr(vkey)})`, `    if _wkey_${vid} and _wval_${vid} is not None:`, `        _redis_w.set(f'{_PROFILE_PREFIX}{_wkey_${vid}}', _wjson.dumps(_wval_${vid}, default=str))`, "        _flow_state.setdefault('_memory_write_log', []).append(", `            {'store': ${repr(store_id)}, 'key': _wkey_${vid}, 'status': 'written'})`, 'except Exception as _me:', "    _flow_state.setdefault('_fn_ref_errors', []).append(", `        f'memory_write:${ident(nid, NAME, 'a node id')} -> {type(_me).__name__}: {_me}')`, '')
       } else {
         // Postgres and others: run_api's output handler takes the snapshot from _flow_state
-        out.push(`# memory_write: ${nid} → ${str(store_id)} (${str(backend)}, ${str(write_mode)}) [hybrid Python]`, '# session_snapshot persists via cross-turn state injection', "_flow_state.setdefault('_memory_write_log', []).append(", `    {'store': ${repr(store_id)}, 'key': _flow_state.get(${repr(kkey)}), 'status': 'captured'})`, '')
+        out.push(`# memory_write: ${inline(nid)} → ${inline(store_id)} (${inline(backend)}, ${inline(write_mode)}) [hybrid Python]`, '# session_snapshot persists via cross-turn state injection', "_flow_state.setdefault('_memory_write_log', []).append(", `    {'store': ${repr(store_id)}, 'key': _flow_state.get(${repr(kkey)}), 'status': 'captured'})`, '')
       }
       continue
     }
@@ -1653,7 +1669,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
         const parts = fnRefParts(fn_ref)
         const out = python(ntype)
         gate(out)
-        out.push(`# transform fn_ref: ${str(fn_ref)} (Python, hybrid mode)`, `_fn_ref(${repr(parts[0])}, ${repr(parts[1])})`, '')
+        out.push(`# transform fn_ref: ${inline(fn_ref)} (Python, hybrid mode)`, `_fn_ref(${repr(parts[0])}, ${repr(parts[1])})`, '')
         continue
       }
       let desc: string
@@ -1676,7 +1692,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       const def_target = get<unknown>(node, 'default_target', '')
       // evaluated in Python; later steps read the route from _flow_state
       const out = python(ntype)
-      out.push(`# condition: ${nid} (Python evaluation, hybrid mode)`)
+      out.push(`# condition: ${inline(nid)} (Python evaluation, hybrid mode)`)
       for (const branch of branches) {
         const b = dict(branch, 'a branch')
         const cond = dict(get(b, 'condition', {}), 'branch.condition')
@@ -1691,7 +1707,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
 
     if (ntype === 'parallel_join') {
       if (hybrid) {
-        lines.push(`# parallel_join: ${nid} — branches already merged in _flow_state (hybrid mode)`, '')
+        lines.push(`# parallel_join: ${inline(nid)} — branches already merged in _flow_state (hybrid mode)`, '')
         continue
       }
       const wait_for = get<unknown>(node, 'wait_for', 'all')
@@ -1702,7 +1718,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
 
     if (ntype === 'subgraph') {
       const flow_ref = get<unknown>(node, 'flow_ref', '')
-      emitTask(`Execute subgraph '${str(flow_ref)}' with the current state inputs.`, 'Subgraph execution result.', '_executor', [`# Load and kickoff a nested Crew for flow_ref='${str(flow_ref)}'`])
+      emitTask(`Execute subgraph '${str(flow_ref)}' with the current state inputs.`, 'Subgraph execution result.', '_executor', [`# Load and kickoff a nested Crew for flow_ref='${inline(flow_ref)}'`])
       warnings.push(`subgraph '${nid}': not carried out in a harness flow with fn_ref transforms, whose Python steps run when the module is loaded and after the Crew; a model is asked to stand in for flow_ref='${str(flow_ref)}'`)
       continue
     }
@@ -1748,7 +1764,7 @@ function crewAndKickoff(spec: RawSpec, crewTasks: string[], copies: string[], hy
     const checkpointed = truthy(get(saved, 'enabled', null))
     if (checkpointed) {
       const backend = get<unknown>(saved, 'backend', 'memory')
-      lines.push(`    memory=True,  # checkpoint.backend=${str(backend)}`)
+      lines.push(`    memory=True,  # checkpoint.backend=${inline(backend)}`)
     }
     const traced = dict(telemetry, 'flow_config.telemetry')
     if (truthy(get(traced, 'enabled', null))) {

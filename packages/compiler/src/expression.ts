@@ -6,7 +6,7 @@
 // adapter/codegen_guard.py holds the same grammar for the API's validator.
 
 // ASCII spaces only, as Python's re.ASCII
-const TOKEN = /[ \t\n\r\f\v]*(?:(?<path>\$(?:\.[A-Za-z_]\w*|\[\d+\])+)|(?<number>-?\d+(?:\.\d+)?)|(?<string>'[^'"\\\n\r{}`$]*'|"[^'"\\\n\r{}`$]*")|(?<word>[A-Za-z_]\w*)|(?<op>==|!=|>=|<=|&&|\|\||>|<|!|\(|\)))/y
+const TOKEN = /[ \t\n\r\f\v]*(?:(?<path>\$(?:\.[A-Za-z_]\w*|\[\d+\])+)|(?<number>-?\d+(?:\.\d+)?)|(?<string>'[^'"\\\x00-\x08\x0a-\x1f\x85\u2028\u2029{}`$]*'|"[^'"\\\x00-\x08\x0a-\x1f\x85\u2028\u2029{}`$]*")|(?<word>[A-Za-z_]\w*)|(?<op>==|!=|>=|<=|&&|\|\||>|<|!|\(|\)))/y
 const COMPARISONS = new Set(['==', '!=', '>', '>=', '<', '<=', 'contains', 'in'])
 const LITERALS: Record<string, 'true' | 'false' | 'null'> = { true: 'true', True: 'true', false: 'false', False: 'false', null: 'null', None: 'null' }
 
