@@ -499,7 +499,14 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
   let text = code.toString()
   const fsLine = '  const { fs } = platform\n'
   if (text.includes(fsLine) && !/\bfs\b/.test(text.replace(fsLine, '').replace("'fs'", ''))) text = text.replace(fsLine, '')
-  return finish(header, text, imports)
+  // A design with no action and no chat (record operations alone) reads neither parameter of createApp: the compiler refuses an
+  // unused one unless its name starts with `_`.
+  const signature = /^export function createApp\(config: Config, platform: .*$/m.exec(text)![0]
+  const rest = text.slice(text.indexOf(signature) + signature.length)
+  let renamed = signature
+  if (!/(?<![\w$.'])config(?![\w$'])/.test(rest)) renamed = renamed.replace('(config:', '(_config:')
+  if (!/(?<![\w$.'])platform(?![\w$'])/.test(rest)) renamed = renamed.replace(', platform:', ', _platform:')
+  return finish(header, text.replace(signature, renamed), imports)
 }
 
 export const pascalName = pascal

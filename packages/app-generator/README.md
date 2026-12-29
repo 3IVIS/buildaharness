@@ -92,7 +92,25 @@ Naming and layout only, except as listed. The tests (`test/behaviour.test.ts`) c
 
 ## Release notes
 
-**Unreleased.** Generated projects ask for `vitest` ^4.1.10 (was ^1.6.0) and override `vite` to ^7.3.5, which clears the `npm audit` findings
+**0.2.1** (generated projects ask for `runtime` ^0.5.2 and `app-node` ^0.3.1). **Security fix: upgrade from 0.2.0.**
+
+- **A design file could put its own code into the generated project** through `decisions.<name>.to_folder` (it ran on `npm test`) and
+  `texts.id_prefix`. Both are now written as data. If you generated a project with 0.2.0 from a design you did not write, read
+  `src/case-target.ts`, `test/chat-approvals.test.ts` and `src/chat-approvals.ts` before running anything, or generate it again.
+- **A yes now approves only what was shown.** In a generated chat app, `approve` checked the held action against the files as they were at
+  the moment of the yes. It now uses the preview kept when the action was held: if that changed, nothing is done, the answer is
+  `needs_approval` with the new preview, and a second yes carries it out. `HeldAnswer` and `ChatAnswer` have a new `changed` status, which code of your own over them has to handle.
+- A browser-only chat app no longer gets a command-line test it cannot compile; `--target browser|both` without cases and a design of
+  `record_ops` alone now typecheck.
+- The design format refuses such `id_prefix` and `to_folder` values from the next `@buildaharness/flow-spec` release; this version writes them
+  safely either way.
+- Names the generated code cannot use (`constructor`, `toString`, ... anywhere; `fs`, `model`, `session`, `platform`, `chat` and the like
+  for an action; `input`, `deps`, `ctx` and the like for a judgement; a port whose constant is `IDENTITY`) are refused with a message.
+
+Projects already generated are not changed. To fix the yes in one, in `src/chat-approvals.ts` pass `chatPendingCodec({ formatVersion: 2 })` to
+`fileStore`, and give `approvals.approve` the `fingerprint` of the record read from that store, not of `approvals.get`; or generate again.
+
+Also: generated projects ask for `vitest` ^4.1.10 (was ^1.6.0) and override `vite` to ^7.3.5, which clears the `npm audit` findings
 from the test runner (vite, esbuild, tinypool). The override is there because npm 10 stops a fresh install on `vite` 8. Their tests need Node 20.19 or later, or 22.12 or later. The `zod` 3 advisory remains until the libraries move.
 Projects already generated are not changed: set `"vitest": "^4.1.12"` and `"overrides": { "vite": "^7.3.5" }` in
 their `package.json`, delete `node_modules` and `package-lock.json`, and run `npm install`.

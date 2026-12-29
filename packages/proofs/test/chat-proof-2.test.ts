@@ -386,13 +386,23 @@ interface GeneratedApprovals {
 }
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
+/** A generated pending file without what format v2 adds to Chat's keys. The generated app keeps the preview a person was shown and its
+ * fingerprint, so a yes is refused when that changed; Aielia's version 1 record has nowhere to keep them. */
+const chatKeys = (text: string): string => {
+  const { formatVersion, basis, shown, fingerprint, ...rest } = JSON.parse(text) as Record<string, unknown>
+  expect(formatVersion).toBe(2)
+  expect(fingerprint).toMatch(/^[0-9a-f]{64}$/)
+  expect(shown).toBeDefined()
+  expect(basis).not.toBeUndefined()
+  return JSON.stringify(rest)
+}
 /** The text of a file with its random ids numbered in order of appearance. */
 const numbered = (text: string, ids: string[]): string => ids.reduce((t, id, i) => t.split(id).join(`<id${i + 1}>`), text)
 
 describe.skipIf(problem)('gap 7: the held write, shell command and email are generated from decisions and leave what Aielia leaves', () => {
   let savedFormatPin: string | undefined
   beforeEach(() => {
-    // R4: Aielia writes format v2 by default; the generated Chat writes v1, so this proof pins v1 (the operator pin 0). The only change here.
+    // R4: Aielia writes format v2 by default; its v1 keys are what is compared, so this proof pins Aielia to v1 (the operator pin 0).
     savedFormatPin = process.env.ASSISTANT_SHARED_APPROVAL_FORMAT
     process.env.ASSISTANT_SHARED_APPROVAL_FORMAT = '0'
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -447,8 +457,8 @@ describe.skipIf(problem)('gap 7: the held write, shell command and email are gen
     const staged = await executeFileTool({ backend: a, workspaceRoot: '/ws' }, 'write_file', input)
     const held = await chat.stage({ id: 't', name: 'write_file', input }, 'writeFile')
     const [pa, pb] = [only(files(a, '/ws/.pending-actions/')), only(files(b, '/ws/.pending-actions/'))]
-    expect(numbered(pb[1], [held.pendingActionId])).toBe(numbered(pa[1], [staged.id])) // the same bytes
-    expect(JSON.parse(pb[1])).toEqual({ id: held.pendingActionId, stagedAt: '2026-03-01T00:00:00.000Z', kind: 'write', path: 'f.txt', content: 'one\nTWO\n' })
+    expect(chatKeys(numbered(pb[1], [held.pendingActionId]))).toBe(numbered(pa[1], [staged.id])) // Aielia's bytes, then what binds the yes to the preview shown
+    expect(JSON.parse(chatKeys(pb[1]))).toEqual({ id: held.pendingActionId, stagedAt: '2026-03-01T00:00:00.000Z', kind: 'write', path: 'f.txt', content: 'one\nTWO\n' })
     // yes
     const theirs = await applyPendingAction(a, '/ws', staged.id)
     const mine = await chat.answer(held.pendingActionId, true)
@@ -511,7 +521,7 @@ describe.skipIf(problem)('gap 7: the held write, shell command and email are gen
     const chat = g.createChatApprovals({ fs: b, workspace: '/ws', hooks: { runCommand: run(b, 'generated') } })
     const staged = await stagePendingAction(a, '/ws', { kind: 'shell', command: 'make', cwd: '.' })
     const held = await chat.stage({ id: 't', name: 'run_shell_command', input: { command: 'make', cwd: '.' } }, 'runShell')
-    expect(numbered(only(files(b, '/ws/.pending-actions/'))[1], [held.pendingActionId])).toBe(numbered(only(files(a, '/ws/.pending-actions/'))[1], [staged.id]))
+    expect(chatKeys(numbered(only(files(b, '/ws/.pending-actions/'))[1], [held.pendingActionId]))).toBe(numbered(only(files(a, '/ws/.pending-actions/'))[1], [staged.id]))
     expect(held.reason).toBe('Proposes running: make\n  (cwd: .)')
     expect(ran).toEqual([])
     const theirs = await applyPendingAction(a, '/ws', staged.id, { executeShell: run(a, 'aielia') })
@@ -536,7 +546,7 @@ describe.skipIf(problem)('gap 7: the held write, shell command and email are gen
     const chat = g.createChatApprovals({ fs: b, workspace: '/ws', hooks: { sendEmail: async (m: unknown) => (sent.push(m), { ok: true }) } })
     const staged = await stagePendingAction(a, '/ws', { kind: 'email', ...message })
     const held = await chat.stage({ id: 't', name: 'send_email', input: message }, 'sendEmail')
-    expect(numbered(only(files(b, '/ws/.pending-actions/'))[1], [held.pendingActionId])).toBe(numbered(only(files(a, '/ws/.pending-actions/'))[1], [staged.id]))
+    expect(chatKeys(numbered(only(files(b, '/ws/.pending-actions/'))[1], [held.pendingActionId]))).toBe(numbered(only(files(a, '/ws/.pending-actions/'))[1], [staged.id]))
     expect(sent).toEqual([])
     const theirs: unknown[] = []
     await applyPendingAction(a, '/ws', staged.id, { sendEmail: async (m: unknown) => (theirs.push(m), { ok: true } as never) })

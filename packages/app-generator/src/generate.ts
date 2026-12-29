@@ -242,7 +242,7 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   }
   at = 'chat_app'
   if (cases.length && d.chat_app && wantsBrowser) add('src/browser-cases.ts', browserCasesFile(header))
-  for (const f of chatFiles(m, header, cases.length > 0)) {
+  for (const f of chatFiles(m, header, cases.length > 0, wantsNode)) {
     add(f.path, f.content)
     if (f.yours) files[files.length - 1]!.yours = true
   }

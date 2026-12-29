@@ -140,6 +140,7 @@ export function createChat(deps: ChatDeps) {
       }
       if (answered.status === 'gone') return { status: 'ok', reply: 'That action is no longer waiting.' }
       if (answered.status === 'failed') return { status: 'escalated', reason: answered.error }
+      if (answered.status === 'changed') return { status: 'needs_approval', pendingActionId: id, reason: answered.reason }
       const block = (await memory.render()).block
       const ran: LoopResult = await resumeChatLoop(id, answered.text, await loopPorts(undefined, block + MEMORY_STATE_ON))
       waiting.delete(id)

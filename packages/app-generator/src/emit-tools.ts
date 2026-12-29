@@ -106,7 +106,7 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
     '}',
     '',
     '/** What a person\'s answer did. */',
-    "export type HeldAnswer = { status: 'applied'; operation: (typeof HELD_ACTIONS)[HeldDecision]; text: string } | { status: 'declined' } | { status: 'gone' } | { status: 'failed'; error: string }",
+    "export type HeldAnswer = { status: 'applied'; operation: (typeof HELD_ACTIONS)[HeldDecision]; text: string } | { status: 'declined' } | { status: 'gone' } | { status: 'failed'; error: string } | { status: 'changed'; reason: string }",
     '',
     ...(write ? ['const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? \'\' : \'s\'}`', ''] : []),
     ...(shell?.def.result || email?.def.result
@@ -220,7 +220,9 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
         )
       }
     }, '} satisfies Record<string, ActionKind<any, any>>')
-    code.push('const approvals: Approvals = createApprovals({ kinds, store: fileStore(fs, `${workspace}/${PENDING_DIR}`, { ...chatPendingCodec(), claim: \'in_place\' }), ...(ports.now ? { now: () => ports.now!().getTime() } : {}) })')
+    code.push('// Version 2 records keep the preview a person was shown and its fingerprint: a yes is bound to those, not to the preview of the moment.')
+    code.push('const store = fileStore(fs, `${workspace}/${PENDING_DIR}`, { ...chatPendingCodec({ formatVersion: 2 }), claim: \'in_place\' })')
+    code.push('const approvals: Approvals = createApprovals({ kinds, store, ...(ports.now ? { now: () => ports.now!().getTime() } : {}) })')
     code.push('')
     code.push('/** Holds a tool call for a person: the pending action is written, and the reason says what would happen. */')
     code.block('const stage: StageCall = async (call, decision) => {', () => {
@@ -275,12 +277,14 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
     code.block('async function answer(id: string, approved: boolean): Promise<HeldAnswer> {', () => {
       code.push(
         "if (!approved) return (await approvals.reject(id)) ? { status: 'declined' } : { status: 'gone' }",
-        'const pending = await approvals.get(id)',
+        '// The record as it was stored when it was shown. `approvals.get` would preview it again, and a yes would then approve something nobody saw.',
+        'const pending = await store.get(id)',
         "if (!pending) return { status: 'gone' }",
         ...(write || shell ? ['delete ran.previous', 'delete ran.shell'] : []),
         ...(shell?.def.result?.duration ? ['delete ran.durationMs'] : []),
         'const done = await approvals.approve(id, pending.fingerprint)',
         "if (done.status === 'refused' && done.reason === 'unknown') return { status: 'gone' }",
+        "if (done.status === 'refused' && done.reason === 'changed') return { status: 'changed', reason: `What would be done is no longer what you were shown, so nothing was done. Check it and answer again.\\n${done.current?.shown.details ?? done.current?.shown.summary ?? ''}` }",
         "if (done.status !== 'applied') return { status: 'failed', error: done.status === 'refused' ? `the action ${done.reason}` : done.error }",
       )
       if (write) {
@@ -415,6 +419,19 @@ export function chatApprovalsTestFile(d: Pick<AppDesign, 'decisions' | 'tools'>,
         )
       }, '})')
       code.blank()
+      code.block("it('a yes to a write whose file changed after it was shown writes nothing and shows the change again', async () => {", () => {
+        code.push(
+          'const { fs, chat } = await setup()',
+          `const held = await chat.stage({ id: 't1', name: 'write', input: { path: 'a.txt', content: 'one\\nTWO' } } as never, ${name})`,
+          "await fs.writeTextFile('/ws/a.txt', 'someone else was here\\n')",
+          "expect(await chat.answer(held.pendingActionId, true)).toMatchObject({ status: 'changed' })",
+          "expect(await fs.readTextFile('/ws/a.txt')).toBe('someone else was here\\n')",
+          '// a yes to what is now shown carries it out',
+          "expect(await chat.answer(held.pendingActionId, true)).toMatchObject({ status: 'applied' })",
+          "expect(await fs.readTextFile('/ws/a.txt')).toBe('one\\nTWO\\n')",
+        )
+      }, '})')
+      code.blank()
       code.block("it('a write outside the workspace is refused before anything is held, and a declined write leaves nothing', async () => {", () => {
         code.push(
           'const { fs, chat } = await setup()',
@@ -435,17 +452,28 @@ export function chatApprovalsTestFile(d: Pick<AppDesign, 'decisions' | 'tools'>,
           'const { fs, chat } = await setup()',
           `const held = await chat.stage({ id: 't1', name: 'rename', input: { ${prop(prop_)}: 'a.txt' } } as never, ${name})`,
           "expect(await fs.readTextFile('/ws/a.txt')).toBe('one\\ntwo\\n')",
-          `expect(await fs.readTextFile('/ws/${rename.def.to_folder}/a.txt')).toBeUndefined()`,
+          `expect(await fs.readTextFile(${str(`/ws/${rename.def.to_folder}/a.txt`)})).toBeUndefined()`,
           'const declined = await chat.answer(held.pendingActionId, false)',
           "expect(declined).toEqual({ status: 'declined' })",
           "expect(await fs.readTextFile('/ws/a.txt')).toBe('one\\ntwo\\n')",
           `const again = await chat.stage({ id: 't2', name: 'rename', input: { ${prop(prop_)}: 'a.txt' } } as never, ${name})`,
           'expect(await chat.answer(again.pendingActionId, true)).toMatchObject({ status: \'applied\', operation: \'rename\' })',
           "expect(await fs.readTextFile('/ws/a.txt')).toBeUndefined()",
-          `expect(await fs.readTextFile('/ws/${rename.def.to_folder}/a.txt')).toBe('one\\ntwo\\n')`,
+          `expect(await fs.readTextFile(${str(`/ws/${rename.def.to_folder}/a.txt`)})).toBe('one\\ntwo\\n')`,
           "expect((await chat.undoLog.list()).map((r) => r.kind)).toEqual(['shell'])",
           "expect(await chat.answer(again.pendingActionId, true)).toEqual({ status: 'gone' })",
           `await expect(chat.stage({ id: 't3', name: 'rename', input: { ${prop(prop_)}: '../x.txt' } } as never, ${name})).rejects.toThrow()`,
+        )
+      }, '})')
+      code.blank()
+      code.block("it('a yes to a move of a file that changed after it was shown moves nothing', async () => {", () => {
+        code.push(
+          'const { fs, chat } = await setup()',
+          `const held = await chat.stage({ id: 't1', name: 'rename', input: { ${prop(prop_)}: 'a.txt' } } as never, ${name})`,
+          "await fs.writeTextFile('/ws/a.txt', 'someone else was here\\n')",
+          "expect(await chat.answer(held.pendingActionId, true)).toMatchObject({ status: 'changed' })",
+          "expect(await fs.readTextFile('/ws/a.txt')).toBe('someone else was here\\n')",
+          "expect(await chat.answer(held.pendingActionId, true)).toMatchObject({ status: 'applied' })",
         )
       }, '})')
     }
