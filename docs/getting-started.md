@@ -212,7 +212,7 @@ Confirm everything is working with the test suites. No running stack is required
 npm ci
 npm test
 
-# Adapter (2035 tests)
+# Adapter (2102 tests)
 pytest adapter/tests/ -v
 
 # Harness unit tests (TypeScript: the Python harness is deleted)
