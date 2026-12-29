@@ -334,7 +334,7 @@ mod tests {
     let (result, asked) = run(&state, &root, &action, false);
     assert_eq!(result.unwrap_err(), "declined_by_user: You declined it in the system dialog, so the file was not written.");
     assert!(!dir.join("workspace/sub/a.txt").exists());
-    assert!(asked[0].contains("sub/a.txt") && asked[0].contains("(new file)") && asked[0].contains("| line one\n| line two"), "{}", asked[0]);
+    assert!(asked[0].replace('\\', "/").contains("sub/a.txt") && asked[0].contains("(new file)") && asked[0].contains("| line one\n| line two"), "{}", asked[0]);
     let (result, _) = run(&state, &root, &action, true);
     assert_eq!(result, Ok(None));
     assert_eq!(fs::read_to_string(dir.join("workspace/sub/a.txt")).unwrap(), "line one\nline two\n");
