@@ -461,6 +461,8 @@ export interface LineDispatcherPorts<Steps extends { description: string }[]> {
   goalGraphEnabled(): boolean
   steering: { enqueue(message: string): void; poll(): { message: string }[] }
   logQueuedMessage(message: string): void
+  /** What to say to a line that looks like a command but is none, so that it is not sent to the model; undefined to send it. */
+  unhandled?(message: string): string | undefined
   /** Chains one line onto the surface's one-at-a-time queue. */
   enqueue(message: string): Promise<void>
 }
@@ -504,6 +506,11 @@ export function createLineDispatcher<Steps extends { description: string }[]>(po
       await handler(args)
       return
     }
+    const note = pick ? undefined : ports.unhandled?.(message)
+    if (note !== undefined) {
+      ports.say(note)
+      return
+    }
     turnInProgress = true
     ports.onTurnBusyChange?.(true)
     try {
@@ -522,7 +529,7 @@ export function createLineDispatcher<Steps extends { description: string }[]>(po
 
   function isKnownCommand(message: string): boolean {
     const [token] = message.split(/\s+/)
-    return Object.hasOwn(ports.commands, token!) || ports.isQuit(message)
+    return Object.hasOwn(ports.commands, token!) || ports.isQuit(message) || ports.unhandled?.(message) !== undefined
   }
 
   function routeMessage(message: string): Promise<void> {

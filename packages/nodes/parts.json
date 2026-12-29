@@ -33983,7 +33983,9 @@
         "import": "@buildaharness/app-node",
         "exports": [
           "nodeFsBackend",
-          "nodeFileFingerprint"
+          "nodeFileFingerprint",
+          "readOrdinaryTextFile",
+          "writeOrdinaryTextFile"
         ]
       },
       "operations": [
@@ -34003,6 +34005,45 @@
           },
           "code": [],
           "returns": "FsBackend"
+        },
+        {
+          "export": "readOrdinaryTextFile",
+          "description": "The text of a file. Refuses a folder, a named pipe or a device instead of waiting on it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "writeOrdinaryTextFile",
+          "description": "Writes text to a new or ordinary file; refuses a folder, a named pipe or a device.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "contents": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "contents"
+            ]
+          },
+          "code": []
         }
       ],
       "failure": {

@@ -27,9 +27,11 @@ curl -fsSL https://myaielia.com/install.sh | sh -s -- --force   # replace a non-
 # Windows (PowerShell) — installs to %LOCALAPPDATA%\Aielia\aielia.exe and adds it to your user PATH
 irm https://myaielia.com/install.ps1 | iex                       # set $env:AIELIA_FORCE = '1' first to force
 
-# or from npm
+# or from npm (needs Node.js 22 or newer)
 npm install -g @buildaharness/aielia
 ```
+
+There is no standalone binary for ARM Linux (Raspberry Pi, ARM servers): use npm there, with Node.js 22 or newer.
 
 Both installers read the manifest at `https://myaielia.com/aielia-latest.json`, download
 the binary for your platform over HTTPS only, verify its SHA-256 against the manifest and

@@ -50,6 +50,9 @@
     "layer-yield": "tsx scripts/layer-yield.ts",
     "shadow-report": "tsx scripts/shadow-report.ts"
   },
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
     "@buildaharness/app-node": "^0.3.2",
     "@buildaharness/harness": "^0.4.1",

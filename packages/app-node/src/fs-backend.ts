@@ -9,6 +9,27 @@ function isEnoent(err: unknown): boolean {
   return (err as NodeJS.ErrnoException)?.code === 'ENOENT'
 }
 
+/** Opening a named pipe (or a device) waits for the other end, which may never come, so only ordinary files are opened. */
+async function assertOrdinary(path: string): Promise<void> {
+  const info = await stat(path).catch((err: unknown) => {
+    if (isEnoent(err)) return undefined
+    throw err
+  })
+  if (info && !info.isFile()) throw new Error(`not an ordinary file: ${path}`)
+}
+
+/** `readFile` as text, refusing anything but an ordinary file. A missing file fails as `readFile` does. */
+export async function readOrdinaryTextFile(path: string): Promise<string> {
+  await assertOrdinary(path)
+  return readFile(path, 'utf-8')
+}
+
+/** `writeFile` of text, refusing to write into anything but an ordinary file (or a new one). */
+export async function writeOrdinaryTextFile(path: string, contents: string): Promise<void> {
+  await assertOrdinary(path)
+  await writeFile(path, contents, 'utf-8')
+}
+
 /**
  * node:fs/promises-backed FsBackend.
  *
@@ -29,16 +50,14 @@ export function nodeFsBackend(options: { privateRoots?: string[] } = {}): FsBack
   return {
     async readTextFile(path) {
       try {
-        // Reading a named pipe (or a device) waits for a writer that may never come, so only ordinary files are read.
-        const info = await stat(path)
-        if (info.isFIFO() || info.isSocket() || info.isCharacterDevice() || info.isBlockDevice()) throw new Error(`not an ordinary file: ${path}`)
-        return await readFile(path, 'utf-8')
+        return await readOrdinaryTextFile(path)
       } catch (err) {
         if (isEnoent(err)) return undefined
         throw err
       }
     },
     async writeTextFile(path, contents) {
+      await assertOrdinary(path)
       if (!isPrivate(path)) return writeFile(path, contents, 'utf-8')
       await writeFile(path, contents, { encoding: 'utf-8', mode: 0o600 })
       await restrict(path, 0o600)

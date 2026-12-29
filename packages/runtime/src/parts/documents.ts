@@ -5,7 +5,7 @@ import { htmlToMarkdown } from '../web-html'
 import { looksBinary } from './file-changes'
 import { sha256Hex } from './canonical'
 import { buildModelInput, type ModelInput, type ReadGate } from './untrusted'
-import { assertRealPathInWorkspace, resolveInWorkspace } from './workspace-path'
+import { assertRealPathInWorkspace, resolveInWorkspace, comparableRealPath } from './workspace-path'
 
 /** A document found in the folder. No text yet: the gate is asked about this, before anything is read. */
 export interface DocumentRef {
@@ -129,7 +129,7 @@ export async function listDocuments(folder: DocumentFolder): Promise<DocumentLis
   const gate = gateOf(folder)
   const root = resolveInWorkspace(folder.root, folder.root)
   const out: DocumentListing = { documents: [], skipped: [] }
-  const realRoot = fs.realpath ? await fs.realpath(root).catch(() => undefined) : undefined
+  const realRoot = fs.realpath ? await fs.realpath(root).then(comparableRealPath, () => undefined) : undefined
   if (fs.realpath && realRoot === undefined) throw new Error('The folder cannot be resolved')
   const stop = (reason: string): void => { out.truncated ??= reason }
 
@@ -154,7 +154,7 @@ export async function listDocuments(folder: DocumentFolder): Promise<DocumentLis
       let realPath: string | undefined
       if (fs.realpath) {
         try {
-          realPath = await fs.realpath(path)
+          realPath = comparableRealPath(await fs.realpath(path))
         } catch {
           out.skipped.push({ path: id, reason: 'a link that cannot be followed' })
           continue

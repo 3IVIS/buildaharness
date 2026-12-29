@@ -2,7 +2,6 @@
 import { showHiddenCharacters } from './diff-format.js'
 import { excludeAieliaStateFromGit } from './git-exclude.js'
 import { createInterface } from 'node:readline'
-import { writeFile } from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
 import { join, resolve as resolvePath } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -51,7 +50,7 @@ import type { AssistantToolStep } from './tool-step.js'
 import { nodeDisplayName, nodeToLayer, LAYER_DISPLAY_NAME } from '@buildaharness/runtime'
 import { explainWhy, explainLayers, explainSources, explainSteps, explainPlan, type TurnExplainInput } from './run-explain.js'
 import { classifyError } from './error-classifier.js'
-import { nodeFsBackend as createNodeFsBackend } from '@buildaharness/app-node'
+import { nodeFsBackend as createNodeFsBackend, writeOrdinaryTextFile } from '@buildaharness/app-node'
 import { ClaudeCliLLMClient } from './claude-cli-llm-client.js'
 import { runApprovedShellCommand } from './shell-executor.js'
 import { createResendSender, type SendEmail } from './email.js'
@@ -72,7 +71,7 @@ import {
   StartupError,
   type SelectOption,
 } from '@buildaharness/app-node'
-import { CLI_COMMANDS } from './commands.js'
+import { CLI_COMMANDS, unhandledCommandNote } from './commands.js'
 import { AIELIA_IDENTITY } from './config-identity.js'
 import { applyLayerSettings, formatLayerListing, layerWarnings, sanitizeLayerChoices, withLayerChoice, LayerSettingError } from './layer-settings.js'
 import { isConfigKey, findInvalidNumericSettings, envOverridesFromProcessEnv, parseConfigValue, ConfigValueParseError, formatConfigListing, ENV_VAR_FOR_CONFIG_KEY, CONFIG_KEYS } from './cli-config.js'
@@ -271,6 +270,8 @@ export interface RunCliOptions {
    * promise covers. The TUI's liveness indicator follows this rather than guessing from output events.
    */
   onTurnBusyChange?: (busy: boolean) => void
+  /** Called when the person typed a quit word, after the line reader is closed: a shell around the CLI ends itself here. */
+  onQuit?: () => void
   dataDir?: string
   configStore?: ConfigStore
   backend?: FsBackend
@@ -390,6 +391,8 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
 
   let assistant = options.assistant ?? (await buildAssistant(config, { dataDir, backend, remindersFile }))
 
+  // Read before the line reader exists: nothing may be awaited between its first prompt and the 'line' listener below.
+  const waitingPlan = await assistant.getPendingPlanApproval('cli').catch(() => undefined)
   const rl = createInterface({ input: options.input ?? process.stdin, output: options.output ?? process.stdout, prompt: 'you> ' })
   // Paused immediately, synchronously, before any awaits below get a chance to yield the event
   // loop: createInterface() switches its input stream to flowing mode as soon as it attaches its
@@ -473,6 +476,8 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
   // M5: session start consolidates what earlier sessions left. Background, fail-open, a no-op unless AUDIT_MEMORY_CONSOLIDATION is on.
   void assistant.proposeMemoryConsolidation('cli').catch(() => undefined)
   const stopReminders = watchDueReminders(new InMemoryReminderStore(new FileSystemAdapter({ backend, baseDir: dataDir, namespace: 'reminders' })), printSafe)
+  let closed = false
+  rl.on('close', () => { closed = true })
   rl.on('close', stopReminders)
   rl.prompt()
 
@@ -721,7 +726,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
       defaultMemoryName: defaultMemoryExportFilename,
       formatTranscript: formatTranscriptMarkdown,
       formatMemory: formatMemoryExport,
-      writeFile: (path, content) => writeFile(path, content, 'utf-8'),
+      writeFile: (path, content) => writeOrdinaryTextFile(path, content),
       errorMessage: (err) => classifyError(err, undefined, 'terminal').message,
     },
     undo: { stagedRevertNote: (approved) => NO_TRACE.stagedAction('revert', approved ? 'approved' : 'declined'), plan: planUndo, parseAction: parseUndoActionCommand, formatListing: formatUndoLogListing },
@@ -801,7 +806,14 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     // M3: refreshes the conversation's handoff digest at the session edge (no-op unless AUDIT_EPISODIC_DIGEST is on; fail-open).
     endSession: () => assistant.endSession('cli'),
     say: printSafe,
-    close: () => rl.close(),
+    close: () => {
+      rl.close()
+      options.onQuit?.()
+    },
+    unhandled: (message) => {
+      const note = unhandledCommandNote(message)
+      return note === undefined ? undefined : `\n${note} Type /help for the list.\n`
+    },
     handleTurn: (message) => driver.handleTurn(message),
     driver,
     onTurnBusyChange: options.onTurnBusyChange,
@@ -816,7 +828,6 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
   const routeMessage = dispatcher.routeMessage
 
   // A plan staged before a restart is shown again, so the plan commands can decide it.
-  const waitingPlan = await assistant.getPendingPlanApproval('cli').catch(() => undefined)
   if (waitingPlan) {
     driver.printPlanApproval(waitingPlan.planApproval)
     stagePlanApproval(session, { id: waitingPlan.planApprovalId, message: waitingPlan.userMessage, snapshot: waitingPlan.planApproval }, NO_TRACE.planApproval(undefined, ' (pending /plan approve|decline|edit)'))
@@ -827,7 +838,8 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
   rl.on('line', (line) => {
     const message = line.trim()
     if (!message) { rl.prompt(); return }
-    void routeMessage(message).finally(() => rl.prompt())
+    // Not after the reader is closed: prompting would resume the input and keep the program waiting on it.
+    void routeMessage(message).finally(() => { if (!closed) rl.prompt() })
   })
   // Safe to resume now — the 'line' listener right above is in place, so anything already
   // buffered on stdin (see the rl.pause() call up top) gets parsed and delivered, not dropped.
@@ -894,10 +906,17 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
 /** A reason the assistant refuses to start (invalid configuration, unusable environment): shown to the user verbatim, exit code 1. */
 export { StartupError }
 
+const UNUSABLE_FILE_CODES = new Set(['EACCES', 'EPERM', 'EROFS', 'ENOTDIR', 'EEXIST', 'EISDIR'])
+
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
   try {
     await mainInner(argv)
-  } catch (err) {
+  } catch (thrown) {
+    // A data folder or file that cannot be used (a home folder without write access) is the person's to fix: no stack trace.
+    const code = (thrown as NodeJS.ErrnoException).code
+    const err = code && UNUSABLE_FILE_CODES.has(code)
+      ? new StartupError(`Aielia cannot start: ${(thrown as Error).message}\nCheck that your home folder, and .buildaharness inside it, can be read and written.`)
+      : thrown
     if (!(err instanceof StartupError)) throw err
     // The real stderr, written synchronously so it is flushed before the process ends; by now any TUI capture is restored.
     process.stderr.write(`${err.message}\n`)
@@ -913,6 +932,11 @@ async function mainInner(argv: readonly string[]): Promise<void> {
   }
   if (parsed.command === 'help') {
     console.log(cliHelpText(CLI_VERSION))
+    return
+  }
+  if (parsed.command === 'unknown') {
+    process.stderr.write(`aielia: unknown option "${parsed.argument}". Run \`aielia --help\` to see the options.\n`)
+    process.exitCode = 2
     return
   }
   if (parsed.command === 'update') {

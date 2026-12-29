@@ -23,8 +23,8 @@ describe('parseCliArgs', () => {
     expect(parseCliArgs(['update', '--dry-run'])).toEqual({ command: 'update', dryRun: true })
   })
 
-  it('does not treat --dry-run alone as update', () => {
-    expect(parseCliArgs(['--dry-run'])).toEqual({ command: 'repl' })
+  it('does not treat --dry-run alone as update: on its own it is not an option', () => {
+    expect(parseCliArgs(['--dry-run'])).toEqual({ command: 'unknown', argument: '--dry-run' })
   })
 })
 

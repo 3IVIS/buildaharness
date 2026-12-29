@@ -1,8 +1,7 @@
 // Node only: the routine runner of the command line, over files in `<dataDir>/routines`. The desktop app must use the same
 // folders, so that both see the same routines and only one runs them at a time.
-import { readFile, writeFile } from 'node:fs/promises'
 import { resolve as resolvePath } from 'node:path'
-import { nodeFsBackend, nodeProcessAlive, nodeResolver } from '@buildaharness/app-node'
+import { nodeFsBackend, nodeProcessAlive, nodeResolver, readOrdinaryTextFile, writeOrdinaryTextFile } from '@buildaharness/app-node'
 import { runTickLoop } from '@buildaharness/runtime'
 import type { ILLMClient, LockFiles } from '@buildaharness/runtime'
 import { createTransportProvider } from '@buildaharness/runtime/mail'
@@ -59,8 +58,8 @@ export function createCliRoutines({ dataDir, config, client, sendEmail, log, now
     runner,
     store,
     canSend: sendEmail !== undefined,
-    readFile: (path) => readFile(resolvePath(path), 'utf8'),
-    writeFile: (path, text) => writeFile(resolvePath(path), text, 'utf8'),
+    readFile: (path) => readOrdinaryTextFile(resolvePath(path)),
+    writeFile: (path, text) => writeOrdinaryTextFile(resolvePath(path), text),
   }
 }
 

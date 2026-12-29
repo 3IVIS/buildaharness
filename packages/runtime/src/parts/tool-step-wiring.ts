@@ -84,7 +84,8 @@ export function createToolStepWiring<S extends ReportedToolStep = ReportedToolSt
       failed: (call, err, resultText) => {
         // Also logged here: no exception propagates past this point, and the model's own paraphrase of the error is rarely the real message.
         if (ports.logFailure) ports.logFailure(call, err)
-        else console.error(`[tool call failed] ${call.name}`, err)
+        // The message only: a stack trace says nothing to the person at the screen.
+        else console.error(`[tool call failed] ${call.name}: ${err instanceof Error ? err.message : String(err)}`)
         trace?.({ kind: 'tool_call', tool: call.name, ok: false })
         debugLog?.({ kind: 'tool_call', sessionId, content: `${call.name}(${JSON.stringify(call.input)}) → ${resultText}` })
       },

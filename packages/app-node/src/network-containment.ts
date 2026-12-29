@@ -43,7 +43,7 @@ function parsePlainHttpTarget(requestLine: string, headerText: string): { host: 
   return hostHeader ? { host: hostHeader[1], port: Number(hostHeader[2] ?? 80) } : null
 }
 
-function handleConnection(clientSocket: Socket, allowlist: readonly string[]): void {
+function handleConnection(clientSocket: Socket, allowlist: readonly string[], keepsProcessAlive: boolean): void {
   let buffered = Buffer.alloc(0)
 
   const onData = (chunk: Buffer): void => {
@@ -79,6 +79,7 @@ function handleConnection(clientSocket: Socket, allowlist: readonly string[]): v
       clientSocket.pipe(upstream)
       upstream.pipe(clientSocket)
     })
+    if (!keepsProcessAlive) upstream.unref()
     upstream.on('error', () => clientSocket.destroy())
     // pipe() does not tear down the other side on an error or a premature close; without this a
     // client that vanishes leaves its upstream socket open indefinitely.
@@ -89,9 +90,13 @@ function handleConnection(clientSocket: Socket, allowlist: readonly string[]): v
   clientSocket.on('error', () => clientSocket.destroy())
 }
 
-function startProxyServer(allowlist: readonly string[]): Promise<NetworkContainmentProxy> {
+function startProxyServer(allowlist: readonly string[], keepsProcessAlive: boolean): Promise<NetworkContainmentProxy> {
   return new Promise((resolveStart, rejectStart) => {
-    const server: Server = createServer((socket) => handleConnection(socket, allowlist))
+    const server: Server = createServer((socket) => {
+      if (!keepsProcessAlive) socket.unref()
+      handleConnection(socket, allowlist, keepsProcessAlive)
+    })
+    if (!keepsProcessAlive) server.unref()
     server.on('error', rejectStart)
     server.listen(0, '127.0.0.1', () => {
       const address = server.address()
@@ -109,7 +114,7 @@ function startProxyServer(allowlist: readonly string[]): Promise<NetworkContainm
 
 /** Starts a new loopback-only proxy scoped to `allowlist`. The caller closes it. */
 export function startNetworkContainment(allowlist: readonly string[]): Promise<NetworkContainmentProxy> {
-  return startProxyServer([...allowlist])
+  return startProxyServer([...allowlist], true)
 }
 
 /**
@@ -124,7 +129,8 @@ export function getNetworkContainmentProxy(allowlist: readonly string[]): Promis
   const key = JSON.stringify([...allowlist].map((host) => host.toLowerCase()).sort())
   let proxy = proxyCache.get(key)
   if (!proxy) {
-    proxy = startProxyServer(allowlist)
+    // Nothing closes a cached proxy, so it must not keep the program running once the command is done.
+    proxy = startProxyServer(allowlist, false)
     proxyCache.set(key, proxy)
   }
   return proxy

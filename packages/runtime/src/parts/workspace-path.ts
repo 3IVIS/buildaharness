@@ -11,8 +11,22 @@ export class PathOutsideWorkspaceError extends Error {
 
 const isAbsolute = (path: string): boolean => /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('/') || path.startsWith('\\')
 
+/** A path that Windows wrote: a drive letter or a leading backslash pair. On other systems a backslash is part of a file name. */
+const isWindowsPath = (path: string): boolean => /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\')
+
+/**
+ * What `realpath` returned, in one form that can be compared with `===` and `startsWith(`${folder}/`)`: a Windows path
+ * with forward slashes and without the `\\?\` prefix a canonical path may carry. Any other path is left as it is.
+ * A trailing slash is dropped.
+ */
+export function comparableRealPath(path: string): string {
+  if (!isWindowsPath(path)) return path.replace(/\/$/, '')
+  const plain = path.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\(?=[A-Za-z]:)/, '')
+  return plain.replace(/\\/g, '/').replace(/\/$/, '')
+}
+
 /** Splits on `/` and `\` and knows a drive letter, so a Windows-style `..` is seen as `..`. Output uses forward slashes. */
-function normalizePath(path: string): string {
+function normalizePath(path: string, share = false): string {
   const drive = /^([A-Za-z]:)[\\/]/.exec(path)
   const absolute = isAbsolute(path)
   const segments: string[] = []
@@ -22,14 +36,17 @@ function normalizePath(path: string): string {
     else if (segments.length > 0 && segments[segments.length - 1] !== '..') segments.pop()
     else if (!absolute) segments.push('..')
   }
-  return (drive ? drive[1] : '') + (absolute ? '/' : '') + segments.join('/')
+  // A network share keeps its two leading slashes: with one it would name a folder on the current drive.
+  const lead = !absolute ? '' : path.startsWith('\\\\') || (share && path.startsWith('//')) ? '//' : '/'
+  return (drive ? drive[1] : '') + lead + segments.join('/')
 }
 
 /** `requestedPath` resolved against the root; throws if it escapes. String-only: see assertRealPathInWorkspace for symlinks. */
 export function resolveInWorkspace(workspaceRoot: string, requestedPath: string): string {
-  const root = normalizePath(workspaceRoot)
+  const share = /^(\\\\|\/\/)/.test(workspaceRoot)
+  const root = normalizePath(workspaceRoot, share)
   if (workspaceRoot === '') throw new PathOutsideWorkspaceError(requestedPath)
-  const resolved = normalizePath(isAbsolute(requestedPath) || root === '' ? requestedPath : `${root}/${requestedPath}`)
+  const resolved = normalizePath(isAbsolute(requestedPath) || root === '' ? requestedPath : `${root}/${requestedPath}`, share)
   const climbs = (p: string): boolean => p === '..' || p.startsWith('../')
   // A root of "." (or "./"): anything relative that does not climb out of it.
   if (root === '') {
@@ -59,15 +76,17 @@ async function realpathOfNearestExisting(backend: FsBackend, path: string): Prom
 /** Follows symlinks on the nearest existing ancestor and checks it is still inside. Does nothing on a backend without `realpath`. */
 export async function assertRealPathInWorkspace(backend: FsBackend, workspaceRoot: string, resolvedPath: string): Promise<void> {
   if (!backend.realpath) return
-  const realRoot = await backend.realpath(workspaceRoot).catch(() => workspaceRoot)
-  const realTarget = await realpathOfNearestExisting(backend, resolvedPath)
+  const realRoot = comparableRealPath(await backend.realpath(workspaceRoot).catch(() => workspaceRoot))
+  const realTarget = comparableRealPath(await realpathOfNearestExisting(backend, resolvedPath))
   if (realTarget !== realRoot && !realTarget.startsWith(`${realRoot}/`)) throw new PathOutsideWorkspaceError(resolvedPath)
 }
 
 /** A workspace file path in one comparable form: relative to the workspace root, no leading "./" or "/". An absolute path inside the workspace and a relative one name the same file. */
 export function workspaceRelative(workspaceRoot: string, requestedPath: string): string {
-  const root = workspaceRoot.replace(/\/+$/, '')
-  let p = requestedPath.trim()
+  const windows = isWindowsPath(workspaceRoot)
+  const slashes = (path: string): string => (windows ? path.replace(/\\/g, '/') : path)
+  const root = slashes(workspaceRoot).replace(/\/+$/, '')
+  let p = slashes(requestedPath.trim())
   if (root && (p === root || p.startsWith(root + '/'))) p = p.slice(root.length)
   return p.replace(/^(\.\/|\/)+/, '').replace(/\/{2,}/g, '/')
 }

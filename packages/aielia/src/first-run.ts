@@ -39,7 +39,7 @@ const FIRST_RUN_COPY: FirstRunCopy = {
     'Welcome to Aielia! 👋  Let’s get you set up — it takes about a minute.',
     '',
     'Aielia needs an AI model to think with. Pick where that comes from below.',
-    '(You can change this any time with /config, or press Ctrl+C to skip.)',
+    '(You can change this any time with /config, or just press Enter to skip.)',
   ],
   skipped: [
     'Skipped. Until you set a provider, Aielia will try the "proxy" backend (needs',

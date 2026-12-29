@@ -48,7 +48,8 @@ export function fileLogStore(fs: FsBackend, dir: string, opts: FileLogOptions): 
     for (const name of names) {
       const m = /^([A-Za-z0-9_-]+)\.json$/.exec(name)
       if (!m) continue
-      const r = await get(m[1]!)
+      // One entry that cannot be read (a folder, a pipe, no permission) must not take the rest, or the program's start, with it.
+      const r = await get(m[1]!).catch(() => undefined)
       if (r) out.push(r)
     }
     return out.sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || a.at.localeCompare(b.at)) // oldest first

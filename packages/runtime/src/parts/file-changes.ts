@@ -2,7 +2,7 @@
 import type { FsBackend, FsStat } from '../memory/fs-backend'
 import { sha256Hex } from './canonical'
 import type { ChangeEntry, Subject } from './change-log'
-import { assertRealPathInWorkspace, resolveInWorkspace } from './workspace-path'
+import { assertRealPathInWorkspace, comparableRealPath, resolveInWorkspace } from './workspace-path'
 
 /** Text I/O only: a binary file read as text and written back would be corrupted, so U+FFFD or a NUL byte marks content that is not captured. */
 export const looksBinary = (content: string): boolean => content.includes('\uFFFD') || content.includes('\u0000')
@@ -169,7 +169,7 @@ async function excludedSignature(state: WalkState, root: string): Promise<{ sign
   let left = SNAPSHOT_EXCLUDED_MAX_ENTRIES
   const visit = async (dir: string): Promise<void> => {
     const names = [...(await backend.readDir(dir))].sort()
-    const realDir = backend.realpath ? await backend.realpath(dir) : undefined
+    const realDir = backend.realpath ? comparableRealPath(await backend.realpath(dir)) : undefined
     for (const name of names) {
       if (left <= 0 || state.excludedLeft <= 0) {
         complete = false
@@ -180,7 +180,7 @@ async function excludedSignature(state: WalkState, root: string): Promise<{ sign
       const path = `${dir}/${name}`
       try {
         // a link is recorded by where it leads, never followed
-        const real = backend.realpath ? await backend.realpath(path) : undefined
+        const real = backend.realpath ? comparableRealPath(await backend.realpath(path)) : undefined
         if (real !== undefined && real !== `${realDir}/${name}`) {
           lines.push(`${path}>${real}`)
           continue
@@ -230,7 +230,7 @@ async function walk(backend: FsBackend, dir: string, state: WalkState): Promise<
     // walked until ELOOP). Anything that resolves outside the workspace is skipped, never read.
     if (state.realRoot !== undefined && state.backend.realpath) {
       try {
-        const real = await state.backend.realpath(path)
+        const real = comparableRealPath(await state.backend.realpath(path))
         if (real !== state.realRoot && !real.startsWith(`${state.realRoot}/`)) {
           state.snapshot.skipped.push({ path, reason: 'symlink resolving outside the workspace', signature: real })
           continue
@@ -343,7 +343,7 @@ export async function workspaceSnapshot(backend: FsBackend, workspaceRoot: strin
   let realRoot: string | undefined
   if (backend.realpath) {
     try {
-      realRoot = await backend.realpath(workspaceRoot)
+      realRoot = comparableRealPath(await backend.realpath(workspaceRoot))
     } catch {
       realRoot = undefined
     }

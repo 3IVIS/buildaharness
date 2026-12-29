@@ -1308,12 +1308,12 @@ describe('command dispatch table', () => {
     expect(lines.join('\n')).toContain('General Kenobi.')
   })
 
-  it('an unrecognized slash "command" is also routed to the LLM turn, not silently dropped (no unknown-command interception today — this locks in that behavior rather than assuming otherwise)', async () => {
+  it('a slash word followed by more words may be a path, so it is sent as a message', async () => {
     const llm = new FakeLLMClient('ok')
     const assistant = new PersonalAssistant({ llmClient: llm })
     const { cli } = await setupCli({ assistant })
 
-    await cli.dispatchLine('/totally-not-a-command')
+    await cli.dispatchLine('/totally-not-a-command and some words')
 
     expect(llm.calls).toBeGreaterThan(0)
   })
@@ -1993,5 +1993,43 @@ describe('runCli: a plan staged before a restart', () => {
     expect(out.join('\n')).toContain('Build the release')
     await cli.dispatchLine('/plan approve')
     expect(turn).toHaveBeenCalledWith('Ship it.', expect.objectContaining({ planApprovalId: 'p1', planDecision: 'approve' }))
+  })
+})
+
+describe('input, unknown commands and quitting', () => {
+  it('handles input that is already waiting when the program starts', async () => {
+    const input = new PassThrough()
+    input.write('/status\n')
+    const assistant = new PersonalAssistant({ llmClient: new FakeLLMClient() })
+    const read = assistant.getPendingPlanApproval.bind(assistant)
+    vi.spyOn(assistant, 'getPendingPlanApproval').mockImplementation(async (id) => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      return read(id)
+    })
+    const lines: string[] = []
+    vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => void lines.push(args.map(String).join(' ')))
+    const cli = await runCli({
+      dataDir: '/tmp/cli-test-unused', backend: makeFakeBackend(), remindersFile: '/tmp/cli-test-unused/r.json', envOverrides: {},
+      nonInteractiveApprovalMode: undefined, input, output: new Writable({ write: (_c, _e, cb) => cb() }), configStore: makeConfigStore(), assistant,
+    })
+    openCli.push(cli)
+    await vi.waitFor(() => expect(lines.join('\n')).toContain('llmBackend'), { timeout: 2000 })
+  })
+
+  it('does not send an unknown command to the model', async () => {
+    const llm = new FakeLLMClient()
+    const { cli } = await setupCli({ assistant: new PersonalAssistant({ llmClient: llm }) })
+    const lines = captureOutput()
+    await cli.dispatchLine('/nonsense')
+    expect(lines.join('\n')).toContain('/nonsense is not a command')
+    expect(llm.calls).toBe(0)
+  })
+
+  it.each(['exit', '/exit', '/quit'])('tells a surrounding screen that %s was typed', async (word) => {
+    const onQuit = vi.fn()
+    const { cli } = await setupCli({ onQuit })
+    captureOutput()
+    await cli.dispatchLine(word)
+    expect(onQuit).toHaveBeenCalledOnce()
   })
 })

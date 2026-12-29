@@ -94,6 +94,9 @@ export function fileWriteKind(fs: FsBackend, root: string, opts: {
         try {
           before = (await fs.readTextFile(resolved)) ?? null
           if ((await hashOf(before)) !== (ctx.basis as { before: string | null }).before) throw new Error(`${path} changed after it was shown`)
+          // A new file may name folders that are not there yet. `resolved` has passed the workspace check, links included.
+          const slash = resolved.lastIndexOf('/')
+          if (before === null && slash > 0) await fs.mkdir(resolved.slice(0, slash))
         } catch (e) {
           throw new NotAppliedError(message(e))
         }

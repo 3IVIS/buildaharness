@@ -5108,7 +5108,7 @@ A loopback proxy that lets through only allowlisted hosts, for programs that hon
 
 A file backend over Node; files under private roots are owner-only.
 
-- **Import:** `@buildaharness/app-node`: `nodeFsBackend`, `nodeFileFingerprint`
+- **Import:** `@buildaharness/app-node`: `nodeFsBackend`, `nodeFileFingerprint`, `readOrdinaryTextFile`, `writeOrdinaryTextFile`
 - **Model calls:** 0. **Approval:** caller. **Effects:** irreversible; stores: any path the caller gives
 - **Failure:** closed. A missing file reads as undefined and removing one is not an error; other file system errors are thrown.
 - **Limits:** It confines no path: use parts.workspace_path.
@@ -5117,6 +5117,8 @@ A file backend over Node; files under private roots are owner-only.
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `nodeFsBackend` | The files backend. FsBackend is { readTextFile(path): Promise<string \| undefined>, writeTextFile(path, contents): Promise<void> (the way to write a file; not atomic), removeFile(path), mkdir(path), readDir(path): Promise<string[]> (names), realpath?(path), stat?(path): Promise<{ isDirectory, size } \| undefined> }. | privateRoots?: array<string> | FsBackend |
+| `readOrdinaryTextFile` | The text of a file. Refuses a folder, a named pipe or a device instead of waiting on it. | path: string | string |
+| `writeOrdinaryTextFile` | Writes text to a new or ordinary file; refuses a folder, a named pipe or a device. | path: string, contents: string |  |
 
 ## parts.node_process_alive
 
