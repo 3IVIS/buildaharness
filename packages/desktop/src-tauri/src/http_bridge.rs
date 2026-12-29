@@ -113,6 +113,9 @@ fn resolve_headers(request: &HttpRequest, url: &Url, method: &str, keys: &dyn Ke
     let mut confirmed = keys.endpoint_confirmed(&origin);
     if name == "authToken" && !confirmed && request.model_endpoint {
       confirmed = keys.confirm_endpoint(&origin, true)?;
+      if !confirmed {
+        return Err(declined_endpoint(&origin));
+      }
     }
     if !net_guard::secret_allowed(name, url, method, confirmed) {
       return Err(format!("The request was not sent: the saved {name} may not be sent to {origin}."));
@@ -142,6 +145,14 @@ fn parse_url(raw: &str) -> Result<Url, String> {
     return Err("The request was not sent: credentials in the address are not allowed.".into());
   }
   Ok(url)
+}
+
+/// A no is remembered until the app closes (HostState), so the question only comes back after a restart.
+fn declined_endpoint(origin: &str) -> String {
+  format!(
+    "{}You declined sending to {origin} in the system dialog, so nothing was sent. Restart Aielia to be asked again.",
+    crate::actions::DECLINED
+  )
 }
 
 fn refusal(host: &str, ip: IpAddr) -> String {
@@ -191,6 +202,7 @@ async fn addresses(url: &Url) -> Vec<IpAddr> {
 /// whether local addresses are open to this request.
 async fn check_address(request: &HttpRequest, url: &Url, first_hop: bool, keys: Arc<dyn Keys>) -> Result<bool, String> {
   let origin = net_guard::origin_of(url);
+  let asked = origin.clone();
   let host = url.host_str().unwrap_or("").to_string();
   let mut local_allowed = request.model_endpoint && keys.endpoint_confirmed(&origin);
   let found = addresses(url).await;
@@ -200,6 +212,9 @@ async fn check_address(request: &HttpRequest, url: &Url, first_hop: bool, keys: 
       local_allowed = tauri::async_runtime::spawn_blocking(move || keys.confirm_endpoint(&origin, false))
         .await
         .map_err(|e| format!("Internal error confirming an endpoint: {e}"))??;
+      if !local_allowed {
+        return Err(declined_endpoint(&asked));
+      }
     }
     if !local_allowed {
       return Err(format!("The request was not sent: {}.", refusal(&host, *bad)));
@@ -466,7 +481,11 @@ mod tests {
   #[test]
   fn a_key_is_not_sent_where_it_may_not_go() {
     // Declined endpoint, a web request (which never asks), and a model key aimed somewhere else.
-    for (header, model_endpoint, answer) in [("Bearer keychain:authToken", true, false), ("Bearer keychain:authToken", false, true), ("keychain:apiKey", true, true)] {
+    let (result, events) = run(request("http://127.0.0.1:9/x".into(), &[("Authorization", "Bearer keychain:authToken")], true), keys(false));
+    let error = result.unwrap_err();
+    assert!(error.starts_with("declined_by_user: You declined sending to http://127.0.0.1:9 "), "{error}");
+    assert!(events.is_empty());
+    for (header, model_endpoint, answer) in [("Bearer keychain:authToken", false, true), ("keychain:apiKey", true, true)] {
       let (result, events) = run(request("http://127.0.0.1:9/x".into(), &[("Authorization", header)], model_endpoint), keys(answer));
       assert!(result.unwrap_err().contains("may not be sent"), "{header}");
       assert!(events.is_empty());
@@ -502,7 +521,7 @@ mod tests {
     for url in ["http://127.0.0.1:9/x", "http://localhost:9/x", "http://[::1]:9/x", "http://192.168.1.1/"] {
       let declined = keys(false);
       let (result, _) = run(request(url.into(), &[], true), declined.clone());
-      assert!(result.unwrap_err().contains("may not be reached"), "{url}");
+      assert!(result.unwrap_err().starts_with("declined_by_user: You declined sending to "), "{url}");
       assert_eq!(declined.asked.lock().unwrap().len(), 1, "{url}");
     }
     // A "yes" lets it through.

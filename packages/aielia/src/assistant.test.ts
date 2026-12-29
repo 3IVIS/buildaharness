@@ -2382,6 +2382,28 @@ describe('PersonalAssistant shell tools', () => {
     expect(executeCommand).not.toHaveBeenCalled()
   })
 
+  it('reports the duration a host that asks first measured, not the time its question was waiting', async () => {
+    const { backend } = makeShellTools()
+    const execute = vi.fn(async () => {
+      // The person reading the system dialog.
+      await new Promise((resolve) => setTimeout(resolve, 1_100))
+      return { output: 'done', exitCode: 0, timedOut: false, durationMs: 40 }
+    })
+    const hosted = { ...backend, actionHost: { stage: async () => 'host-1', execute, discard: async () => {} } }
+    const llm = scriptedResponses([{ content: '', toolCalls: [{ id: 'toolu_1', name: 'run_shell_command', input: { command: 'ls' } }] }, { content: 'Done.' }])
+    const assistant = new PersonalAssistant({ llmClient: llm, shellTools: { backend: hosted, workspaceRoot: ROOT, executeCommand: vi.fn() } })
+    const staged = await assistant.turn('List the files here')
+    const sent = vi.spyOn(llm, 'callChatStructured')
+
+    await assistant.turn('List the files here', { approved: true, pendingActionId: staged.pendingActionId })
+
+    expect(execute).toHaveBeenCalledTimes(1)
+    // What the resumed loop is told about the command.
+    const told = JSON.stringify(sent.mock.calls)
+    expect(told).toContain('exit code 0, 40 ms)')
+    expect(told).not.toMatch(/exit code 0, 1\.\d s/)
+  })
+
   it('appends a heads-up warning to the approval reason when the command references a parent directory (conv06 batch finding)', async () => {
     const { ctx } = makeShellTools()
     const llm = scriptedResponses([

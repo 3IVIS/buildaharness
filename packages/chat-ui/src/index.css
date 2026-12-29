@@ -540,11 +540,14 @@
 }
 .settings__workspace-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-3);
 }
+/* Narrower than this beside its button, a path is broken every few letters: the button goes below instead. */
 .settings__workspace-path {
-  flex: 1;
+  flex: 1 1 14rem;
+  min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: var(--fs-xs);
   color: var(--muted);
@@ -990,6 +993,7 @@
   border-radius: var(--r-item);
 }
 .settings__health-list li { display: flex; gap: var(--sp-3); padding: var(--sp-2) 0; }
+.settings__health-list li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .settings__health-icon { font-weight: 700; }
 .settings__health--ok .settings__health-icon { color: var(--green); }
 .settings__health--fail .settings__health-icon { color: var(--red); }

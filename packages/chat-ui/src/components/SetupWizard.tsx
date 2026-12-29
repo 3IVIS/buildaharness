@@ -109,8 +109,14 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
   async function findModels(): Promise<void> {
     setError(null)
     setBusy(true)
-    const found = await listModels(address)
-    setBusy(false)
+    let found: string[] | undefined
+    try {
+      found = await listModels(address)
+    } catch (err) {
+      return setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
     if (!found) return setError('No answer from that address. Check that the server is running and allows this page, or type the model name.')
     setModels(found)
     // Read now, not as it was when the search began: the person may have typed one meanwhile.

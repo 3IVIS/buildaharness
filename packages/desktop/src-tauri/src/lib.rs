@@ -16,6 +16,7 @@ mod http_bridge;
 mod routine_files;
 mod net_guard;
 mod secrets;
+mod window_fit;
 
 mod mail_cache;
 mod mail_imap;
@@ -695,6 +696,8 @@ struct ShellCommandOutcome {
   output: String,
   exit_code: Option<i32>,
   timed_out: bool,
+  /// How long the command ran. The wait for the person's yes in the system dialog is not part of it.
+  duration_ms: u64,
 }
 
 const SHELL_MAX_OUTPUT_BYTES: usize = 20_000;
@@ -795,6 +798,21 @@ async fn set_write_confirmation(app_handle: tauri::AppHandle, skip: bool) -> Res
   .map_err(|e| format!("Internal error changing the write setting: {e}"))?
 }
 
+/// Windows programs write in the console's code page (an OEM one by default), and the output is read as UTF-8. `chcp` changes
+/// the hidden console of a first cmd.exe, and a second one, started after it, runs the command (the first keeps writing its
+/// own output in the old code page). The command travels in a variable, expanded after the first cmd has read its line, so
+/// nothing in it is read twice; with /s the second removes exactly the outer quotes. As in app-node's shell.ts.
+#[cfg(any(windows, test))]
+fn windows_shell_arguments(system_root: &str) -> String {
+  let system = format!("{system_root}\\System32");
+  format!("/d /v:on /s /c \"\"{system}\\chcp.com\" 65001>nul & \"{system}\\cmd.exe\" /d /s /c \"!{WINDOWS_COMMAND_VAR}!\"\"")
+}
+
+#[cfg(any(windows, test))]
+const WINDOWS_COMMAND_VAR: &str = "BAH_COMMAND";
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 fn execute_shell_command(command: &str, directory: &Path, timeout_ms: u64) -> Result<ShellCommandOutcome, String> {
   let timeout = std::time::Duration::from_millis(timeout_ms);
 
@@ -809,12 +827,16 @@ fn execute_shell_command(command: &str, directory: &Path, timeout_ms: u64) -> Re
     c
   };
   #[cfg(windows)]
+  let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+  #[cfg(windows)]
   let mut cmd = {
     use std::os::windows::process::CommandExt;
-    let mut c = Command::new("cmd");
-    // cmd.exe does not read the quoting `arg` would add, so a command with quotes would not run as it was shown. With
-    // /s it removes exactly the outer pair written here (what Node's `exec` does).
-    c.raw_arg("/d /s /c").raw_arg(format!("\"{command}\""));
+    // Named by full path: the current folder is the workspace.
+    let mut c = Command::new(format!("{system_root}\\System32\\cmd.exe"));
+    // cmd.exe does not read the quoting `arg` would add.
+    c.raw_arg(windows_shell_arguments(&system_root));
+    // A console of its own, not shown: `chcp` needs one to change, and a window would flash up without the flag.
+    c.creation_flags(CREATE_NO_WINDOW);
     c
   };
 
@@ -836,6 +858,8 @@ fn execute_shell_command(command: &str, directory: &Path, timeout_ms: u64) -> Re
   for key in ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"] {
     cmd.env(key, "http://127.0.0.1:9");
   }
+  #[cfg(windows)]
+  cmd.env(WINDOWS_COMMAND_VAR, command);
   cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
 
   let mut child = cmd.spawn().map_err(|e| format!("Couldn't run the command: {e}"))?;
@@ -877,6 +901,7 @@ fn execute_shell_command(command: &str, directory: &Path, timeout_ms: u64) -> Re
     output: truncate_output(format!("{}{}", stdout.text(), stderr.text()), SHELL_MAX_OUTPUT_BYTES),
     exit_code: if timed_out { None } else { exit_status.and_then(|s| s.code()) },
     timed_out,
+    duration_ms: start.elapsed().as_millis() as u64,
   })
 }
 
@@ -1012,28 +1037,27 @@ async fn workspace_mkdir(app_handle: tauri::AppHandle, path: String) -> Result<(
   .map_err(|e| format!("Internal error creating a workspace directory: {e}"))?
 }
 
-/// File names only, non-recursive — matches FsBackend.readDir's contract and
-/// tauri-fs-backend.ts's own `.filter(e => e.isFile)` behavior exactly (list_directory
-/// should list files, not subdirectory names, on either backend).
+/// Every name directly inside a directory (files, folders, links, hidden ones), sorted: what Node's `readdir` answers, so
+/// `list_directory` shows the same here as in the terminal app. The path check covers the directory; opening a listed name is
+/// checked again.
+fn read_dir_names(target: &Path) -> Result<Vec<String>, String> {
+  let fail = |e: std::io::Error| format!("Couldn't list \"{}\": {e}", target.display());
+  let mut names = Vec::new();
+  for entry in std::fs::read_dir(target).map_err(fail)? {
+    if let Some(name) = entry.map_err(fail)?.file_name().to_str() {
+      names.push(name.to_string());
+    }
+  }
+  names.sort();
+  Ok(names)
+}
+
+/// FsBackend.readDir.
 #[tauri::command]
 async fn workspace_read_dir(app_handle: tauri::AppHandle, path: String) -> Result<Vec<String>, String> {
-  tauri::async_runtime::spawn_blocking(move || {
-    let target = authorize_workspace_path(&app_handle, &path)?;
-    let entries = std::fs::read_dir(&target).map_err(|e| format!("Couldn't list \"{path}\": {e}"))?;
-    let mut names = Vec::new();
-    for entry in entries {
-      let entry = entry.map_err(|e| format!("Couldn't read a directory entry in \"{path}\": {e}"))?;
-      let file_type = entry.file_type().map_err(|e| format!("Couldn't stat an entry in \"{path}\": {e}"))?;
-      if file_type.is_file() {
-        if let Some(name) = entry.file_name().to_str() {
-          names.push(name.to_string());
-        }
-      }
-    }
-    Ok(names)
-  })
-  .await
-  .map_err(|e| format!("Internal error listing a workspace directory: {e}"))?
+  tauri::async_runtime::spawn_blocking(move || read_dir_names(&authorize_workspace_path(&app_handle, &path)?))
+    .await
+    .map_err(|e| format!("Internal error listing a workspace directory: {e}"))?
 }
 
 #[derive(serde::Serialize, Debug, PartialEq)]
@@ -1062,7 +1086,7 @@ fn list_dir_entries(target: &Path) -> Result<Vec<DirEntryInfo>, String> {
 }
 
 /// Like `workspace_read_dir`, but also lists folders and says which entry is which. Read-only. Backs Write's repository and source-folder
-/// reader, which has to walk down into subfolders (`workspace_read_dir` lists files only, which is what the file tools want).
+/// reader, which has to walk down into subfolders (`workspace_read_dir` does not say which names are folders).
 #[tauri::command]
 async fn workspace_list_dir(app_handle: tauri::AppHandle, path: String) -> Result<Vec<DirEntryInfo>, String> {
   tauri::async_runtime::spawn_blocking(move || {
@@ -1355,6 +1379,7 @@ pub fn run() {
       app.manage(ActionStore::load(host_dir.clone()));
       app.manage(HostState::load(host_dir)?);
       background::start(app.handle())?;
+      window_fit::fit_main_window(app.handle());
       if cfg!(debug_assertions) {
         app.handle().plugin(
           tauri_plugin_log::Builder::default()
@@ -1540,5 +1565,38 @@ mod cancel_claude_prompt_tests {
     assert!(run("quick").join().unwrap().unwrap().contains("hi"));
     cancel_claude_prompt("quick".to_string()); // already finished: nothing to stop
     assert!(running_claude().lock().unwrap().is_empty());
+  }
+}
+
+#[cfg(test)]
+mod desktop_fault_tests {
+  #[test]
+  fn a_listing_names_folders_and_hidden_entries_too() {
+    let dir = std::env::temp_dir().join(format!("listing-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("b.txt"), "").unwrap();
+    std::fs::write(dir.join(".env"), "").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.join("nowhere"), dir.join("link")).unwrap();
+    let expected: &[&str] = if cfg!(unix) { &[".env", "b.txt", "link", "sub"] } else { &[".env", "b.txt", "sub"] };
+    assert_eq!(super::read_dir_names(&dir).unwrap(), expected);
+    assert!(super::read_dir_names(&dir.join("missing")).is_err());
+    std::fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn the_windows_shell_asks_for_utf8_and_keeps_the_command_out_of_the_line() {
+    assert_eq!(
+      super::windows_shell_arguments(r"C:\Windows"),
+      r#"/d /v:on /s /c ""C:\Windows\System32\chcp.com" 65001>nul & "C:\Windows\System32\cmd.exe" /d /s /c "!BAH_COMMAND!"""#
+    );
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn a_command_reports_how_long_it_ran() {
+    let outcome = super::execute_shell_command("sleep 0.3", &std::env::temp_dir(), 5_000).unwrap();
+    assert!((300..5_000).contains(&outcome.duration_ms), "{}", outcome.duration_ms);
   }
 }

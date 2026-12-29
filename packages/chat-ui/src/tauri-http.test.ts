@@ -1,11 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { OpenAICompatibleLLMClient } from '@buildaharness/runtime'
+import { classifyError, unreadMessage } from '@buildaharness/aielia'
 
 type Send = (event: Record<string, unknown>) => void
 let host: (request: Record<string, unknown>, send: Send) => Promise<void>
 const calls: [string, Record<string, unknown>][] = []
 
 vi.mock('@tauri-apps/api/core', () => ({
+  isTauri: () => true,
   Channel: class { onmessage: (event: unknown) => void = () => {} },
   invoke: (command: string, args: Record<string, unknown>) => {
     calls.push([command, args])
@@ -16,6 +18,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }))
 
 const { createTauriFetch } = await import('./tauri-http')
+const { listServerModels } = await import('./server-models')
 
 const b64 = (text: string): string => Buffer.from(text, 'utf8').toString('base64')
 const head = (status = 200) => ({ type: 'head', status, statusText: 'OK', headers: [['content-type', 'text/event-stream']], url: 'https://api.openai.com/v1/chat/completions' })
@@ -75,6 +78,16 @@ describe('createTauriFetch', () => {
     expect(refused).not.toBeInstanceOf(TypeError)
     host = () => Promise.reject('error sending request')
     await expect(createTauriFetch()('https://api.openai.com/')).rejects.toBeInstanceOf(TypeError)
+  })
+
+  it('names a declined endpoint as the person’s own choice, through the real model client', async () => {
+    host = () => Promise.reject('declined_by_user: You declined sending to http://127.0.0.1:9 in the system dialog, so nothing was sent.')
+    const client = new OpenAICompatibleLLMClient({ apiKey: '', baseUrl: 'http://127.0.0.1:9/v1', defaultModel: 'm', fetchImpl: createTauriFetch({ modelEndpoint: true }) })
+    const error = await client.callChatStructured([{ role: 'user', content: 'hi' }], []).catch((e: unknown) => e)
+    const said = 'You declined sending to http://127.0.0.1:9 in the system dialog, so nothing was sent.'
+    expect(classifyError(error, 'local')).toEqual({ message: said, retryable: false })
+    expect(unreadMessage(error, 'local')).toBe(`Aielia could not read your message, so nothing was changed. ${said}`)
+    await expect(listServerModels('http://127.0.0.1:9/v1')).rejects.toThrow(said)
   })
 
   it('fails a reply that cannot be a Response instead of waiting for ever', async () => {

@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { declinedError } from './declined'
 
 /**
  * `fetch` for the desktop app: the request is made by the Rust side (src-tauri/src/http_bridge.rs), which adds stored keys
@@ -96,7 +97,7 @@ export function createTauriFetch(options: TauriFetchOptions = {}): typeof fetch 
       invoke('http_request', { request, onEvent: channel }).catch((error) => {
         // The host reports a failure after the response began through the channel; this one came before it.
         // A refusal is not a network failure: as a TypeError it was replaced by "check your internet connection" and the reason was lost.
-        fail(typeof error !== 'string' ? error : error.startsWith(REFUSED) ? new Error(error) : new TypeError(error))
+        fail(typeof error !== 'string' ? error : declinedError(error, false) ?? (error.startsWith(REFUSED) ? new Error(error) : new TypeError(error)))
       })
     })
   }

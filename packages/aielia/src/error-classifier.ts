@@ -47,6 +47,7 @@ export function classifyError(err: unknown, backend?: AssistantConfig['llmBacken
 export function unreadMessage(error: unknown, backend?: AssistantConfig['llmBackend']): string {
   // The spending cap stopped the call: the model was never asked, and the error says what to do.
   if (error instanceof SpendCapReachedError) return `Aielia could not read your message, so nothing was changed. ${error.message}`
+  if (error instanceof Error && error.name === 'DeclinedByUserError') return `Aielia could not read your message, so nothing was changed. ${error.message}`
   const named = error instanceof Error && (error.name === 'FlowExecutionError' || needsConnection(error))
   // an answer that could not be parsed says nothing to a person; any other error's own words may
   const own = error instanceof Error && error.name !== 'SyntaxError' ? error.message.slice(0, 300).replace(/[\s.]+$/, '') : ''
