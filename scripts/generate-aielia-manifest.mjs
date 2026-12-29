@@ -14,11 +14,15 @@
  * `.sha256` sidecars (as written by packages/aielia/scripts/build-sea-bundle.mjs).
  *
  * Usage: node scripts/generate-aielia-manifest.mjs --tag aielia-v0.3.1 --repo 3IVIS/buildaharness \
- *          --assets-dir <dir> --out aielia-latest.json [--check-urls]
+ *          --assets-dir <dir> --out aielia-latest.json [--check-urls] [--current <file>] [--checksums <file>]
  *   --check-urls  HEAD every asset URL and fail unless each resolves to a 200 (redirects followed),
  *                 so a broken manifest is never published.
+ *   --current     the manifest published now; a release older than it is refused. Absent file: nothing is published yet.
+ *   --checksums   the site's checksum record ({ minimumVersion?, versions: { "<version>": { "<platform>": sha256 } } }, the
+ *                 one 3IVIS/myaielia's refresh job keeps). A checksum that differs from the recorded one is refused; new
+ *                 ones are added. The file must exist, so that losing it does not silently switch the check off.
  */
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -61,7 +65,7 @@ export function buildManifest({ tag, repo, files, minimumVersion, product = 'aie
   const prefix = PRODUCTS[product].tagPrefix
   if (!tag.startsWith(prefix)) throw new Error(`Tag "${tag}" does not start with "${prefix}"`)
   const version = tag.slice(prefix.length)
-  if (!/^\d+\.\d+\.\d+/.test(version)) throw new Error(`Tag "${tag}" carries no semver version`)
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Tag "${tag}" carries no plain X.Y.Z version (a prerelease is not published)`)
   const assets = {}
   for (const f of files) {
     const key = platformKeyFromAssetName(f.name, product)
@@ -79,6 +83,30 @@ export function buildManifest({ tag, repo, files, minimumVersion, product = 'aie
   const sorted = Object.fromEntries(Object.entries(assets).sort(([a], [b]) => a.localeCompare(b)))
   const minimum = minimumVersion && !olderThan(version, minimumVersion) ? { minimumVersion } : {}
   return { tag, version, ...minimum, assets: sorted }
+}
+
+/**
+ * Refuses a manifest that goes back a version or changes a checksum already seen, either in the record or in the manifest
+ * published now. Pure: returns the record with this manifest's checksums added.
+ */
+export function checkAgainstPublished({ manifest, ledger, current }) {
+  if (typeof ledger?.versions !== 'object' || ledger.versions === null) throw new Error('The checksum record has no "versions"')
+  if (current && olderThan(manifest.version, current.version)) {
+    throw new Error(`${manifest.tag} is older than the published ${current.tag}; refusing to go back`)
+  }
+  const versions = structuredClone(ledger.versions)
+  for (const m of [current, manifest]) {
+    if (!m) continue
+    const known = (versions[m.version] ??= {})
+    for (const [platform, { sha256 }] of Object.entries(m.assets)) {
+      if (known[platform] && known[platform] !== sha256) {
+        throw new Error(`Checksum of ${m.tag} ${platform} changed: recorded ${known[platform]}, now ${sha256}. Publish a new version instead`)
+      }
+      known[platform] = sha256
+    }
+  }
+  const minimumVersion = manifest.minimumVersion ?? ledger.minimumVersion
+  return { ...(minimumVersion ? { minimumVersion } : {}), versions }
 }
 
 /** HEADs every asset URL (following redirects — GitHub serves release assets via a CDN redirect). Returns the failures. */
@@ -114,10 +142,14 @@ async function main() {
   const out = flag('--out')
   const product = flag('--product') ?? 'aielia'
   if (!tag || !repo || !dir || !out || !PRODUCTS[product]) {
-    console.error(`usage: generate-aielia-manifest.mjs --tag <${PRODUCTS[product]?.tagPrefix ?? 'aielia-v'}X.Y.Z> --repo <owner/repo> --assets-dir <dir> --out <file> [--product ${Object.keys(PRODUCTS).join('|')}] [--check-urls]`)
+    console.error(`usage: generate-aielia-manifest.mjs --tag <${PRODUCTS[product]?.tagPrefix ?? 'aielia-v'}X.Y.Z> --repo <owner/repo> --assets-dir <dir> --out <file> [--product ${Object.keys(PRODUCTS).join('|')}] [--check-urls] [--current <file>] [--checksums <file>]`)
     process.exit(2)
   }
   const manifest = buildManifest({ tag, repo, files: readAssetDir(resolve(dir), product), product, ...(PRODUCTS[product].minimumVersion ? { minimumVersion: readMinimumVersion() } : {}) })
+  const currentFile = flag('--current')
+  const checksums = flag('--checksums')
+  const current = currentFile && existsSync(currentFile) ? JSON.parse(readFileSync(currentFile, 'utf8')) : null
+  const ledger = checksums ? checkAgainstPublished({ manifest, ledger: JSON.parse(readFileSync(checksums, 'utf8')), current }) : null
   if (args.includes('--check-urls')) {
     const failures = await checkAssetUrls(manifest)
     if (failures.length) {
@@ -126,6 +158,7 @@ async function main() {
     }
   }
   writeFileSync(resolve(out), JSON.stringify(manifest, null, 2) + '\n')
+  if (checksums) writeFileSync(resolve(checksums), JSON.stringify(ledger, null, 2) + '\n')
   console.log(`✅  Wrote ${out}: ${tag}, ${Object.keys(manifest.assets).join(', ')}`)
 }
 

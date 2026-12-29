@@ -29,7 +29,7 @@ concurrency:
 jobs:
   publish-manifest:
     name: Write manifest to myaielia
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'aielia-v')
+    if: github.event_name == 'workflow_dispatch' || (startsWith(github.event.release.tag_name, 'aielia-v') && !github.event.release.prerelease)
     runs-on: ubuntu-latest
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
@@ -56,6 +56,12 @@ jobs:
             exit 1
           fi
 
+      # A dispatch names any tag, and publishing an old draft fires the event too: only a published, final release goes out.
+      - name: Check the release is published and not a prerelease
+        run: |
+          state=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')
+          if [ "$state" != "false" ]; then echo "❌  $TAG is a draft or a prerelease"; exit 1; fi
+
       - name: Download release assets
         run: |
           case "$TAG" in aielia-v*) ;; *) echo "❌  $TAG is not an aielia-v* tag"; exit 1 ;; esac
@@ -63,20 +69,22 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --pattern 'aielia-*'
           ls -l release-assets
 
-      # HEAD-checks every asset URL and fails unless each is a 200, so a broken manifest is never published.
-      - name: Generate manifest
-        run: |
-          node scripts/generate-aielia-manifest.mjs \
-            --tag "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --assets-dir release-assets --out aielia-latest.json --check-urls
-          cat aielia-latest.json
-
       - name: Checkout myaielia
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: 3IVIS/myaielia
           ssh-key: ${{ secrets.MYAIELIA_DEPLOY_KEY }}
           path: pages
+
+      # HEAD-checks every asset URL and fails unless each is a 200, so a broken manifest is never published. Also refuses
+      # an older release than the published one, and a checksum that differs from the one recorded for that version.
+      - name: Generate manifest
+        run: |
+          node scripts/generate-aielia-manifest.mjs \
+            --tag "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --assets-dir release-assets --out aielia-latest.json --check-urls \
+            --current pages/aielia-latest.json --checksums pages/aielia-checksums.json
+          cat aielia-latest.json
 
       - name: Sync manifest and install scripts into pages/
         run: |
@@ -92,7 +100,7 @@ jobs:
         run: |
           git config user.name  "buildaharness-ci"
           git config user.email "ci@buildaharness.com"
-          for f in aielia-latest.json install.sh install.ps1; do
+          for f in aielia-latest.json aielia-checksums.json install.sh install.ps1; do
             if [ -f "$f" ]; then git add "$f"; fi
           done
           if git diff --cached --quiet; then

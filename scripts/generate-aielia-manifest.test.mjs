@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildManifest, checkAssetUrls, platformKeyFromAssetName, readMinimumVersion, PRODUCTS } from './generate-aielia-manifest.mjs'
+import { buildManifest, checkAgainstPublished, checkAssetUrls, platformKeyFromAssetName, readMinimumVersion, PRODUCTS } from './generate-aielia-manifest.mjs'
 
 const H = (c) => c.repeat(64)
 const file = (name, c, size = 100) => ({ name, size, sidecar: `${H(c)}  ${name}\n` })
@@ -47,6 +47,23 @@ describe('generate-aielia-manifest', () => {
     expect(at('0.3.14', minimumVersion)).not.toHaveProperty('minimumVersion')
     expect(at('0.3.15', undefined)).not.toHaveProperty('minimumVersion')
     expect(() => readMinimumVersion('nothing here')).toThrow(/not found/)
+  })
+
+  it('refuses a changed checksum for a recorded version, and a release older than the published one', () => {
+    const m = buildManifest({ tag: 'aielia-v0.3.2', repo: 'o/r', files: FILES })
+    const next = checkAgainstPublished({ manifest: m, ledger: { minimumVersion: '0.3.0', versions: {} }, current: null })
+    expect(next.minimumVersion).toBe('0.3.0')
+    expect(next.versions['0.3.2']['linux-x64']).toBe(H('c'))
+    // the same release again is fine; the same version with another binary is not
+    expect(() => checkAgainstPublished({ manifest: m, ledger: next, current: m })).not.toThrow()
+    const rebuilt = buildManifest({ tag: 'aielia-v0.3.2', repo: 'o/r', files: [file('aielia-linux-x64', 'e'), ...FILES.filter((f) => f.name !== 'aielia-linux-x64')] })
+    expect(() => checkAgainstPublished({ manifest: rebuilt, ledger: next, current: null })).toThrow(/linux-x64 changed/)
+    // the published manifest counts even when the record lost the entry
+    expect(() => checkAgainstPublished({ manifest: rebuilt, ledger: { versions: {} }, current: m })).toThrow(/changed/)
+    const older = buildManifest({ tag: 'aielia-v0.3.1', repo: 'o/r', files: FILES })
+    expect(() => checkAgainstPublished({ manifest: older, ledger: next, current: m })).toThrow(/older than the published/)
+    expect(() => checkAgainstPublished({ manifest: m, ledger: {}, current: null })).toThrow(/no "versions"/)
+    expect(() => buildManifest({ tag: 'aielia-v0.3.2-rc1', repo: 'o/r', files: FILES })).toThrow(/prerelease/)
   })
 
   it('checkAssetUrls reports every non-200 and any thrown network error', async () => {
