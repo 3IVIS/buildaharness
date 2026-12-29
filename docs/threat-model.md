@@ -259,8 +259,9 @@ Decision 6. Reporting one of these as a vulnerability will get a pointer here.
   `HTTP(S)_PROXY`, or that reads/writes outside the workspace via an absolute path
   the user approved, is not stopped by seccomp/landlock/`sandbox-exec`/a
   container. Approval is the real gate; enable shell access only when you mean it.
-- **Secrets are plaintext on the CLI and in the browser.** API keys and tokens live
-  unencrypted in `config.json` (mode 0600) / `localStorage`, not an OS keychain; only
+- **Secrets are plaintext on the CLI and, by default, in the browser.** API keys and tokens live
+  unencrypted in `config.json` (mode 0600) / `localStorage` (the browser builds can lock them with
+  an optional passphrase), not an OS keychain; only
   the desktop app uses the keychain (and falls back to its settings file for the proxy
   token, search key and GitHub token on a machine with no usable keychain). Protect those
   files with filesystem permissions.
@@ -292,7 +293,7 @@ real when deciding how to deploy.
   containment proxy on desktop: network denial relies on proxy-aware clients honouring
   a closed-port proxy variable, and `shellNetworkAllowlist` is ignored. Any client that
   ignores proxy variables has full network access once the user approves the command.
-- **The browser build keeps keys in `localStorage`.** Any script that runs in the page
+- **The browser build keeps keys in `localStorage`** (encrypted only if you set a passphrase). Any script that runs in the page
   origin (including a successful XSS) can read the provider key or proxy token.
   Markdown images are blocked, but that is one exfiltration channel closed, not a
   guarantee.

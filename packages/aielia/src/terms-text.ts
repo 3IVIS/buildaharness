@@ -23,7 +23,7 @@ export const CLI_TERMS_LINES: readonly string[] = [
   'Before you start',
   `  ${AI_DISCLOSURE}`,
   '  Aielia runs on your computer. Your conversations and files stay here, except what is sent to the',
-  '  AI provider you choose (using your own API key).',
+  '  AI provider you choose (using your own API key) and to any web, email or other tool you turn on.',
   '  Aielia also checks myaielia.com once a day for a new version (a plain request; no account, no',
   '  identifiers). Turn it off any time: /config set updateCheck disabled',
   `  Terms:   ${TERMS_URL}`,
@@ -34,4 +34,4 @@ export const CLI_TERMS_PROMPT = 'Press Enter to accept the Terms and continue, o
 
 /** Shown in the desktop app's first-launch dialog. */
 export const DESKTOP_TERMS_BODY =
-  `${AI_DISCLOSURE} Aielia runs on your computer. What you type and the files you let it read go to the AI provider you choose, using your own API key, and nowhere else. Web search and page fetches go straight from this app to the services you configure.`
+  `${AI_DISCLOSURE} Aielia runs on your computer. What you type and the files you let it read go to the AI provider you choose, using your own API key. Web search, page fetches, email and tool servers you turn on get what they need straight from this app.`
