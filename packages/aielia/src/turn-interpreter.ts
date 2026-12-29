@@ -69,7 +69,7 @@ export class TurnInterpreter {
       // A model that answered unusably is still the fail-safe UNKNOWN approval.
       approvalResult: (c) => {
         if (callFailure) throw callFailure.error
-        return { status: 'needs_approval', reply: null, reason: c.riskReason, riskLevel: c.riskLevel }
+        return { status: 'needs_approval', reply: null, reason: c.riskReason, riskLevel: c.riskLevel, plannedActions: c.plannedActions ?? [] }
       },
     })
   }

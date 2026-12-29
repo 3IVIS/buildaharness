@@ -783,3 +783,6 @@ export { stripActionRecord } from './action-record.js'
 export { memoryDocumentMarkdown } from './memory-document.js'
 export { routineDocumentMarkdown } from './routines/document.js'
 export { parseConversationImport, parseMemoryImport, IMPORT_LIMITS, type MemoryImport, type ImportedMessage } from './import-files.js'
+
+// What a message-level approval lists, worded once for both surfaces.
+export { describePlannedActions, approvalReasonWithPlan, type PlannedAction, type PlannedActionsView } from './planned-actions.js'

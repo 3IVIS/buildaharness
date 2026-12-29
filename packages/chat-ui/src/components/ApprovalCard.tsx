@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { approvalLabels, quotableRequest } from '@buildaharness/aielia'
+import { approvalLabels, describePlannedActions, quotableRequest, type PlannedAction } from '@buildaharness/aielia'
 
 interface Props {
   pendingMessage: string
@@ -13,6 +13,10 @@ interface Props {
   /** Read-only sample (the /chat first-load demo): render an explanatory line instead of
    * live Approve/Deny buttons — a visitor with no key configured can't actually resolve it. */
   illustrative?: boolean
+  /** What a message-level approval is about (empty: it could not be listed); absent for a staged action, whose reason is exact. */
+  plannedActions?: PlannedAction[]
+  /** Replaces the line under the list, for the recorded sample, whose list was not made this way. */
+  plannedNote?: string
   onApprove: () => void
   onDeny: () => void
   /** Another turn is running, so this answer cannot be given yet. */
@@ -33,11 +37,12 @@ function splitReason(reason: string): { headline: string; detail: string | null 
 // Numbered diff rows from formatWriteDiff look like "  12 +added" / "  12 -removed".
 const DIFF_ROW = /^\s*\d+ ([+-])/
 
-export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionKind, resolution, illustrative, onApprove, onDeny, approveOff, denyOff, fullDetail }: Props): React.JSX.Element {
+export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionKind, resolution, illustrative, onApprove, onDeny, approveOff, denyOff, fullDetail, plannedActions, plannedNote }: Props): React.JSX.Element {
   const { headline, detail: short } = splitReason(reason)
   const [full, setFull] = useState<string | undefined>(undefined)
   const detail = full ?? short
   const cut = full === undefined && short !== null && short.endsWith('… (truncated)')
+  const planned = plannedActions && describePlannedActions(plannedActions)
   const label = pendingActionKind ? approvalLabels(pendingActionKind).kindLabel : riskLevel
   return (
     <div className="approval-card">
@@ -46,6 +51,19 @@ export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionK
       </div>
       {pendingMessage && <blockquote className="approval-card__pending">{quotableRequest(pendingMessage)}</blockquote>}
       <div className="approval-card__reason">{headline}</div>
+      {planned && (
+        <div className="approval-card__planned">
+          {planned.heading && (
+            <>
+              <div className="approval-card__planned-heading">{planned.heading}</div>
+              <ol aria-label="Planned actions">
+                {planned.items.map((text, i) => <li key={i}>{text}</li>)}
+              </ol>
+            </>
+          )}
+          <div className="approval-card__planned-note">{plannedNote ?? planned.note}</div>
+        </div>
+      )}
       {detail !== null && (
         <pre className="approval-card__detail" aria-label="Exact change">
           {detail.split('\n').map((line, i) => {

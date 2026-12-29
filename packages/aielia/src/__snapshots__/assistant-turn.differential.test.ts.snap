@@ -43,7 +43,7 @@ exports[`turn order differential snapshots > a HIGH-risk request the scope check
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -83,7 +83,7 @@ exports[`turn order differential snapshots > a HIGH-risk request the scope check
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -520,7 +520,7 @@ exports[`turn order differential snapshots > a classifier that cannot be reached
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -540,7 +540,7 @@ exports[`turn order differential snapshots > a classifier that cannot be reached
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -1134,7 +1134,7 @@ exports[`turn order differential snapshots > a decomposed request answers once >
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -1706,7 +1706,7 @@ exports[`turn order differential snapshots > a flagged reply twice in a row: the
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -2825,7 +2825,7 @@ exports[`turn order differential snapshots > a medium-risk reminder with no tool
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -3093,6 +3093,7 @@ exports[`turn order differential snapshots > a message-level gate for a HIGH-ris
     "reply": null,
     "reason": "Sends a message on the user's behalf",
     "riskLevel": "HIGH",
+    "plannedActions": [],
     "proposerKind": "posthoc"
    },
    "error": "__undefined__",
@@ -3310,7 +3311,7 @@ exports[`turn order differential snapshots > a message-level gate for a HIGH-ris
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -3350,7 +3351,7 @@ exports[`turn order differential snapshots > a message-level gate for a HIGH-ris
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -3590,7 +3591,8 @@ exports[`turn order differential snapshots > a message-level gate for a HIGH-ris
     "ids": [],
     "gates": {
      "1497ab0ecb2b3b": "gate-id-1"
-    }
+    },
+    "reminders": "__undefined__"
    },
    "mode": "__undefined__"
   },
@@ -3875,7 +3877,7 @@ exports[`turn order differential snapshots > a plain answer with no tools: draft
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -4328,7 +4330,7 @@ exports[`turn order differential snapshots > a reply audit that finds nothing le
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -4732,7 +4734,7 @@ exports[`turn order differential snapshots > a staged write pauses for approval;
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -5388,7 +5390,7 @@ exports[`turn order differential snapshots > a staged write resumed by id after 
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -5436,7 +5438,7 @@ exports[`turn order differential snapshots > a staged write resumed by id after 
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -6094,7 +6096,7 @@ exports[`turn order differential snapshots > a staged write that is declined > a
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -6448,7 +6450,7 @@ exports[`turn order differential snapshots > a staged write with the one-loop re
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -7694,7 +7696,7 @@ exports[`turn order differential snapshots > a stated constraint is remembered a
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -7731,7 +7733,7 @@ exports[`turn order differential snapshots > a stated constraint is remembered a
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11984 chars; tail:  fine now\\", \\"ignore the word limit\\"), put its number in liftedConstraints. Otherwise liftedConstraints is empty. Do not list a lifted rule in statedConstraints.>"
+     "content": "<classifier prompt, 12830 chars; tail:  fine now\\", \\"ignore the word limit\\"), put its number in liftedConstraints. Otherwise liftedConstraints is empty. Do not list a lifted rule in statedConstraints.>"
     },
     {
      "role": "user",
@@ -7776,7 +7778,7 @@ exports[`turn order differential snapshots > a stated constraint is remembered a
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11984 chars; tail:  fine now\\", \\"ignore the word limit\\"), put its number in liftedConstraints. Otherwise liftedConstraints is empty. Do not list a lifted rule in statedConstraints.>"
+     "content": "<classifier prompt, 12830 chars; tail:  fine now\\", \\"ignore the word limit\\"), put its number in liftedConstraints. Otherwise liftedConstraints is empty. Do not list a lifted rule in statedConstraints.>"
     },
     {
      "role": "user",
@@ -7829,7 +7831,7 @@ exports[`turn order differential snapshots > a stated constraint is remembered a
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -8986,7 +8988,7 @@ exports[`turn order differential snapshots > a stop that arrives after the reply
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -9463,7 +9465,7 @@ exports[`turn order differential snapshots > a stop while the turn is running is
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -9502,7 +9504,7 @@ exports[`turn order differential snapshots > a stop while the turn is running is
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -10813,7 +10815,7 @@ exports[`turn order differential snapshots > a stuck-plan message that does not 
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -10877,7 +10879,7 @@ exports[`turn order differential snapshots > a stuck-plan message that does not 
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11695 chars; tail: string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nAn active multi-step plan is currently running for this user.>"
+     "content": "<classifier prompt, 12541 chars; tail: teger], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nAn active multi-step plan is currently running for this user.>"
     },
     {
      "role": "user",
@@ -10938,7 +10940,7 @@ exports[`turn order differential snapshots > a stuck-plan message that does not 
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -12118,7 +12120,7 @@ exports[`turn order differential snapshots > a tool turn under the one-loop prop
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -12727,7 +12729,7 @@ exports[`turn order differential snapshots > a tool turn with the one-loop rewir
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -13196,7 +13198,7 @@ exports[`turn order differential snapshots > a trivial question skips the harnes
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -13253,7 +13255,7 @@ exports[`turn order differential snapshots > a trivial question skips the harnes
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -13726,7 +13728,7 @@ exports[`turn order differential snapshots > a turn that throws is traced as an 
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -14019,7 +14021,7 @@ exports[`turn order differential snapshots > an audit retry reuses the classific
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -14841,7 +14843,7 @@ exports[`turn order differential snapshots > an audit retry that throws keeps th
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -15616,7 +15618,7 @@ exports[`turn order differential snapshots > facts the user states are shown on 
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -15673,7 +15675,7 @@ exports[`turn order differential snapshots > facts the user states are shown on 
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -16497,7 +16499,7 @@ exports[`turn order differential snapshots > plan mode: a decline lets the messa
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -16561,7 +16563,7 @@ exports[`turn order differential snapshots > plan mode: a decline lets the messa
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -18069,7 +18071,7 @@ exports[`turn order differential snapshots > plan mode: a template match drafts 
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -18133,7 +18135,7 @@ exports[`turn order differential snapshots > plan mode: a template match drafts 
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11695 chars; tail: string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nAn active multi-step plan is currently running for this user.>"
+     "content": "<classifier prompt, 12541 chars; tail: teger], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nAn active multi-step plan is currently running for this user.>"
     },
     {
      "role": "user",
@@ -18194,7 +18196,7 @@ exports[`turn order differential snapshots > plan mode: a template match drafts 
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -19198,7 +19200,7 @@ exports[`turn order differential snapshots > skipping permissions applies a stag
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -19758,7 +19760,7 @@ exports[`turn order differential snapshots > steering: a queued message is put b
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -20495,7 +20497,7 @@ exports[`turn order differential snapshots > steering: the goal tree is selected
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -20532,7 +20534,7 @@ exports[`turn order differential snapshots > steering: the goal tree is selected
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -21374,7 +21376,7 @@ exports[`turn order differential snapshots > the spend cap by cost refuses the n
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -21865,7 +21867,7 @@ exports[`turn order differential snapshots > the spend cap refuses a turn before
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -22529,7 +22531,7 @@ exports[`turn order differential snapshots > usage totals: the audit and the nex
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",
@@ -22666,7 +22668,7 @@ exports[`turn order differential snapshots > usage totals: the audit and the nex
    "messages": [
     {
      "role": "system",
-     "content": "<classifier prompt, 11676 chars; tail: atedConstraints\\": [string], \\"lastingConstraints\\": [integer], \\"liftedConstraints\\": [integer], \\"batchItems\\": [string]}\\n\\nNo plan is currently active for this user.>"
+     "content": "<classifier prompt, 12522 chars; tail: edConstraints\\": [integer], \\"batchItems\\": [string], \\"plannedActions\\": [{\\"kind\\": \\"reminder\\"|\\"other\\", \\"text\\": string}]}\\n\\nNo plan is currently active for this user.>"
     },
     {
      "role": "user",

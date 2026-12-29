@@ -103,6 +103,10 @@ vi.mock('@buildaharness/aielia', async () => {
                 pendingActionKind: 'batch',
               }
             }
+            if (message.includes('planned actions') && !options?.approved) {
+              transcript.push({ role: 'user', content: message })
+              return { status: 'needs_approval', reply: null, reason: 'two reminders', riskLevel: 'MEDIUM', plannedActions: [{ kind: 'reminder', text: 'Water the ferns on Monday at 9:00' }] }
+            }
             if (message.includes('approval') && !options?.approved) {
               transcript.push({ role: 'user', content: message })
               return { status: 'needs_approval', reply: null, reason: 'looks risky', riskLevel: 'HIGH' }
@@ -219,6 +223,17 @@ describe('App', () => {
 
     await waitFor(() => expect(screen.getByText('Approved.')).toBeInTheDocument())
     await waitFor(() => expect(screen.getByText('echo: needs approval please')).toBeInTheDocument())
+  })
+
+  it('lists what is intended on a message-level approval, and records it with a decline', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.type(screen.getByPlaceholderText('Message Aielia…'), 'planned actions please{Enter}')
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Planned actions' })).toHaveTextContent('Water the ferns on Monday at 9:00'))
+    await user.click(screen.getByRole('button', { name: 'Deny' }))
+    await waitFor(() => expect(recordDeclinedRequest).toHaveBeenCalled())
+    expect(recordDeclinedRequest.mock.calls[0]!.at(-1)).toContain('1. Water the ferns on Monday at 9:00')
   })
 
   describe('approval flow — pendingActionId threading for staged actions (T8)', () => {

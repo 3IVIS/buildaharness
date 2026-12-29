@@ -14,6 +14,12 @@ interface Props {
 
 const recordedOn = new Date(recording.recordedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 
+/** The card's list, made from the reminders the recorded run set (the recording is older than the list): each one's text, weekday and time. */
+const recordedActions = recording.reminders.map((r) => {
+  const due = new Date(r.dueAt)
+  return { kind: 'reminder' as const, text: `${r.rawText}, ${due.toLocaleDateString('en-GB', { weekday: 'long' })} at ${due.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` }
+})
+
 /** The sample's reminders live only as long as it is shown. A recording never becomes due, however long after it is watched. */
 function sampleStore(): ReminderStore {
   const store = new InMemoryReminderStore(new InMemoryAdapter({ scope: 'thread', namespace: `chat-sample-${crypto.randomUUID()}` }))
@@ -61,6 +67,8 @@ function Run({ onDone }: { onDone: () => void }): React.JSX.Element {
           pendingMessage=""
           reason={recording.approval.reason}
           riskLevel={recording.approval.riskLevel}
+          plannedActions={recordedActions}
+          plannedNote="Listed here from the reminders this run set. In your own chat, the list is what Aielia intends to do, shown before anything runs."
           resolution={answer}
           onApprove={() => void approve()}
           onDeny={() => setAnswer('denied')}
@@ -89,7 +97,7 @@ export function ChatSample({ onAddKey, onClose }: Props): React.JSX.Element {
       </header>
       <div className="chat-sample__intro">
         <h1>It asks before it acts</h1>
-        <p>Recorded on {recordedOn} from a real run with Claude, on invented data. No model is called now, and nothing is saved.</p>
+        <p>Recorded on {recordedOn} from a real run with Claude, on invented data. No model is called now, and nothing is saved. The list on the approval card was added from that run’s reminders.</p>
       </div>
       <Run key={run} onDone={() => setRun((n) => n + 1)} />
     </main>

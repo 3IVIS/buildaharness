@@ -1,4 +1,5 @@
 import { deriveConsequentialTools } from '@buildaharness/harness'
+import type { ReminderAllowance } from './planned-actions.js'
 import { TOOL_EFFECT_CLASS } from './tool-effect-class.js'
 import { callServer, externalApprovalReason, externalDefinition, offeredTools, stageExternalCall, type ExternalToolsContext, type OfferedTool } from './external-tools.js'
 import { containsActionRecord, stripActionRecord } from './action-record.js'
@@ -477,11 +478,22 @@ export class AgentLoop {
     if (this.changesInAnswerOnly(toolName)) return { decision: 'DENY', reason: 'The person chose "Just answer", so nothing is changed now.' }
     // A tool the person marked as only reading is judged as fetching a page is: outbound, reads only, and still refused when the turn denies actions.
     if (this.external(toolName)?.tool.auto) toolName = 'fetch_url'
-    return tracedToolPolicy<ReturnType<typeof evaluateToolPolicy>, TraceEvent>(
+    const policy = tracedToolPolicy<ReturnType<typeof evaluateToolPolicy>, TraceEvent>(
       evaluateToolPolicy as (i: { toolName: string; riskHint: string; controlState?: TurnControlPlaneState['controlState'] }) => ReturnType<typeof evaluateToolPolicy>,
       this.onTrace,
       (tool, r) => ({ kind: 'tool_policy_decision', tool, decision: r.decision, reason: r.reason }),
     )(toolName, riskHint, controlState)
+    const allowance = this.reminderAllowance
+    if (policy.decision !== 'ALLOW' || toolName !== 'create_reminder' || !allowance) return policy
+    // Taken before the call runs (claude-cli runs it out of sight); a failed call gives it back in noteToolAction.
+    if (allowance.left > 0) {
+      allowance.left--
+      return policy
+    }
+    allowance.exceeded = true
+    const reason = 'This reminder is not on the list the person approved. Do not try again: tell them it was not set and ask whether they want it.'
+    this.onTrace?.({ kind: 'tool_policy_decision', tool: toolName, decision: 'DENY', reason })
+    return { decision: 'DENY', reason }
   }
 
   /**
@@ -978,10 +990,16 @@ export class AgentLoop {
    */
   onToolAction?: (clause: string) => void
   private noteToolAction(call: { name: string; input: Record<string, unknown> }, ok: boolean): void {
-    if (!ok || call.name !== 'create_reminder') return
+    if (call.name !== 'create_reminder') return
+    if (!ok) {
+      if (this.reminderAllowance) this.reminderAllowance.left++
+      return
+    }
     const due = typeof call.input.due === 'string' && call.input.due ? `, due ${call.input.due}` : ''
     this.onToolAction?.(`created a reminder "${String(call.input.text ?? '')}"${due}`)
   }
+  /** Set by the assistant when the turn was approved on a list of actions: how many reminders that list still allows. */
+  reminderAllowance?: ReminderAllowance
   /** Set by the assistant each turn: the person chose "Just answer", so no tool that changes anything is offered or run. */
   answerOnly = false
   /** Set by the assistant: tools of outside servers the person added. */
