@@ -71,9 +71,11 @@ export function browserFile(m: Model, header: string): string {
 /** Holds the browser entry to what it promises: no Node in what a page imports, and an app that comes up. */
 export function browserTestFile(m: Model, header: string, hasCases = false): string {
   const folders = [...m.ports.values()].map((p) => p.name)
+  // a design of judges or record operations alone has nothing to start: its app says so with an empty list
+  const acts = m.d.chat_app !== undefined || Object.keys(m.d.actions).length + Object.keys(m.d.custom_actions ?? {}).length > 0
   return `${header}
 
-import { readdirSync, readFileSync } from 'node:fs'
+import { ${hasCases ? 'readdirSync, ' : ''}readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -117,7 +119,7 @@ describe('the browser entry', () => {
     }
     const { app, folders } = await createBrowserApp({ fs, settings: { getSetting: async () => undefined, setSetting: async () => undefined } })
     expect(Object.keys(folders)).toEqual(${JSON.stringify(folders)})
-    expect(app.session.describe().actions.length).toBeGreaterThan(0)
+    ${acts ? 'expect(app.session.describe().actions.length).toBeGreaterThan(0)' : 'expect(app.session.describe().actions).toEqual([])'}
   })${hasCases ? `
 
   it('runs the cases of the design the way a page does, and they all pass', async () => {

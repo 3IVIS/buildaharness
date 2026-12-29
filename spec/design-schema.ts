@@ -26,6 +26,11 @@ const Extension = z.string().regex(/^\.[a-z0-9]+$/, 'must be a dot and lower-cas
 // Types that cross the screen and the exports: a deliberately small subset
 // ---------------------------------------------------------------------------
 
+/** What a new id starts with. Ids are file and store key names, and are written into the generated code and its tests. */
+const IdPrefix = z.string().regex(/^[A-Za-z0-9_-]+$/, 'must be letters, digits, - and _ only, such as "a-"')
+/** A folder inside the workspace, by name: no quotes, backslashes, `$` or control characters. */
+const FolderName = z.string().regex(/^[^\u0000-\u001f\u007f\u2028\u2029'"`\\$]+$/, 'must be a folder name without quotes, backticks, backslashes, $ or control characters')
+
 /** Scalar types only: every export's answer checker can check these. */
 const ScalarType = z.enum(['string', 'boolean', 'number', 'integer'])
 
@@ -487,7 +492,7 @@ const RenameDecision = z
     operation: z.literal('rename'),
     needs: z.literal('approval'),
     file_property: Ident.optional().describe('The property of the tool\'s input that names the file, relative to the workspace. Default `path`.'),
-    to_folder: z.string().min(1).describe('The folder inside the workspace the file moves into (created if missing). The file keeps its name; a file of that name already there is never overwritten.'),
+    to_folder: FolderName.describe('The folder inside the workspace the file moves into (created if missing). The file keeps its name; a file of that name already there is never overwritten.'),
     pending_dir: z.string().min(1).optional(),
     undo_dir: z.string().min(1).optional().describe('Where the undo entries are kept, relative to the workspace. Default `.undo-log`.'),
     result: z.object({ line: z.string().min(1).describe('The words the model reads after the move: `{from}` and `{to}` are replaced.') }).strict().optional().describe('Without them: a fixed line.'),
@@ -1138,7 +1143,7 @@ const Texts = z
     store: Ident.describe('A `records` store with `persist: true` that holds the texts. The app gives a key-value store for it.'),
     noun: z.string().min(1).describe('What one text is called in a refusal ("article": "No article a-1.").'),
     unreadable: z.string().includes('{id}').includes('{reason}').optional().describe('The words of the refusal when a stored text cannot be read: `{noun}`, `{id}` and `{reason}` are replaced. Default `The {noun} {id} could not be read: {reason}`; Aielia\'s is `Article {id} could not be read: {reason}`.'),
-    id_prefix: z.string().min(1).describe('Ids of new texts start with this (`a-`).'),
+    id_prefix: IdPrefix.describe('Ids of new texts start with this (`a-`).'),
     stored_at: z
       .object({
         record: z.string().includes('{id}').describe('The key of one text: `writer:article:{id}`.'),
@@ -1218,7 +1223,7 @@ const Texts = z
       .describe('Ids kept in an old form are given the new form when a text is read, inside the same format version (`parts.id_migration`). Safe to run again.'),
     suggestions: z
       .object({
-        id_prefix: z.string().min(1),
+        id_prefix: IdPrefix,
         noun: z.string().min(1).describe('"suggestion"'),
         marks_used: z
           .object({
@@ -1276,7 +1281,7 @@ const Claims = z
     list: z.string().min(1).describe('The list of claims in the metadata (`claims`).'),
     text_field: z.string().min(1).describe('The field that holds the claim (`text`).'),
     passage_field: z.string().min(1).describe('The field that holds the source passage (`passage`).'),
-    id_prefix: z.string().min(1).describe('Ids of claims start with this and a number (`c`).'),
+    id_prefix: IdPrefix.describe('Ids of claims start with this and a number (`c`).'),
     judge: Ident.describe('The judge (`judges`) that checks one claim: its input is `Claim: <claim>\\nPassage: <passage>`.'),
     verdict_field: z.string().min(1).describe('The field of the judge\'s answer that holds the verdict (`verdict`).'),
     supported: z.string().min(1).describe('The value of that field that means the passage backs the claim (`supported`).'),
