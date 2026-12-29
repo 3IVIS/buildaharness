@@ -143,10 +143,6 @@ async def current_user(
 
     log = logging.getLogger("auth")
 
-    token_preview = creds.credentials[:20] + "…" if creds.credentials else "EMPTY"
-    log.warning("[auth] token received: %s (%d chars)", token_preview, len(creds.credentials))
-    log.warning("[auth] JWT_SECRET set: %s, length: %d", bool(JWT_SECRET), len(JWT_SECRET))
-
     credentials_exception = HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
     try:
         payload = jwt.decode(
@@ -157,9 +153,8 @@ async def current_user(
         )
         user_id: str = payload.get("sub", "")
         jti: str = payload.get("jti", "")
-        log.warning("[auth] decoded ok — sub=%s jti=%s", user_id, jti)
         if not user_id or not jti:
-            log.warning("[auth] FAIL — missing sub or jti in payload: %s", payload)
+            log.warning("[auth] FAIL — missing sub or jti in payload")
             raise ValueError
     except (jwt.PyJWTError, ValueError) as exc:
         log.warning("[auth] FAIL — jwt.decode raised %s: %s", type(exc).__name__, exc)
