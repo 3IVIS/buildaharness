@@ -5,12 +5,13 @@ import { spawn } from 'node:child_process'
 import { generateProject } from '@buildaharness/app-generator'
 import type { Project } from '@buildaharness/project'
 import { withBundle } from './bundle.js'
+import { withProjectSettings } from './project-settings.js'
 
 /** The first argument that makes the standalone binary run a bundled app instead of the command line. */
 export const RUN_BUNDLE_FLAG = '--bah-run-bundle'
 
 export async function runProjectApp(project: Project, args: readonly string[]): Promise<number> {
-  const files = generateProject(project.design, { cases: project.cases, target: 'node' })
+  const files = generateProject(withProjectSettings(project), { cases: project.cases, target: 'node' })
   return withBundle(files, 'src/main.ts', (bundle) => new Promise<number>((resolve, reject) => {
     // inside the standalone binary process.execPath is bah itself, not Node: it is asked to run the bundle (see bin.ts)
     const standalone = process.env.BAH_STANDALONE !== undefined
