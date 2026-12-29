@@ -368,6 +368,12 @@ _executor = Agent(
 # ─── Tasks ──────────────────────────────────────────────────────────────────
 # Ordered by execution sequence (topological sort of spec edges).
 
+def _require_yes(node: str):
+    def ask(_output) -> None:
+        if input(f'Approve what follows {node}? Type yes to go on: ').strip().lower() != 'yes':
+            raise RuntimeError(f'not approved at {node}: nothing after it was run')
+    return ask
+
 # 'start' (input) — no Task needed
 task_clarify = _StateTask(
     node_id='clarify',
@@ -375,7 +381,7 @@ task_clarify = _StateTask(
     description=_sub('Before planning, I need a few details to scope the work correctly.\n\nGoal: {{$.state.goal}}\n\nPlease answer:\n1. What does a successful outcome look like? (specific deliverable)\n2. Are there constraints I should know about? (time, tools, access, format)\n3. Are there steps that will require your action in the real world? (e.g. sending emails, publishing content, running commands locally)'),
     expected_output='Human reviewer decision. Stored in state.clarifications',
     agent=_executor,
-    human_input=True,  # hitl_breakpoint
+    callback=_require_yes('clarify'),  # hitl_breakpoint: nothing after it runs without a yes
     # timeout_seconds=86400 — enforce at orchestration layer
 )
 
@@ -461,7 +467,7 @@ task_human_action = _StateTask(
     description=_sub('The following steps require your action before the workflow can continue.\n\n{{$.state.pending_human_steps.handoff_artifact}}\n\nSteps:\n{{$.state.pending_human_steps.pending_steps}}\n\nOnce you have completed all steps, confirm below.'),
     expected_output='Human reviewer decision. Stored in state.human_confirmation',
     agent=_executor,
-    human_input=True,  # hitl_breakpoint
+    callback=_require_yes('human_action'),  # hitl_breakpoint: nothing after it runs without a yes
     # timeout_seconds=172800 — enforce at orchestration layer
 )
 

@@ -315,6 +315,12 @@ _executor = Agent(
 # ─── Tasks ──────────────────────────────────────────────────────────────────
 # Ordered by execution sequence (topological sort of spec edges).
 
+def _require_yes(node: str):
+    def ask(_output) -> None:
+        if input(f'Approve what follows {node}? Type yes to go on: ').strip().lower() != 'yes':
+            raise RuntimeError(f'not approved at {node}: nothing after it was run')
+    return ask
+
 # 'start' (input) — no Task needed
 task_clarify_goal = _StateTask(
     node_id='clarify_goal',
@@ -322,7 +328,7 @@ task_clarify_goal = _StateTask(
     description=_sub('Before generating a flow plan, I need a few details.\n\nGoal: {{$.state.goal}}\nAvailable tools: {{$.state.skills_available}}\n\nPlease answer:\n1. Preferred adapter runtime (langgraph / crewai / mastra / microsoft_agent_framework)\n2. Does this flow need human-in-the-loop steps? (yes/no — will add hitl_breakpoint nodes)\n3. Will tasks run in parallel? (yes/no — will add parallel_fork/join)\n4. Should clarification questions be asked at runtime? (yes/no — will add a clarify hitl_breakpoint at flow start)\n5. Min tasks (default: 3) and max tasks (default: 8)'),
     expected_output='Human reviewer decision. Stored in state.clarifications',
     agent=_executor,
-    human_input=True,  # hitl_breakpoint
+    callback=_require_yes('clarify_goal'),  # hitl_breakpoint: nothing after it runs without a yes
     # timeout_seconds=86400 — enforce at orchestration layer
 )
 

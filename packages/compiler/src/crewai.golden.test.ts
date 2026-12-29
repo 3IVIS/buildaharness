@@ -67,14 +67,14 @@ const CASES: { name: string; spec: RawSpec; sha256: string; warnings: string[]; 
   {
     name: "a harness flow without fn_refs keeps every step in the crew",
     spec: {"harness_meta": {"enabled": true}, "nodes": [{"id": "ask", "type": "hitl_breakpoint"}, {"id": "w", "type": "memory_write"}, {"id": "j", "type": "parallel_join"}, {"id": "c", "type": "condition"}, {"id": "g", "type": "control_state"}, {"id": "l", "type": "llm_call"}]},
-    sha256: "27012b34e974cd66fce96b4173d5a622b8b44375c27b09f6b1cefd4ae4a122a1",
+    sha256: "7e5f0006b0cf0efc98d414fe534a6fa2dfdfbf715f6589f0c08876f5788e326a",
     warnings: ["condition 'c': CrewAI has no router of its own; the generated code evaluates it and skips the tasks of the branches not taken"],
     snippets: ["task_ask = _StateTask(", "task_w = _CodeTask("],
   },
   {
     name: "a flow with fn_refs but no harness does too",
     spec: {"nodes": [{"id": "t", "type": "transform", "mode": "fn_ref", "fn_ref": "a:b"}, {"id": "ask", "type": "hitl_breakpoint"}, {"id": "l", "type": "llm_call"}]},
-    sha256: "0d2af259d4d43352847c07ad1c14fe7f47b90f0c81dd4d57ea00598d61723fd8",
+    sha256: "fbfc0e26388dcb396e5be3d7aa95014fe954d5c6aa97423547da56731996354c",
     warnings: [],
     snippets: ["task_t = _CodeTask(", "task_ask = _StateTask(", "tasks=[task_t, task_ask, task_l],"],
   },

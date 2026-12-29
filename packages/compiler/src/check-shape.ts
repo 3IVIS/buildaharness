@@ -25,3 +25,24 @@ export function checkShape(spec: RawSpec): void {
     throw new SpecError('spec.agents must be an array of objects')
   }
 }
+
+/**
+ * The generated Python names a step after its id. Two ids that give one name would silently replace a step, so an approval step
+ * could disappear: such a flow is refused.
+ */
+export function checkDistinctNames(spec: RawSpec, name: (id: unknown) => string): void {
+  const seen = new Map<string, unknown>()
+  for (const node of (spec.nodes ?? []) as Record<string, unknown>[]) {
+    const made = name(node['id'])
+    if (seen.has(made) && seen.get(made) !== node['id']) throw new SpecError(`the node ids '${String(seen.get(made))}' and '${String(node['id'])}' give the same name '${made}' in the generated code: rename one`)
+    seen.set(made, node['id'])
+  }
+}
+
+/** Whether the node's agent can call anything: only then is there a tool call for `tool_approval: human` to hold. */
+export function agentHasTools(spec: RawSpec, config: unknown): boolean {
+  const cfg = isObject(config) ? config : {}
+  const agent = (Array.isArray(spec['agents']) ? spec['agents'] : []).find((a) => isObject(a) && a['id'] === cfg['agent_ref']) as Record<string, unknown> | undefined
+  const some = (v: unknown): boolean => Array.isArray(v) && v.length > 0
+  return some(agent?.['tools']) || some(cfg['tools'])
+}

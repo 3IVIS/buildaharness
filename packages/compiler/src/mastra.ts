@@ -4,7 +4,7 @@
 // The input is the spec as written, not as a schema would normalise it: a missing key and a key with a default are
 // different things to the generated code, so the compiler reads it the way the Python did.
 import { mastraMapStep, mastraNodeStep, withCodeNodes, type CodeNodesImport } from './registered-nodes.js'
-import { checkShape } from './check-shape.js'
+import { agentHasTools, checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toJavaScript, terminationKeyword } from './expression.js'
 import { acts, hasControlState } from './harness-wiring.js'
@@ -784,7 +784,9 @@ ${merge}
     const agent = agents.get(agent_ref) ?? {}
     const model = get(agent, 'model', modelDefault)
     const role = `You are a ${str(get(agent, 'role', 'specialist'))}. ${str(get(agent, 'goal', ''))}`
-    const hitl_comment = get<string>(cfg, 'tool_approval', 'auto') === 'human' ? '    // tool_approval=human — consider adding a suspend() gate before tool calls\n' : ''
+    const asks = get<string>(cfg, 'tool_approval', 'auto') === 'human'
+    if (asks && agentHasTools(spec, cfg)) throw new SpecError(`agent_role '${nid}': tool_approval=human cannot be exported to Mastra, which would not ask before a tool call`)
+    const hitl_comment = asks ? '    // tool_approval=human — consider adding a suspend() gate before tool calls\n' : ''
 
     // context_from: the prior steps' outputs are appended to the system prompt
     const context: string[] = []
@@ -989,6 +991,11 @@ function plainChain(spec: RawSpec, warnings: string[], routes: Map<string, strin
     if (ntype === 'parallel_fork') {
       visited.add(nid)
       const branches = parallel.get(nid) ?? []
+      // only the first step of each branch is written: a longer branch would lose its other steps, approval ones included
+      for (const b of branches) {
+        const after = next(b)
+        if (after !== undefined && after !== forkToJoin.get(nid)) throw new SpecError(`parallel_fork '${nid}': the branch starting at '${b}' has more than one step, which the Mastra export cannot carry`)
+      }
       lines.push(`  .parallel([${branches.map((b) => `${nodeName(b)}Step`).join(', ')}])`)
       for (const b of branches) visited.add(b)
       const join = forkToJoin.get(nid)

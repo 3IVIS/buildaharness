@@ -71,12 +71,18 @@ _executor = Agent(
 # ─── Tasks ──────────────────────────────────────────────────────────────────
 # Ordered by execution sequence (topological sort of spec edges).
 
+def _require_yes(node: str):
+    def ask(_output) -> None:
+        if input(f'Approve what follows {node}? Type yes to go on: ').strip().lower() != 'yes':
+            raise RuntimeError(f'not approved at {node}: nothing after it was run')
+    return ask
+
 # 'start' (input) — no Task needed
 task_review = Task(
     description=_sub('Please confirm the following message before the flow continues.\n\nMessage: {{$.state.message}}\n\nRespond with {"confirmed": true} to proceed.'),
     expected_output='Human reviewer decision. Stored in state.human_response',
     agent=_executor,
-    human_input=True,  # hitl_breakpoint
+    callback=_require_yes('review'),  # hitl_breakpoint: nothing after it runs without a yes
     # timeout_seconds=86400 — enforce at orchestration layer
 )
 

@@ -64,7 +64,7 @@ const FLOWS: Record<string, Record<string, Expected>> = {
       ],
     },
     crewai: {
-      contains: ['task_classify', 'severity', 'task_human_review', 'human_input=True', 'task_auto_respond', 'crew.kickoff', 'gpt-4o'],
+      contains: ['task_classify', 'severity', 'task_human_review', 'callback=_require_yes(', 'task_auto_respond', 'crew.kickoff', 'gpt-4o'],
       warnings: ["condition 'route'"],
     },
     mastra: {
