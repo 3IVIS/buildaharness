@@ -35,7 +35,7 @@ npm install @buildaharness/app-generator
 npx buildaharness-generate --help
 ```
 
-Node 20 or later.
+Node 20 or later to run the generator. A generated project needs Node 20.19 or later (or 22.12 or later) to run its tests, because of its test runner.
 
 ## 3. A first design, end to end
 
