@@ -47,15 +47,13 @@ Exit code: 0 done (and every case passes), 1 a case failed or the project cannot
 export async function main(argv: string[], write: (t: string) => void = (t) => void process.stdout.write(t), fail: (t: string) => void = (t) => void process.stderr.write(t)): Promise<number> {
   const [command, path] = argv
   if (command === 'gateway') {
-    if (argv.includes('--help') || argv.includes('-h')) {
-      write(`${GATEWAY_USAGE}\n`)
+    // only the gateway's own arguments: the server's may well hold -h
+    const own = argv.includes('--') ? argv.slice(0, argv.indexOf('--')) : argv
+    if (own.includes('--help') || own.includes('-h')) {
+      write(`${argv[1] === 'mcp' ? MCP_USAGE : GATEWAY_USAGE}\n`)
       return 0
     }
     if (argv[1] === 'mcp') {
-      if (argv.includes('--help') && !argv.includes('--')) {
-        write(`${MCP_USAGE}\n`)
-        return 0
-      }
       return runMcpGateway(argv.slice(2), { stdin: process.stdin, stdout: process.stdout, note: (line) => fail(`${line}\n`) })
     }
     const started = await startGateway(argv.slice(1), { note: (line) => write(`${line}\n`) })
@@ -121,7 +119,8 @@ export async function main(argv: string[], write: (t: string) => void = (t) => v
       return i >= 0 ? flags[i + 1] : undefined
     }
     const known = new Set(['--runs', '--max-cost', '--case', '--backend', '--model'])
-    const bad = flags.filter((f, i) => f.startsWith('--') ? !known.has(f) : !known.has(flags[i - 1] ?? ''))
+    // a flag with no value must not fall back to the default: the default backend makes real calls
+    const bad = flags.filter((f, i) => f.startsWith('--') ? !known.has(f) || flags[i + 1] === undefined || flags[i + 1]!.startsWith('--') : !known.has(flags[i - 1] ?? ''))
     const runs = Number(take('--runs') ?? 3)
     const maxCost = Number(take('--max-cost') ?? 1)
     const backend = take('--backend') ?? 'claude-cli'
@@ -146,6 +145,10 @@ export async function main(argv: string[], write: (t: string) => void = (t) => v
     }
     try {
       const only = take('--case')
+      if (only && !loadedForMeasure.project.cases.some((c) => c.name === only)) {
+        fail(`there is no case "${only}": the cases are ${loadedForMeasure.project.cases.map((c) => c.name).join(', ')}\n`)
+        return 2
+      }
       const m = await measureProject(loadedForMeasure.project, { client, runs, maxCostUsd: maxCost, ...(only ? { only: [only] } : {}) })
       write(`${formatMeasurement(m)}\n`)
       return 0

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it } from 'vitest'
-import { createGateway, parsePolicy, summariseInput, type AuditEntry, type GatewayPolicy } from '../src/gateway.js'
+import { createGateway, parsePolicy, summariseInput, visible, type AuditEntry, type GatewayPolicy } from '../src/gateway.js'
 import { listenGateway, type RunningGateway } from '../src/gateway-http.js'
 
 const setup = (policy: GatewayPolicy, answer: 'approve' | 'decline' = 'approve') => {
@@ -150,5 +150,62 @@ describe('bah gateway', () => {
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('the gateway, against ways round it', () => {
+  const held = (policy: GatewayPolicy) => {
+    const answers: ((a: 'approve' | 'decline') => void)[] = []
+    const gateway = createGateway({ policy, audit: () => undefined, ask: () => new Promise((r) => void answers.push(r)) })
+    return { gateway, answers }
+  }
+
+  it('counts calls still waiting for an answer towards both limits', async () => {
+    for (const policy of [{ default: 'ask' as const, tools: {}, maxCalls: 1 }, { default: 'ask' as const, tools: {}, capUsd: 1, callCostUsd: { pay: 0.9 } }]) {
+      const { gateway, answers } = held(policy)
+      const calls = [1, 2, 3].map(() => gateway.call({ tool: 'pay' }))
+      expect(answers.length).toBe(1)
+      answers[0]!('approve')
+      expect((await Promise.all(calls)).filter((c) => c.decision === 'allow').length).toBe(1)
+    }
+  })
+
+  it('denies an approved call when the cap was reached while it waited', async () => {
+    const { gateway, answers } = held({ default: 'ask', tools: {}, capUsd: 1 })
+    const call = gateway.call({ tool: 'x' })
+    gateway.report(5)
+    answers[0]!('approve')
+    expect((await call).decision).toBe('deny')
+  })
+
+  it('treats a tool named like an object property as unnamed', async () => {
+    const { gateway, asked } = setup({ default: 'deny', tools: {} })
+    for (const tool of ['constructor', 'toString', '__proto__']) expect((await gateway.call({ tool })).decision).toBe('deny')
+    expect(asked).toEqual([])
+  })
+
+  it('writes control characters out, and withholds a password', () => {
+    expect(visible('rm\r\u001b[2K\u202eok')).toBe('rm\\u000d\\u001b[2K\\u202eok')
+    expect(summariseInput({ password: 'hunter2' })).toContain('withheld')
+  })
+
+  it('refuses a misspelled policy key', () => {
+    expect(parsePolicy({ default: 'allow', capUSD: 0 })).toMatchObject({ ok: false })
+  })
+
+  it('takes one answer for one question, and ignores what was typed before it', async () => {
+    const { PassThrough } = await import('node:stream')
+    const { createAsker } = await import('../src/gateway-cli.js')
+    const input = new PassThrough()
+    const asker = createAsker(input, new PassThrough(), 200)
+    input.write('y\n')
+    await new Promise((r) => setTimeout(r, 20))
+    const first = asker.ask('one?')
+    const second = asker.ask('two?')
+    await new Promise((r) => setTimeout(r, 20))
+    input.write('y\ny\n')
+    expect(await first).toBe(true)
+    expect(await second).toBe(false)
+    asker.close()
   })
 })

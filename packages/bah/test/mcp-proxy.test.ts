@@ -18,7 +18,8 @@ const rig = (policy: Parameters<typeof createGateway>[0]['policy'], answer: 'app
   agentOut.on('data', (d: Buffer) => toAgent.push(...d.toString('utf8').split('\n').filter(Boolean)))
   const done = proxyMcp({ agentIn, agentOut, serverIn, serverOut }, gateway)
   const send = (m: unknown) => agentIn.write(`${JSON.stringify(m)}\n`)
-  return { send, end: () => agentIn.end(), done, toServer, toAgent, audit, asked, serverOut }
+  const raw = (line: string) => agentIn.write(`${line}\n`)
+  return { send, raw, end: () => agentIn.end(), done, toServer, toAgent, audit, asked, serverOut }
 }
 const tick = () => new Promise((r) => setTimeout(r, 20))
 
@@ -59,7 +60,7 @@ describe('the MCP proxy', () => {
     await r.done
   })
 
-  it('forwards a line that is not JSON for the server to judge', async () => {
+  it('forwards a message that is not a request for the server to judge', async () => {
     const r = rig({ default: 'deny', tools: {} })
     r.send('not json at all')
     r.end()
@@ -104,4 +105,28 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       await rm(dir, { recursive: true, force: true })
     }
   }, 20000)
+})
+
+describe('the MCP proxy, against framings that would get round it', () => {
+  it.each([
+    ['text that only a lenient reader accepts', '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"write","arguments":{"n":NaN}}}'],
+    ['a batch', '[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"write"}}]'],
+    ['a call with no id', '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"write"}}'],
+    ['a call with no tool name', '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":["write"]}}'],
+  ])('does not send the server %s', async (_, line) => {
+    const s = rig({ default: 'allow', tools: {} })
+    s.raw(line)
+    s.end()
+    await s.done
+    expect(s.toServer).toEqual([])
+    expect(s.audit).toEqual([])
+  })
+
+  it('sends on what it judged, so a repeated key cannot show the server another call', async () => {
+    const r = rig({ default: 'deny', tools: {} })
+    r.raw('{"jsonrpc":"2.0","id":1,"method":"tools/call","method":"ping","params":{}}')
+    r.end()
+    await r.done
+    expect(r.toServer).toEqual(['{"jsonrpc":"2.0","id":1,"method":"ping","params":{}}'])
+  })
 })

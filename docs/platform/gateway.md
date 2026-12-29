@@ -14,6 +14,9 @@ Policy (data):
 { "default": "ask", "tools": { "read_file": "allow", "run_shell": "deny" }, "capUsd": 2 }
 ```
 
+Any other key is refused, so a misspelled limit cannot be dropped without a word. A call waiting for your answer counts
+towards both limits, one answer decides one question, and anything typed before a question is shown is ignored.
+
 | Call | What it does |
 |---|---|
 | `POST /v1/tool-calls` `{agent, tool, input}` | Answers `{decision: "allow" \| "deny", reason, id}`. Waits for you when the verdict is `ask`; an unanswered question is denied after `--timeout` seconds (default 120). |
@@ -27,6 +30,9 @@ Every request needs `Authorization: Bearer <token>`. It listens on 127.0.0.1 onl
 ```
 bah gateway mcp --policy policy.json --audit audit.jsonl -- npx some-mcp-server
 ```
+
+The proxy sends the server only what it could read and judge: a line that is not JSON, a batch, or a tool call without an
+id and a name is refused and not sent.
 
 Point the agent at this command instead of the server. It starts the server and passes the MCP messages (stdio, one JSON message per line) through unchanged, except a `tools/call`: that is put to the gateway first. A denied call is answered to the agent as a tool error ("Not run: the gateway denied this tool call") and never reaches the server. Questions are asked on your terminal (`/dev/tty`), not on the MCP channel; with no terminal, a call the policy leaves to you is denied. Notes go to stderr. The spending cap is not fed in this mode (there is no usage report on the MCP channel); use the HTTP form for that.
 
