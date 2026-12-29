@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -54,4 +55,13 @@ describe.skipIf(process.platform === 'win32')('nodeFsBackend stat and chmod', ()
       await rm(dir, { recursive: true, force: true })
     }
   })
+})
+
+describe.skipIf(process.platform === 'win32')('a named pipe', () => {
+  it('is refused instead of waited on', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'fifo-'))
+    execFileSync('mkfifo', [join(dir, 'pipe')])
+    await expect(nodeFsBackend().readTextFile(join(dir, 'pipe'))).rejects.toThrow('not an ordinary file')
+    await rm(dir, { recursive: true, force: true })
+  }, 5000)
 })

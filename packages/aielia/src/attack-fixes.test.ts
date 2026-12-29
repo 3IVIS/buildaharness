@@ -1,3 +1,4 @@
+import { mkdtempSync } from 'node:fs'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -250,7 +251,7 @@ describe('web requests once the conversation holds outside content', () => {
 
   it('counts a command\'s output after it was approved', async () => {
     const s = await web([call('run_shell_command', { command: 'cat .env' }), call('web_search', { query: SECRET }), 'ok'], {
-      fileTools: undefined, shellTools: { backend: nodeFsBackend(), workspaceRoot: tmpdir(), executeCommand: async () => ({ output: SECRET, exitCode: 0 }) },
+      fileTools: undefined, shellTools: { backend: nodeFsBackend(), workspaceRoot: mkdtempSync(join(tmpdir(), 'attack-sh-')), executeCommand: async () => ({ output: SECRET, exitCode: 0 }) },
     })
     const paused = await s.assistant.turn('show it', { sessionId: 'sh' })
     expect(paused.pendingActionKind).toBe('shell')

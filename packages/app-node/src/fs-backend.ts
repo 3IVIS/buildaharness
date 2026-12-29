@@ -29,6 +29,9 @@ export function nodeFsBackend(options: { privateRoots?: string[] } = {}): FsBack
   return {
     async readTextFile(path) {
       try {
+        // Reading a named pipe (or a device) waits for a writer that may never come, so only ordinary files are read.
+        const info = await stat(path)
+        if (info.isFIFO() || info.isSocket() || info.isCharacterDevice() || info.isBlockDevice()) throw new Error(`not an ordinary file: ${path}`)
         return await readFile(path, 'utf-8')
       } catch (err) {
         if (isEnoent(err)) return undefined
