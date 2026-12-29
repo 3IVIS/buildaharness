@@ -231,6 +231,24 @@
 .approval-card__line--del {
   color: var(--red);
 }
+.approval-card__planned {
+  margin-top: var(--sp-3);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.approval-card__planned-heading {
+  font-weight: 600;
+}
+.approval-card__planned ol {
+  margin: var(--sp-2) 0 0;
+  padding-left: 1.4em;
+  max-height: min(260px, 28dvh);
+  overflow: auto;
+}
+.approval-card__planned-note {
+  margin-top: var(--sp-2);
+  color: var(--muted);
+}
 /* Approve and Deny stay in view while a long card is scrolled. */
 .approval-card__actions {
   position: sticky;

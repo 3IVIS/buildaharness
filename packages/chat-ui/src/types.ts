@@ -40,6 +40,8 @@ export type ChatEntry =
       pendingMessage: string
       reason: string
       riskLevel?: RiskLevel
+      /** AssistantTurnResult.plannedActions of a message-level approval. */
+      plannedActions?: AssistantTurnResult['plannedActions']
       /** `closed`: the answer was not carried out here (already answered or being answered elsewhere); the reply below says which. */
       resolution?: 'approved' | 'denied' | 'closed'
       /** Set when this pause came from a staged write_file/run_shell_command/batch-research

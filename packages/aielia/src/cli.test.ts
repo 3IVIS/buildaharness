@@ -1890,6 +1890,26 @@ describe('/email over the sample mailbox', () => {
   })
 })
 
+describe('a message-level approval lists what is intended', () => {
+  it('prints each planned action before asking', async () => {
+    const lines: string[] = []
+    let shownAtQuestion = ''
+    const turn = vi.fn(async () => ({
+      status: 'needs_approval' as const, reply: null, reason: 'Creates two reminders.', riskLevel: 'MEDIUM' as const,
+      plannedActions: [{ kind: 'reminder' as const, text: 'Water the ferns on Monday at 9:00' }, { kind: 'reminder' as const, text: 'Ring the print shop on Friday at 10:00' }],
+    }))
+    const recordDeclinedRequest = vi.fn()
+    const askSelect = vi.fn(async () => { shownAtQuestion = lines.join('\n'); return 'n' })
+    const { cli } = await setupCli({ askSelect, assistant: Object.assign(new PersonalAssistant({ llmClient: new FakeLLMClient() }), { turn, recordDeclinedRequest }) })
+    vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(' ')) })
+    await cli.dispatchLine('set both reminders')
+
+    expect(shownAtQuestion).toContain('  1. Water the ferns on Monday at 9:00')
+    expect(shownAtQuestion).toContain('  2. Ring the print shop on Friday at 10:00')
+    expect(recordDeclinedRequest).toHaveBeenCalledWith('cli', 'set both reminders', expect.stringContaining('1. Water the ferns'))
+  })
+})
+
 describe('/email reply asks for approval like any staged action', () => {
   const run = async (overrides: Partial<RunCliOptions>) => {
     const { cli } = await setupCli(overrides)

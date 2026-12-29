@@ -38,6 +38,7 @@ import { createLlmClient } from './llm-client-factory.js'
 import type { GoalGraphState } from './goal-graph-service.js'
 import { presentTurnResult, approvalLabels, NO_TRACE, DEFAULT_APPROVAL_REASON, DEFAULT_CLARIFICATION_REASON, MISSING_PLAN_APPROVAL_ID_REASON } from './turn-presentation.js'
 import { canRememberApproval } from './turn-policy.js'
+import { approvalReasonWithPlan } from './planned-actions.js'
 import { ApprovalMemory, scopeOfMessage } from './approval-memory.js'
 import { buildAssistantOptions, CLI_FEATURES } from './assistant-options.js'
 import { withCostEstimate as sharedWithCostEstimate } from '@buildaharness/runtime'
@@ -626,14 +627,18 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
       askSelect,
       askLine,
       inputUnavailable: () => inputUnavailable,
-      runTurn: (message, request) =>
-        assistant.turn(message, {
+      runTurn: async (message, request) => {
+        const result = await assistant.turn(message, {
           sessionId: 'cli',
           ...request,
           clarificationAnswer: request.clarificationAnswer as AskResponse | undefined,
           // Passed unconditionally: with goalGraphMode off nothing is ever enqueued into it, so it is always empty (INV-43).
           steeringChannel,
-        }),
+        })
+        // A message-level approval lists what is intended; the driver prints (and records a decline with) the reason.
+        if (result.status === 'needs_approval' && result.plannedActions) return { ...result, reason: approvalReasonWithPlan(result.reason ?? DEFAULT_APPROVAL_REASON, result.plannedActions) }
+        return result
+      },
       showProgress: writeProgress,
       clearProgress,
       planProgress: (tasks) => options.onPlanProgress?.(tasks),

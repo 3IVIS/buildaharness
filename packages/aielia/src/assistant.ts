@@ -1,4 +1,5 @@
 import { auditReply, replyAuditEnabled } from './reply-audit.js'
+import { plannedReminderCount, BEYOND_PLAN_NOTICE, type ReminderAllowance } from './planned-actions.js'
 import type { MemoryImport, ImportedMessage } from './import-files.js'
 import { withSideCallPolicy } from '@buildaharness/runtime'
 import { containsActionRecord, stripActionRecord, FORGED_ACTION_RECORD_NOTE } from './action-record.js'
@@ -111,7 +112,7 @@ import { episodicDigestEnabled, type SessionDigest } from './episodic-digest.js'
 import { recallPointerBlock, storeDigestReader } from './recall-tool.js'
 import { semanticCompactionEnabled, summarizeOlderMessages } from './semantic-compaction.js'
 import { MemoryReviewer, memoryReviewerEnabled } from './memory-reviewer.js'
-import { AgentLoop, OneLoopPause, toolLoopPendingKey, type BatchBudgetTrace } from './agent-loop.js'
+import { AgentLoop, OneLoopPause, toolLoopPendingKey, type BatchBudgetTrace, type BatchPendingState } from './agent-loop.js'
 import type { TurnIntentClassification, FactCategory } from './turn-intent-classifier.js'
 import { PendingApprovals, APPROVAL_REFUSALS, type PendingApprovalView } from './pending-approval.js'
 import { ActionApprovalService, type ResumeOptions } from './action-approval-service.js'
@@ -558,6 +559,8 @@ const pendingQuestionKey = (sessionId: string): string => `pending-question:${se
  * existing caller (cli.ts, chat-ui's App.tsx, assistant.test.ts's ~89 `new PersonalAssistant(...)`
  * call sites) keeps working with zero call-site changes.
  */
+const reminderAllowanceKey = (sessionId: string): string => `reminder-allowance:${sessionId}`
+
 export class PersonalAssistant {
   private readonly llmClient: ILLMClient
   /** Spend check, stop, correction retry and usage sums around a turn (the shared turn guard). A stopped turn's gate stays armed until its in-flight model call settles, so it cannot write the transcript late. */
@@ -1011,6 +1014,8 @@ export class PersonalAssistant {
     })
     if (!started.admitted) return started.result
 
+    await this.boundReminders(sessionId, userMessage, options)
+
     const answered = options.pendingActionId
     // A request staged by a turn whose conversation is deleted or undone while it runs is never offered.
     const revocations = await this.pendingApprovals.revocations(sessionId)
@@ -1029,11 +1034,25 @@ export class PersonalAssistant {
       } else if (delivered.status !== 'cancelled') {
         await this.memory.delete(pendingQuestionKey(sessionId))
       }
+      const allowance = this.agentLoop.reminderAllowance
+      if (allowance) {
+        // Said by the system, whatever the reply itself claims.
+        if (allowance.exceeded && delivered.status === 'ok') {
+          delivered.reply = [delivered.reply, BEYOND_PLAN_NOTICE].filter(Boolean).join('\n\n')
+          allowance.exceeded = false
+        }
+        await this.memory.set(reminderAllowanceKey(sessionId), allowance)
+      }
+      // The lookups a large batch still has to do are known exactly: list them with the question.
+      if (delivered.status === 'needs_approval' && delivered.pendingActionKind === 'batch' && delivered.pendingActionId) {
+        const batch = (await this.memory.get(`batch-pending:${delivered.pendingActionId}`)) as BatchPendingState | undefined
+        if (batch) delivered.reason = [delivered.reason, 'Still to look up:', ...batch.remainingItems.map((item, i) => `  ${i + 1}. ${item.replace(/\s+/g, ' ')}`)].join('\n')
+      }
       // A request that waits for a yes is remembered, so it can be shown again when the conversation is reopened.
       if (delivered.status === 'needs_approval' && delivered.pendingActionId) {
         if (!(await this.pendingApprovals.waiting(sessionId, { pendingActionId: delivered.pendingActionId, kind: delivered.pendingActionKind ?? 'write', reason: delivered.reason ?? '', userMessage }, revocations))) return refusal('dropped')
       } else if (delivered.status === 'needs_approval' && !answered) {
-        if (!(await this.pendingApprovals.gated(sessionId, userMessage, revocations))) return refusal('dropped')
+        if (!(await this.pendingApprovals.gated(sessionId, userMessage, revocations, plannedReminderCount(delivered.plannedActions)))) return refusal('dropped')
       }
       return delivered
     }, {
@@ -1048,6 +1067,24 @@ export class PersonalAssistant {
         this.onDebugLog?.({ kind: 'assistant_reply', sessionId, content: `[threw] ${message}` })
       },
     })
+  }
+
+  /**
+   * After a yes to a list, no more reminders may be set than the list holds: they are the one change no later approval covers. The
+   * bound lasts through the resumes of that turn (an approved file, a plan, an answered question) and ends with the next message.
+   */
+  private async boundReminders(sessionId: string, userMessage: string, options: TurnOptions): Promise<void> {
+    // The reply audit's correction runs inside the turn it corrects, under the same bound.
+    if (options.auditRetry) return
+    const key = reminderAllowanceKey(sessionId)
+    if (options.pendingActionId || options.pendingClarificationId || options.planApprovalId) {
+      this.agentLoop.reminderAllowance = ((await this.memory.get(key)) as ReminderAllowance | null | undefined) ?? undefined
+      return
+    }
+    const shown = options.approved === true ? await this.pendingApprovals.shownReminders(sessionId, userMessage) : undefined
+    this.agentLoop.reminderAllowance = shown === undefined ? undefined : { left: shown }
+    if (shown === undefined) await this.memory.delete(key)
+    else await this.memory.set(key, this.agentLoop.reminderAllowance)
   }
 
   /**

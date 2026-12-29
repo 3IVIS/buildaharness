@@ -101,6 +101,7 @@ import {
   stripActionRecord,
   type ExternalServer,
   type ExternalToolsContext,
+  approvalReasonWithPlan,
 } from '@buildaharness/aielia'
 import {
   FileSystemAdapter,
@@ -1268,7 +1269,8 @@ function ChatApp(): React.JSX.Element {
           answered = result.status !== 'cancelled' && result.status !== 'escalated'
           // The card must not go on saying "Approved" for an answer that was not carried out here.
           if (result.approvalRefused) setEntries((prev) => prev.map((e) => (e.kind === 'approval' && e.pendingActionId === pendingActionId ? { ...e, resolution: 'closed' as const } : e)))
-          return { draft: turnEntryFor(shown, text, { result, toolSteps, memoryInjection: assistant.getLastMemoryInjection(), defaultEscalationReason: DEFAULT_ESCALATION_REASON }) as ChatEntryDraft, isReply: isReplyEntry(shown) }
+          const draft = turnEntryFor(shown, text, { result, toolSteps, memoryInjection: assistant.getLastMemoryInjection(), defaultEscalationReason: DEFAULT_ESCALATION_REASON }) as ChatEntryDraft
+          return { draft: draft.kind === 'approval' && result.plannedActions ? { ...draft, plannedActions: result.plannedActions } : draft, isReply: isReplyEntry(shown) }
         },
         onReply: (result) => {
           setActivePlanStatus(result.planStatus)
@@ -1819,12 +1821,13 @@ function ChatApp(): React.JSX.Element {
             reason={entry.reason}
             riskLevel={entry.riskLevel}
             pendingActionKind={entry.pendingActionKind}
+            plannedActions={entry.plannedActions}
             resolution={entry.resolution}
             approveOff={busy}
             denyOff={busy && Boolean(entry.pendingActionId)}
             fullDetail={entry.pendingActionKind === 'write' && entry.pendingActionId ? () => assistantRef.current?.getStagedWriteInFull?.(entry.pendingActionId!) ?? Promise.resolve(undefined) : undefined}
             onApprove={() => handleApprove(entry.id, entry.pendingMessage, entry.pendingActionId)}
-            onDeny={() => handleDeny(entry.id, entry.pendingMessage, entry.reason, entry.pendingActionId)}
+            onDeny={() => handleDeny(entry.id, entry.pendingMessage, approvalReasonWithPlan(entry.reason, entry.plannedActions), entry.pendingActionId)}
           />
         ))
       case 'clarification':

@@ -4191,6 +4191,8 @@ describe('PersonalAssistant batch research — confirmation gate', () => {
     expect(result.pendingActionKind).toBe('batch')
     expect(result.pendingActionId).toBeTruthy()
     expect(result.reason).toMatch(/8 item/)
+    // Every lookup still to run is named on the question.
+    expect(result.reason!.split('Still to look up:\n')[1]!.split('\n')).toHaveLength(8)
     expect(llm.calls).toBe(7) // only the two probe items ran — nothing else was spent yet
   })
 
@@ -4353,6 +4355,7 @@ describe('PersonalAssistant batch research — harness-driven (flag ON)', () => 
     expect(staged.pendingActionKind).toBe('batch')
     expect(staged.pendingActionId).toBeTruthy()
     expect(staged.reason).toMatch(/8 item/)
+    expect(staged.reason!.split('Still to look up:\n')[1]!.split('\n')).toHaveLength(8)
     expect(llm.calls).toBe(7) // only the two probe items ran — the confirmation gate fired before spending the rest
 
     const resumed = await assistant.turn('', { approved: true, pendingActionId: staged.pendingActionId })

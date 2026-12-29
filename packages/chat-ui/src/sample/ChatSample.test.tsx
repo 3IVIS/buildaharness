@@ -17,6 +17,10 @@ describe('the recorded sample', () => {
     render(<ChatSample onAddKey={onAddKey} onClose={() => {}} />)
     expect(screen.getByText(recording.approval.reason)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    const listed = screen.getAllByRole('listitem').map((li) => li.textContent)
+    expect(listed).toEqual(recording.reminders.map((r) => expect.stringContaining(`${r.rawText}, `)))
+    expect(listed[0]).toBe('Water the office ferns, Monday at 09:00')
+    expect(screen.getByText(/Listed here from the reminders this run set/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Approve' }))
     expect(await screen.findAllByRole('button', { name: 'Undo' })).toHaveLength(recording.reminders.length)
