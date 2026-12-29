@@ -36,6 +36,9 @@
   "bundle": {
     "active": true,
     "category": "Productivity",
+    "resources": {
+      "../../aielia/dist/file-tools-mcp-server.mjs": "file-tools-mcp-server.mjs"
+    },
     "targets": "all",
     "icon": [
       "icons/32x32.png",

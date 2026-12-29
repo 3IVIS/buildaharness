@@ -6,7 +6,9 @@
  * API-key backends for anything beyond local testing on your own machine.
  */
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { chmodSync, mkdirSync, mkdtempSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { ClaudeCliClient } from '@buildaharness/runtime'
 import type { ILLMClient, ChatMessage, ChatOptions, ToolDefinition, LLMStructuredResponse } from '@buildaharness/runtime'
 import { createNodeProcessRunner, createNodeToolGateHost } from '@buildaharness/app-node'
@@ -85,6 +87,22 @@ export interface ClaudeCliLLMClientOptions {
 }
 
 /**
+ * Where `claude` runs, and where a call with no workspace stages to: a folder only this user can write. In the shared temp folder
+ * another user's `.claude/settings.json` (hooks) or `.pending-actions/` record would be picked up.
+ */
+export function privateClaudeCwd(): string {
+  try {
+    const dir = join(homedir(), '.buildaharness', 'claude-cwd')
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    chmodSync(dir, 0o700)
+    return dir
+  } catch {
+    // No writable home: a new folder of this process's own (mkdtemp makes it 0700).
+    return mkdtempSync(join(tmpdir(), 'claude-cwd-'))
+  }
+}
+
+/**
  * ILLMClient backed by a local `claude -p` subprocess instead of a hosted API key —
  * runs PersonalAssistant against an already-authenticated Claude Code CLI session.
  * Always passes --system-prompt (so the CLI's own default prompt/project instructions/skills
@@ -122,20 +140,21 @@ export class ClaudeCliLLMClient implements ILLMClient {
   }
 
   constructor(options: ClaudeCliLLMClientOptions = {}) {
-    // Runs `claude` with cwd pinned to the OS temp directory, never the caller's own: the CLI loads project instructions, .mcp.json
-    // and skills from its cwd, and an ordinary assistant turn must not pick those up.
+    // Runs `claude` in a private folder, never the caller's own: the CLI loads project instructions, .mcp.json and skills from its
+    // cwd, and an ordinary assistant turn must not pick those up.
+    const cwd = privateClaudeCwd()
     this.inner = new ClaudeCliClient({
       runner: createNodeProcessRunner(),
       gate: createNodeToolGateHost(),
       claudePath: options.claudePath ?? process.env.CLAUDE_PATH ?? 'claude',
-      cwd: tmpdir(),
+      cwd,
       model: options.model,
       tools: {
         // M3: recall_memory is served by the parent (onToolExecute), so a client with no other tool family still has a real tool to offer when it is enabled.
         available: () => !!(options.fileTools || options.shellTools || options.webTools || options.actionTools || recallToolEnabled()),
         unavailableMessage: 'ClaudeCliLLMClient does not support tool calls unless constructed with fileTools, shellTools, webTools, or actionTools configured',
-        // web_search / send_email need no workspace; fall back to the temp dir when one of those is the only capability configured.
-        workspaceRoot: () => options.fileTools?.workspaceRoot ?? options.shellTools?.workspaceRoot ?? options.actionTools?.workspaceRoot ?? tmpdir(),
+        // web_search / send_email need no workspace; fall back to the private folder when one of those is the only capability configured.
+        workspaceRoot: () => options.fileTools?.workspaceRoot ?? options.shellTools?.workspaceRoot ?? options.actionTools?.workspaceRoot ?? cwd,
         // See mcp-server-asset.ts — the non-SEA branch keeps the old import.meta.url resolution.
         server: () => ({ command: 'node', args: [resolveMcpServerPath()] }),
         env: ({ lastUserMessage }) => ({

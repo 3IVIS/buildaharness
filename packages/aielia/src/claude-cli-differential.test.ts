@@ -22,6 +22,13 @@ type Script = (proc: FakeProc, ctx: { gatePort?: number; args: string[] }) => vo
 const TMP = tmpdir()
 /** The repository root, wherever it is checked out (the MCP server path in the spawn config points into it). */
 const REPO = resolve(__dirname, '../../..')
+vi.mock('node:os', async (original) => {
+  const os = await original<typeof import('node:os')>()
+  const homedir = () => `${os.tmpdir()}/cli-diff-home-${process.pid}`
+  return { ...os, homedir, default: { ...os, homedir } }
+})
+const PRIVATE_CWD = `${TMP}/cli-diff-home-${process.pid}/.buildaharness/claude-cwd`
+
 const calls: Array<{ command: string; args: unknown; options: unknown }> = []
 
 /** Spawn calls with the run-specific parts (gate port, temp dir, workspace) replaced, so the snapshot is stable. */
@@ -29,6 +36,8 @@ function normalise(value: unknown, workspaceRoot?: string): unknown {
   let text = JSON.stringify(value)
   text = text.split(JSON.stringify(REPO).slice(1, -1)).join('<repo>')
   if (workspaceRoot) text = text.split(JSON.stringify(workspaceRoot).slice(1, -1)).join('<workspace>')
+  // where `claude` runs: the private folder under the (mocked) home folder
+  text = text.split(JSON.stringify(PRIVATE_CWD).slice(1, -1)).join('<private-cwd>')
   text = text.split(JSON.stringify(TMP).slice(1, -1)).join('<tmp>').replace(/TOOL_GATE_PORT\\?":\\?"\d+/g, 'TOOL_GATE_PORT\\":\\"<port>')
   return JSON.parse(text)
 }

@@ -128,3 +128,11 @@ describe('markdownToClipboardHtml', () => {
     expect(html).toContain('<li>one</li>')
   })
 })
+
+describe('script links', () => {
+  it('drops them when control characters hide the scheme', () => {
+    for (const href of ['\x01javascript:alert(1)', '\x08javascript:alert(1)', 'java\x01script:alert(1)', '\x1bdata:text/html,x', 'javascript\x0e:alert(1)', '\ufffejavascript:alert(1)', '<\x01javascript:alert(1)>']) {
+      expect(markdownToHtml(`[x](${href})`), JSON.stringify(href)).not.toContain('<a ')
+    }
+  })
+})

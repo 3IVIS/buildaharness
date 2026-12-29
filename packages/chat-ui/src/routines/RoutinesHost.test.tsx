@@ -50,10 +50,11 @@ describe('Routines in the desktop app', () => {
     expect(mail.mailRead).toBeUndefined()
   })
 
-  it('is offered by the app, with access to that folder only', () => {
+  it('is offered by the app, with read access to that folder only', () => {
     expect(NEW_APP_SCREENS.routines).toBeDefined()
-    const capability = JSON.parse(readFileSync(join(__dirname, '../../../desktop/src-tauri/capabilities/routines.json'), 'utf8')) as { permissions: Array<string | { allow: { path: string }[] }> }
-    const allowed = capability.permissions.flatMap((p) => (typeof p === 'string' ? [] : p.allow.map((a) => a.path)))
-    expect(allowed).toEqual([routinesDir('$HOME'), `${routinesDir('$HOME')}/**`])
+    const capability = JSON.parse(readFileSync(join(__dirname, '../../../desktop/src-tauri/capabilities/routines.json'), 'utf8')) as { permissions: Array<{ identifier: string; allow: { path: string }[] }> }
+    // changes go through the routines_* commands, which ask before a routine may send without asking
+    expect(capability.permissions.map((p) => p.identifier)).toEqual(['fs:allow-exists', 'fs:allow-read-text-file', 'fs:allow-read-dir'])
+    for (const p of capability.permissions) expect(p.allow.map((a) => a.path)).toEqual([routinesDir('$HOME'), `${routinesDir('$HOME')}/**`])
   })
 })

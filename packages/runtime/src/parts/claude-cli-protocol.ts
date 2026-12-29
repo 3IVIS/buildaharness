@@ -140,6 +140,8 @@ export function buildClaudePlainArgs(input: { systemPrompt: string; prompt: stri
     '--print',
     '--output-format', 'json',
     '--tools', '',
+    // Only the user's own settings: a project's `.claude/settings.json` in the working folder can name hooks, which run as this user.
+    '--setting-sources', 'user',
     '--no-session-persistence',
     '--system-prompt', input.systemPrompt,
     '--mcp-config', EMPTY_CLAUDE_MCP_CONFIG,
@@ -160,6 +162,7 @@ export function buildClaudeStreamArgs(input: { systemPrompt: string; prompt: str
     '--output-format', 'stream-json',
     '--verbose', // required by --print when --output-format is stream-json
     '--tools', '',
+    '--setting-sources', 'user',
     '--no-session-persistence',
     '--system-prompt', input.systemPrompt,
     '--mcp-config', input.mcpConfig,

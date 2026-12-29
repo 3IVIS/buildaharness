@@ -259,13 +259,13 @@ fn reserved(account_id: &str) -> String {
 }
 impl TokenVault for KeychainVault {
   fn load(&self, a: &str) -> Result<Option<String>, String> {
-    crate::mail_keychain::secret_get_impl(&reserved(a))
+    crate::mail_keychain::host_get(&reserved(a))
   }
   fn save(&self, a: &str, v: &str) -> Result<(), String> {
-    crate::mail_keychain::secret_set_impl(&reserved(a), v)
+    crate::mail_keychain::host_set(&reserved(a), v)
   }
   fn remove(&self, a: &str) -> Result<(), String> {
-    crate::mail_keychain::secret_delete_impl(&reserved(a))
+    crate::mail_keychain::host_delete(&reserved(a))
   }
 }
 
