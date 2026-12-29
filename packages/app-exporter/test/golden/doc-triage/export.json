@@ -42,5 +42,7 @@
     }
   ],
   "leftOut": [],
-  "warnings": []
+  "warnings": [
+    "There is no spending cap in the export: the app stops at \"capUsd\", an exported flow does not."
+  ]
 }

@@ -144,7 +144,7 @@ class _ToolStubs:
     # tool_ref: echo  source: local
     async def echo(self, query: str = '') -> str:
         """echo"""
-        raise NotImplementedError('Tool echo is not yet configured in this runtime.')
+        return "Tool echo is not yet configured in this runtime."
 
 
 _TOOL_STUBS = _ToolStubs()

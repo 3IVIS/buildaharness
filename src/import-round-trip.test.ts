@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { useCanvasStore } from '../store'
-import { parseDesignFile, exportChecks } from '../design/design-state'
+import { useCanvasStore } from './store'
+import { parseDesignFile, exportChecks } from './design/design-state'
 import partsFile from '@buildaharness/nodes/parts.json'
 
 const load = (spec: unknown) => useCanvasStore.getState().loadFlow(spec as never)
@@ -35,7 +35,7 @@ describe('a design file the screen could not draw', () => {
 
 describe('the shipped flows', () => {
   it('open and save with the same nodes, version and no new settings', async () => {
-    const { EXAMPLE_FLOWS } = await import('../spec/examples')
+    const { EXAMPLE_FLOWS } = await import('./spec/examples')
     const shipped = (EXAMPLE_FLOWS as unknown as Record<string, unknown>[]).map((e) => (e.spec ?? e) as Record<string, unknown>).filter((e) => Array.isArray(e.nodes))
     expect(shipped.length).toBeGreaterThan(0)
     for (const spec of shipped) {

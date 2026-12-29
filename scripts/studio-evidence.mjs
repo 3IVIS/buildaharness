@@ -556,6 +556,8 @@ await closeCases()
   await page.screenshot({ path: join(shots, 'studio-canvas-panel.png') })
   await page.getByRole('button', { name: 'Open a flow file' }).click()
   await page.setInputFiles('input[type=file][accept=".json"]', flowPath)
+  // the canvas holds edits from the steps above, so opening a file asks before replacing them
+  page.once('dialog', (d) => void d.accept())
   await page.getByRole('button', { name: /^Load (anyway|flow)$/ }).click()
   await page.locator('.react-flow__node').first().waitFor({ timeout: 20000 })
   const boxes = await page.locator('.react-flow__node').count()

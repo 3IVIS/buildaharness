@@ -160,10 +160,12 @@ def test_subgraph_output_map_writes_the_childs_field_to_the_parents_key(output_m
     assert parent["compiled"].invoke({"message": "hello"}) == {"message": "hello", "child_reply": "hello"}
 
 
-def test_subgraph_that_is_not_wired_fills_the_parents_key_from_the_state() -> None:
+def test_subgraph_that_is_not_wired_stops_the_run() -> None:
     node = {"id": "sub", "type": "subgraph", "flow_ref": "child-flow", "output_map": {"reply": "child_reply"}}
     graph = _load(_flow(node, state=("reply",)))["compiled"]
-    assert graph.invoke({"reply": "from state"})["child_reply"] == "from state"
+    # going on without the child would skip whatever it checks or asks
+    with pytest.raises(RuntimeError, match="child-flow is not compiled"):
+        graph.invoke({"reply": "from state"})
 
 
 # ─── conditional edges ───────────────────────────────────────────────────────

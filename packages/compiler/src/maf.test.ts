@@ -248,7 +248,7 @@ const CASES: Case[] = [
     },
     "contains": [
       "    async def search(self, query: str) -> str:\n        # MCP tool \u2014 calls server at env var 'SEARCH_URL'\n        import httpx\n        url = os.environ.get('SEARCH_URL', '')\n        if not url:\n            raise RuntimeError(f\"MCP server URL env var 'SEARCH_URL' is not set\")\n        async with httpx.AsyncClient() as client:\n            r = await client.post(url, json={'query': query})\n            return r.text\n",
-      "    async def plain(self, query: str = '') -> str:\n        \"\"\"ends in \"quote\" \"\"\"\n        raise NotImplementedError('Tool plain is not yet configured in this runtime.')",
+      "    async def plain(self, query: str = '') -> str:\n        \"\"\"ends in \"quote\" \"\"\"\n        return \"Tool plain is not yet configured in this runtime.\"",
       "    @kernel_function(name='search', description='Find it\\'s \"here\" ')",
       "_PLUGINS = KernelPlugin.from_object('tools', _TOOL_STUBS)",
       "    kernel.add_plugin(_PLUGINS, plugin_name='tools')",
@@ -256,7 +256,7 @@ const CASES: Case[] = [
       "    # tool_approval=human \u2014 pause for approval before tool calls (ADR-001 Q29)\n    _approval = _ask_human(\n        node_id='a',\n        prompt=\"\"\"Approve tool calls for agent Senior Writer?\"\"\",\n        fields=['approved'],\n    )"
     ],
     "warnings": [],
-    "sha256": "5cbd78a02217b4af3afaaefd232ea76828864397bcaabe610448539cb1a64085"
+    "sha256": "9b4713e8e3669a5d960f6390e7effda5075da3d7b9ed6f4294f785020b4ae205"
   },
   {
     "name": "a fixed OTLP endpoint",

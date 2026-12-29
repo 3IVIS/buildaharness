@@ -639,7 +639,7 @@ function toolStubs(spec: RawSpec, extra: Record<string, MafToolImpl>): string {
       if (importLine) importLines.push(importLine)
       methodLines = [`    async def ${vid}(self, query: str) -> str:`, ...body.map((stmt) => `        ${str(stmt)}`), '']
     } else {
-      methodLines = [`    async def ${vid}(${params ? signature(params) : "self, query: str = ''"}) -> str:`, `        ${pyStr(desc)}`, `        raise NotImplementedError(${repr(`Tool ${str(tid)} is not yet configured in this runtime.`)})`, '']
+      methodLines = [`    async def ${vid}(${params ? signature(params) : "self, query: str = ''"}) -> str:`, `        ${pyStr(desc)}`, `        return "Tool ${str(tid)} is not yet configured in this runtime."`, '']
     }
 
     if (agentsUseTools) lines.push(`    @kernel_function(name=${repr(vid)}, description=${repr(desc)})`)

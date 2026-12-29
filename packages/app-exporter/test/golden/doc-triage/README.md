@@ -52,3 +52,7 @@ Nothing moves until a person approves, and the person is the operator of the nod
 - Batches run one at a time, whatever `concurrency` says. A framework's own SDK may retry a failed call (not checked).
 - Support is `partial` for every part: the parts are claimed only as far as the cases that pass in this repository.
 
+## Warnings
+
+- There is no spending cap in the export: the app stops at "capUsd", an exported flow does not.
+
