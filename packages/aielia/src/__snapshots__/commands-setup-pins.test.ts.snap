@@ -1568,7 +1568,7 @@ exports[`terms notice pins > shows, records, and does not repeat 1`] = `
     "LOG Before you start",
     "LOG   You are talking to an AI assistant, not a person. It can make mistakes, so verify anything important.",
     "LOG   Aielia runs on your computer. Your conversations and files stay here, except what is sent to the",
-    "LOG   AI provider you choose (using your own API key).",
+    "LOG   AI provider you choose (using your own API key) and to any web, email or other tool you turn on.",
     "LOG   Aielia also checks myaielia.com once a day for a new version (a plain request; no account, no",
     "LOG   identifiers). Turn it off any time: /config set updateCheck disabled",
     "LOG   Terms:   https://myaielia.com/terms.html",

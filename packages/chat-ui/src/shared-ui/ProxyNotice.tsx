@@ -11,7 +11,7 @@ export function ProxyNotice({ env, bare = false }: { env?: ImportMetaEnv; bare?:
   if (!usesHostedProxy(env)) return null
   return (
     <p className="proxy-notice" style={bare ? { margin: 0 } : undefined}>
-      Searches and page fetches from this page pass through the 3IVIS proxy. It logs only the time, route, destination host, status and size; never your IP or what you searched.
+      Searches and page fetches from this page pass through the 3IVIS proxy. It logs the time, your IP address, the kind of request, the site fetched and the result, for up to seven days; never what you searched.
       {!bare && (
         <>
           {' '}
