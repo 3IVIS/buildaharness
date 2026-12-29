@@ -77,6 +77,12 @@ export function parseAddressList(value: string | undefined): Address[] {
   return out
 }
 
+/** Every To, Cc and Bcc address must be one a provider can deliver to, or nothing is staged: none is dropped on the way out. */
+function refuseBadRecipients(m: StagedMessage): void {
+  const bad = [...m.to, ...m.cc, ...m.bcc].find((a) => !isLikelyEmailAddress(a.address))
+  if (bad) throw new EmailSendError('bad_address', `"${bad.address}" is not a valid email address`)
+}
+
 /** What the approver sees is what is hashed: every field that reaches the provider, in a fixed order. */
 export function fingerprintMessage(m: StagedMessage): string {
   const list = (xs: Address[]): string[] => xs.map((a) => norm(a.address)).sort()
@@ -211,6 +217,7 @@ export class SendCoordinator {
 
   async stage(message: StagedMessage): Promise<StagedSend> {
     if (message.to.length === 0) throw new EmailSendError('no_recipient', 'A message needs at least one To recipient.')
+    refuseBadRecipients(message)
     refuseGaps(message.subject, message.textBody)
     const id = `send-${++this.seq}`
     const pending = (await this.approvals(id).stage(KIND, message)) as Pending<StagedMessage>
@@ -223,6 +230,7 @@ export class SendCoordinator {
     const e = this.require(id)
     if (e.status !== 'staged') throw new EmailSendError('not_pending', `${id} is already ${e.status}`)
     if (message.to.length === 0) throw new EmailSendError('no_recipient', 'A message needs at least one To recipient.')
+    refuseBadRecipients(message)
     refuseGaps(message.subject, message.textBody)
     // Staged beside the record first: the message may start going out while the recipients are looked up.
     const beside = `${id}.next`

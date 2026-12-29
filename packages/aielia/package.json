@@ -32,6 +32,9 @@
       "types": "./dist/index.d.ts"
     }
   },
+  "browser": {
+    "nodemailer": false
+  },
   "bin": {
     "aielia": "./dist/cli.js"
   },
@@ -52,16 +55,15 @@
     "@buildaharness/harness": "^0.4.1",
     "@buildaharness/runtime": "^0.5.3",
     "@dagrejs/dagre": "^3.1.1",
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "diff": "^8.0.4",
     "ink": "^7.1.1",
-    "nodemailer": "^6.9.14",
+    "nodemailer": "^11.4.1",
     "react": "^19.3.0",
     "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",
-    "@types/nodemailer": "^6.4.15",
     "@types/react": "^19.3.0",
     "esbuild": "^0.28.2",
     "postject": "^1.0.0-alpha.6",

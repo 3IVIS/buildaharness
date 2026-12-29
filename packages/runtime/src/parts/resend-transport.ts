@@ -5,6 +5,8 @@
  * provider's message id when it gave one. The message shape, the error type and the address check are the app's.
  */
 
+import { isLikelyEmailAddress } from './tool-server-support'
+
 export interface TransportMessage {
   to: string
   subject: string
@@ -38,14 +40,25 @@ export function createResendTransport<M extends TransportMessage>(
     throw new Error('createResendSender: no fetch implementation available in this environment')
   }
   return async (message: M): Promise<ResendTransportResult> => {
+    // Every address is checked before the request: the provider takes a message whole or not at all, so none is left out.
+    const list = (field: 'to' | 'cc' | 'bcc'): string[] => {
+      const addresses = (message[field] ?? '').split(',').map((a) => a.trim()).filter(Boolean)
+      const bad = addresses.find((a) => !isLikelyEmailAddress(a))
+      if (bad) throw deliveryError(`nothing was sent: "${bad}" in "${field}" is not a valid email address`)
+      return addresses
+    }
+    const to = list('to')
+    const cc = list('cc')
+    const bcc = list('bcc')
+    if (to.length === 0) throw deliveryError('nothing was sent: there is no "to" recipient')
     const payload: Record<string, unknown> = {
       from: message.from ?? options.from,
-      to: [message.to],
+      to,
       subject: message.subject,
       text: message.body,
     }
-    if (message.cc) payload.cc = [message.cc]
-    if (message.bcc) payload.bcc = [message.bcc]
+    if (cc.length) payload.cc = cc
+    if (bcc.length) payload.bcc = bcc
 
     let response: Response
     try {
