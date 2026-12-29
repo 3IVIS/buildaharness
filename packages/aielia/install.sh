@@ -52,7 +52,8 @@ usage() {
   cat <<'EOF'
 Usage: install.sh [--force] [--help]
 
-  --force   replace an existing file at the install path even if it isn't an aielia binary
+  --force   replace an existing file at the install path even if it isn't an aielia binary,
+            or replace a newer aielia with the published version
   --help    show this message
 
 Environment:
@@ -170,6 +171,15 @@ sha256_of() {
   fi
 }
 
+# newer_than <a> <b>: whether version a is newer than b, comparing major.minor.patch as numbers.
+newer_than() {
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    split(a, x, /[.+-]/); split(b, y, /[.+-]/)
+    for (i = 1; i <= 3; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 }
+    exit 1
+  }'
+}
+
 # --- main ---------------------------------------------------------------------------------------
 
 main() {
@@ -205,6 +215,10 @@ main() {
   asset_url=$(manifest_field "$tmp/manifest.json" "$PLATFORM_KEY" url)
   expected=$(manifest_field "$tmp/manifest.json" "$PLATFORM_KEY" sha256)
 
+  case "$version" in
+    [0-9]*.[0-9]*.[0-9]*) ;;
+    *) unavailable "the release manifest lists no release (version: '${version:-<none>}')" ;;
+  esac
   case "$tag" in aielia-v*) ;; *) unavailable "the release manifest lists no release (tag: '${tag:-<none>}')" ;; esac
   [ -n "$asset_url" ] || unavailable "release $tag has no binary for $PLATFORM_KEY"
   case "$expected" in
@@ -227,7 +241,15 @@ main() {
           say "aielia $installed is already installed at $target — up to date."
           exit 0
         fi
-        say "Upgrading aielia $installed → $version"
+        if newer_than "$installed" "$version"; then
+          if [ "$force" -ne 1 ]; then
+            say "aielia $installed at $target is newer than the published $version — leaving it. Re-run with --force to downgrade."
+            exit 0
+          fi
+          say "Downgrading aielia $installed → $version (--force)"
+        else
+          say "Upgrading aielia $installed → $version"
+        fi
         ;;
       *)
         if [ "$force" -ne 1 ]; then

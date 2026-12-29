@@ -74,7 +74,7 @@ describe('self-update part', () => {
 
   it('never replaces on any hash failure, and removes the temporary file', async () => {
     for (const [asset, sidecar, opts] of [
-      [undefined, undefined, {}], [H('b'), H('a'), {}], [H('a'), H('b'), {}], [H('a'), H('a'), { onDisk: H('c') }],
+      [H('b'), H('a'), {}], [H('a'), H('b'), {}], [H('a'), H('a'), { onDisk: H('c') }],
     ] as Array<[string | undefined, string | undefined, { onDisk?: string }]>) {
       const { files, calls } = fakeFiles(opts)
       const r = await run(manifestFetch(asset, sidecar), files)
@@ -82,6 +82,16 @@ describe('self-update part', () => {
       expect(calls.some((c) => c.startsWith('replace'))).toBe(false)
       expect(calls).toContain('remove /bin/app.update.tmp')
       expect(r.logs.at(-1)).toMatch(/^Update failed: /)
+    }
+  })
+
+  it('never falls back to the sidecar when the manifest leaves the hash out, and downloads nothing', async () => {
+    for (const sidecar of [H('a'), undefined]) {
+      const { files, calls } = fakeFiles()
+      const r = await run(manifestFetch(undefined, sidecar), files)
+      expect(r.code).toBe(1)
+      expect(calls).toEqual([])
+      expect(r.logs.at(-1)).toContain('has no checksum for linux-x64')
     }
   })
 

@@ -6,7 +6,8 @@
  *
  * The checks that protect the user are exact and unconditional: every manifest and asset URL must be https (and a
  * redirect must not end on http); the binary is verified against the manifest's hash (a different origin than the
- * binary) and the sidecar file is a cross-check; the file is re-hashed from disk before it is installed; no checksum
+ * binary) and the sidecar file is a cross-check (a manifest entry without a hash is refused; only the release-list
+ * fallback relies on the sidecar alone); the file is re-hashed from disk before it is installed; no checksum
  * means no install; a failed run removes the temporary file and leaves the old binary alone.
  */
 
@@ -388,6 +389,8 @@ export async function runUpdate(input: RunUpdateInput): Promise<number> {
   }
   try {
     if (input.assetUrlPrefix !== undefined) assertAssetUrlUnder(asset.url, input.assetUrlPrefix)
+    // A manifest that leaves a hash out must not downgrade the check to the sidecar, which sits beside the binary.
+    if (release.source === 'manifest' && !asset.sha256) throw new Error(`The release manifest has no checksum for ${key} — refusing to install`)
   } catch (err) {
     log(`Update failed: ${(err as Error).message}`)
     return 1

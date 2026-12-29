@@ -128,6 +128,22 @@ for (const shell of SHELLS) describe.skipIf(!supported)(`install.sh under ${shel
     expect(spawnSync('ls', ['-A', installDir], { encoding: 'utf8' }).stdout.trim()).toBe('aielia')
   })
 
+  it('does not downgrade a newer aielia without --force (10 is newer than 9)', async () => {
+    mkdirSync(installDir, { recursive: true })
+    writeFileSync(target(), fakeBinary('0.10.0'))
+    chmodSync(target(), 0o755)
+    publish({ version: '0.9.0' })
+    const kept = await run()
+    expect(kept.code).toBe(0)
+    expect(kept.out).toContain('newer than the published 0.9.0')
+    expect(installedVersion()).toBe('0.10.0')
+
+    const forced = await run(['--force'])
+    expect(forced.code).toBe(0)
+    expect(forced.out).toContain('Downgrading aielia 0.10.0 → 0.9.0')
+    expect(installedVersion()).toBe('0.9.0')
+  })
+
   it('rejects a checksum mismatch against the manifest and installs nothing', async () => {
     publish({ manifestSha: 'a'.repeat(64) })
     const r = await run()

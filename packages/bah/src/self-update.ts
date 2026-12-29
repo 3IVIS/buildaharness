@@ -17,6 +17,8 @@ import { BAH_VERSION } from './version.js'
 export const MANIFEST_URL = 'https://buildaharness.com/bah/latest.json'
 export const RELEASES_API_URL = 'https://api.github.com/repos/3IVIS/buildaharness/releases?per_page=50'
 export const RELEASE_TAG_PREFIX = 'bah-v'
+/** The only place `bah update` installs a binary from: this repository's GitHub releases. */
+export const ASSET_URL_PREFIX = 'https://github.com/3IVIS/buildaharness/releases/download/'
 const ASSET_PREFIX = 'bah-'
 const WORDING = { appName: 'bah', npmHint: 'npm update -g @buildaharness/bah' }
 
@@ -24,6 +26,8 @@ export interface SelfUpdateOptions {
   fetchFn?: typeof fetch
   manifestUrl?: string
   releasesApiUrl?: string
+  /** Defaults to `ASSET_URL_PREFIX`. Tests with a mock server name theirs; nothing else (no env, no config) sets it. */
+  assetUrlPrefix?: string
   /** Test only: permit http:// URLs (a local mock server). */
   allowInsecureHttp?: boolean
   now?: () => number
@@ -55,6 +59,7 @@ export function runUpdateCommand(input: SelfUpdateOptions = {}): Promise<number>
     releasesApiUrl: input.releasesApiUrl ?? RELEASES_API_URL,
     tagPrefix: RELEASE_TAG_PREFIX,
     assetPrefix: ASSET_PREFIX,
+    assetUrlPrefix: input.assetUrlPrefix ?? ASSET_URL_PREFIX,
     dryRun: input.dryRun,
     files: createNodeUpdateFiles(),
     cache: createFileUpdateCache(input.dataDir ?? join(homedir(), '.buildaharness', 'bah')),

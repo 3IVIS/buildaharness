@@ -9,7 +9,7 @@
 # (or $env:AIELIA_INSTALL_DIR\aielia.exe), then adds that directory to the *user* PATH.
 #
 # Idempotent: re-running upgrades in place, or says "already up to date". Refuses to overwrite an
-# unrelated file at the target path unless $env:AIELIA_FORCE = '1' (the `irm | iex` form can't take
+# unrelated file at the target path, or to downgrade a newer aielia, unless $env:AIELIA_FORCE = '1' (the `irm | iex` form can't take
 # parameters, so --force's equivalent is an environment variable).
 # HTTPS only; hard-fails on any other scheme, and the binary is only downloaded from this project's
 # GitHub releases, whatever the manifest says (test-only: $env:AIELIA_INSTALL_ALLOW_INSECURE = '1'
@@ -91,6 +91,7 @@ function Install-Aielia {
   $tag = [string]$manifest.tag
   $version = [string]$manifest.version
   if (-not $tag.StartsWith('aielia-v')) { Write-Unavailable "the release manifest lists no release (tag: '$tag')"; return }
+  if ($version -notmatch '^\d+\.\d+\.\d+') { Write-Unavailable "the release manifest lists no release (version: '$version')"; return }
   $asset = $manifest.assets.$platformKey
   if (-not $asset -or -not $asset.url) { Write-Unavailable "release $tag has no binary for $platformKey"; return }
   $expected = ([string]$asset.sha256).ToLowerInvariant()
@@ -108,7 +109,13 @@ function Install-Aielia {
         Write-Host "aielia $installed is already installed at $target - up to date."
         return
       }
-      Write-Host "Upgrading aielia $installed -> $version"
+      $newer = [version](($installed -split '[-+]')[0]) -gt [version](($version -split '[-+]')[0])
+      if ($newer -and -not $force) {
+        Write-Host "aielia $installed at $target is newer than the published $version - leaving it. Set `$env:AIELIA_FORCE = '1' and re-run to downgrade."
+        return
+      }
+      $verb = if ($newer) { 'Downgrading' } else { 'Upgrading' }
+      Write-Host "$verb aielia $installed -> $version"
     } elseif (-not $force) {
       throw "$target already exists and is not an aielia binary. Set `$env:AIELIA_FORCE = '1' and re-run to replace it."
     } else {
