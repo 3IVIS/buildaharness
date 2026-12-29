@@ -282,7 +282,7 @@ CHAT_UI_BASE=/write/ npm run build:write --workspace=packages/chat-ui   # output
 
 - **Own key:** like `/chat`, the visitor brings an Anthropic, OpenAI, OpenRouter or DeepSeek key. It is kept in this browser (localStorage); articles are kept in IndexedDB (`aielia-write`).
 - **What it does:** the text is ordinary Markdown. The page tracks sections, claims and their sources, reviewer comments you paste into the chat, and corrections you state ("the re-run gives 41 ms"). The assistant changes the text only as suggestions you accept. Publishing is always allowed and freezes a dated snapshot that records what was still open.
-- **Settings tab:** remember comments and corrections from chat (on), check by itself after you stop typing (off), and a spending cap in dollars that stops all model calls once reached.
+- **Settings tab:** remember comments and corrections from chat (on), check by itself after you stop typing (off), and a spending cap in dollars: no new model call starts once it is reached.
 - **Shared code:** everything that is not rendering lives in `packages/aielia/src/writer/` (exported from `@buildaharness/aielia`). Design: `plans/aielia_write_plan.html` and `plans/aielia_write_article_model_plan.html` (private repo).
 - **Deploy:** `.github/workflows/deploy-write.yml` publishes to `myaielia.com/write`, on a push to main that touches the packages it is built from, or by hand.
 

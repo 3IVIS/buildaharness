@@ -78,11 +78,14 @@ export function nodeFsBackend(options: { privateRoots?: string[] } = {}): FsBack
     async stat(path) {
       try {
         const info = await stat(path)
-        return { isDirectory: info.isDirectory(), size: info.size }
+        return { isDirectory: info.isDirectory(), size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, mode: info.mode & 0o7777 }
       } catch (err) {
         if (isEnoent(err)) return undefined
         throw err
       }
+    },
+    async chmod(path, mode) {
+      await chmod(path, mode)
     },
     async rename(from, to) {
       await rename(from, to)

@@ -61,6 +61,37 @@ between the question and the yes.
 [Examples for LangGraph.js, Vercel AI SDK, Mastra and MCP](https://github.com/3IVIS/buildaharness/tree/main/examples/approval) ·
 [Source](https://github.com/3IVIS/buildaharness). Public alpha.
 
+## What the safety parts guarantee, and where they stop
+
+**Approval.** An approval runs at most once, and only what was fingerprinted. `fileWriteKind` checks the file again just
+before writing, and two approvals for one file take turns (also when one names it through a link). That last part holds
+within one process: pass `fileWriteKind` a `lock` (`createFileLock`, `webLocksClaim`) to cover other tabs or processes.
+Another program that edits a file in the instant between the check and the write is not seen.
+
+**Spending cap** (`withSpendCap`, `createCappedClient`). No call starts once the cap is reached. A call already running is
+not cut short, so the total can end above the cap. Before a call starts, room is held for it (the size of the request plus
+`maxTokens`, or 4096, and at least the dearest call so far); calls run side by side only when all of them fit, and
+otherwise wait. The overshoot is therefore what running calls cost beyond what was held for them. A call that runs tools
+for the model (`onToolExecute`) does not make the calls its tools make wait. A call that throws before reporting anything
+is not counted, although a provider may bill it. Prices come from a table that can be out of date.
+The total is added to the stored one, and after a failed save no further capped call starts until saving works (an amount
+never saved is lost if the process ends). Across tabs the browser's Web Locks are used. **Separate Node processes on one
+store need `SpendStore.withLock`**: without it two saves at the same moment can lose one, and calls running in different
+processes or tabs do not hold room against each other.
+
+**Undo** covers the text of files, up to 1 MB each and 2000 files. A command's other changes are listed as not undoable,
+not undone: ignored files and folders, `.git`, `node_modules`, `build` and the like, binary and large files, permission
+changes, and empty folders made or removed. A folder with more than 2000 entries (or a large file on a backend without file
+times) is listed as not tracked. Links that point inside the workspace are treated as the files they lead to, and folders a
+command creates can be left behind, empty. Ownership, extended attributes, effects outside the workspace (network,
+processes) and a truncated walk (nothing is offered then) are not undone. Permissions of a removed file come back only
+where the backend has `chmod`. An unfinished change left by a stopped process can be undone at once if all of it was
+written, and otherwise after ten minutes (`abandonedAfterMs`). The log holds earlier file contents.
+
+**Outside text.** `wrapUntrusted` marks text as data and neutralises its own closing tag, including spellings with
+invisible or full-width characters (not look-alike letters from other alphabets). It is a signal to the model, not a
+barrier: a model can still follow instructions inside it. Nothing is wrapped by itself; the app wraps what it reads.
+
 ## FlowSpec execution
 
 `FlowRuntime` walks a `FlowGraph` (nodes + edges from a canvas-authored
@@ -274,6 +305,15 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 | `/testkit`, `/plan-viewer/testkit` | scripted model and test stores; sample plans for a plan viewer |
 
 ## Release notes
+
+**Unreleased.** Safety fixes; no export was removed. Under a spending cap, calls made side by side can now wait for each
+other, and are refused (`SpendBusyError`) after ten minutes of waiting or (`SpendNotSavedError`) while the total cannot be
+saved. A meter adds to the stored total instead of replacing it, and `SpendStore` takes an optional `withLock`. A listed
+model id no longer prices a longer name (`gpt-4o-audio-preview` is counted at the highest price). Snapshots report many more
+changes as not undoable, read excluded folders (up to a limit) and restore permissions where the backend has the optional
+`chmod` and reports `mode`. `Subject.write` receives `from`. Change records carry `seq`, and another instance's unfinished
+record is left alone for ten minutes. A workspace root of `.` now keeps paths inside it. `wrapUntrusted` neutralises
+disguised closing tags.
 
 **0.5.2** (same dependencies as 0.5.1). No export was removed. The default OpenAI model is now `gpt-6-luna`: `gpt-5-mini` was shut down on 2026-12-11, so every earlier version fails on that default. A spending cap now counts a client that reports no usage, from the size of the request and reply (marked as estimated), so it may stop where it did not before. Added: connecting an OpenRouter key by sign-in, long documents (the passages that matter for a question), telling tracking images from other images in mail, and the type files load under `nodenext`.
 

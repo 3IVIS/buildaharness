@@ -51,7 +51,7 @@ export function fileLogStore(fs: FsBackend, dir: string, opts: FileLogOptions): 
       const r = await get(m[1]!)
       if (r) out.push(r)
     }
-    return out.sort((a, b) => a.at.localeCompare(b.at)) // oldest first
+    return out.sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || a.at.localeCompare(b.at)) // oldest first
   }
   function locked<T>(work: () => Promise<T>): Promise<T> {
     const run = (queues.get(fs) ?? Promise.resolve()).then(work)
@@ -63,6 +63,8 @@ export function fileLogStore(fs: FsBackend, dir: string, opts: FileLogOptions): 
     put: (record) => locked(async () => {
       await fs.mkdir(dir)
       await fs.writeTextFile(path(record.actionId), JSON.stringify(opts.encode ? opts.encode(record) : record))
+      // A record holds earlier content of files that may have been private: owner only, where the backend can say so.
+      await fs.chmod?.(path(record.actionId), 0o600).catch(() => undefined)
       // Pruning is tidying: it must not stop the change that is about to happen.
       try {
         let left = (await all()).length

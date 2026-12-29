@@ -1,5 +1,6 @@
 // Files of a workspace as things that can be changed, logged and undone. Browser-safe: all I/O goes through FsBackend.
-import type { FsBackend } from '../memory/fs-backend'
+import type { FsBackend, FsStat } from '../memory/fs-backend'
+import { sha256Hex } from './canonical'
 import type { ChangeEntry, Subject } from './change-log'
 import { assertRealPathInWorkspace, resolveInWorkspace } from './workspace-path'
 
@@ -19,15 +20,29 @@ export function fileSubject(fs: FsBackend, root: string): Subject<string> {
       if (content !== undefined && looksBinary(content)) throw new Error(`${id} is not a text file: its content cannot be captured`)
       return content ?? null
     },
+    async modeOf(id) {
+      return (await fs.stat?.(await inside(id)))?.mode
+    },
     async write(changes) {
-      const out: { id: string; error?: string }[] = []
-      for (const { id, to } of changes) {
+      const out: { id: string; error?: string; untouched?: boolean }[] = []
+      for (const change of changes) {
+        const { id, to, from, mode } = change
         try {
           const path = await inside(id)
+          // Read again straight before the write: an edit made since the caller checked (while another file of the same
+          // change was being written, say) is not overwritten.
+          if (from !== undefined) {
+            const now = (await fs.readTextFile(path)) ?? null
+            if (now !== from && now !== to) {
+              out.push({ id, error: 'changed since it was checked', untouched: true })
+              continue
+            }
+          }
           if (to === null) await fs.removeFile(path)
           else {
             await fs.mkdir(path.slice(0, path.lastIndexOf('/')) || '/')
             await fs.writeTextFile(path, to)
+            if (mode !== undefined) await fs.chmod?.(path, mode)
           }
           out.push({ id })
         } catch (e) {
@@ -69,18 +84,21 @@ export const SNAPSHOT_EXCLUDED_DIRS = [
 
 export interface WorkspaceSnapshot {
   files: Map<string, string>
-  skipped: { path: string; reason: string; size?: number }[]
+  /** `signature` changes when the file does (size, times, permissions and, for a small file, its content); absent where nothing can be told. */
+  skipped: { path: string; reason: string; size?: number; signature?: string }[]
+  /** Permission bits of the captured files, where the backend gives them. */
+  modes?: Map<string, number>
+  /** The walked folders, with their permission bits where known. */
+  dirs?: Map<string, number | undefined>
+  /** Paths where a change would not be seen (a folder too large to check, a large file on a backend with no file times). */
+  untracked?: string[]
   truncated: boolean
   truncationReason?: string
   /**
-   * A cheap, non-recursive immediate-child-name listing taken once per
-   * excluded directory encountered, keyed by that directory's path. Excluded directories are
-   * never walked into (that's the whole point — see SNAPSHOT_EXCLUDED_DIRS's doc comment),
-   * so there is no per-file record of their contents to diff. This one-level signature is the
-   * cheapest available signal that lets diffSnapshots notice "something was added to or removed
-   * from node_modules/ directly" without paying to walk its full subtree. It's necessarily
-   * best-effort — a content-only change to a file already inside an excluded directory, or a
-   * change nested more than one level deep inside it, isn't detected by this signature alone.
+   * One signature per excluded directory, keyed by its path. Nothing inside is captured, but the folder is walked (up to
+   * SNAPSHOT_EXCLUDED_MAX_ENTRIES entries) for names, sizes, times and permissions, so that a change inside it is reported
+   * as one that cannot be undone. A folder beyond the limit is listed in `untracked`. The app's own bookkeeping folders are
+   * compared by their top-level names only.
    */
   excludedDirSignatures: Map<string, string>
 }
@@ -119,7 +137,74 @@ function matchesGitignore(name: string, patterns: RegExp[]): boolean {
   return patterns.some((pattern) => pattern.test(name))
 }
 
+/** How many entries of excluded folders are checked for changes: in one folder, and in all of them together. */
+export const SNAPSHOT_EXCLUDED_MAX_ENTRIES = 2000
+const EXCLUDED_TOTAL_MAX_ENTRIES = 8000
+/** The app's own folders: they change as it works. */
+const OWN_DIRS = ['.pending-actions', '.undo-log', '.changes']
+
+/** What tells whether a file that is not captured has changed. Undefined: nothing does. Reads a small file when `hash` is set or there are no file times. */
+async function signatureOf(backend: FsBackend, path: string, info: FsStat, hash: boolean): Promise<string | undefined> {
+  const timed = info.mtimeMs !== undefined
+  let content = ''
+  if (info.size <= SNAPSHOT_MAX_FILE_BYTES && (hash || !timed)) {
+    try {
+      content = await sha256Hex((await backend.readTextFile(path)) ?? '')
+    } catch {
+      if (!timed) return undefined
+    }
+  } else if (!timed) return undefined
+  return [info.size, info.mtimeMs, info.ctimeMs, info.mode, content].join(':')
+}
+
+async function excludedSignature(state: WalkState, root: string): Promise<{ signature: string; complete: boolean }> {
+  const { backend } = state
+  const lines: string[] = []
+  let complete = true
+  let left = SNAPSHOT_EXCLUDED_MAX_ENTRIES
+  const visit = async (dir: string): Promise<void> => {
+    const names = [...(await backend.readDir(dir))].sort()
+    const realDir = backend.realpath ? await backend.realpath(dir) : undefined
+    for (const name of names) {
+      if (left <= 0 || state.excludedLeft <= 0) {
+        complete = false
+        return
+      }
+      left--
+      state.excludedLeft--
+      const path = `${dir}/${name}`
+      try {
+        // a link is recorded by where it leads, never followed
+        const real = backend.realpath ? await backend.realpath(path) : undefined
+        if (real !== undefined && real !== `${realDir}/${name}`) {
+          lines.push(`${path}>${real}`)
+          continue
+        }
+        const info = await backend.stat!(path)
+        if (!info) continue
+        if (info.isDirectory) {
+          lines.push(`${path}/${info.mode}`)
+          await visit(path)
+          continue
+        }
+        const signature = await signatureOf(backend, path, info, false)
+        if (signature === undefined) complete = false
+        lines.push(`${path}:${signature}`)
+      } catch {
+        lines.push(`${path}?`)
+      }
+    }
+  }
+  try {
+    await visit(root)
+  } catch {
+    complete = false
+  }
+  return { signature: lines.join('\n'), complete }
+}
+
 interface WalkState {
+  excludedLeft: number
   snapshot: WorkspaceSnapshot
   gitignorePatterns: RegExp[]
   fileCount: number
@@ -134,7 +219,7 @@ async function walk(backend: FsBackend, dir: string, state: WalkState): Promise<
   for (const name of names) {
     if (state.snapshot.truncated) return
     const path = `${dir}/${name}`
-    let info: { isDirectory: boolean; size: number } | undefined
+    let info: FsStat | undefined
     // backend.stat follows symlinks, so without this a link inside the workspace pointing outside it
     // would have its target's files read and copied into the undo log (and a link loop would be
     // walked until ELOOP). Anything that resolves outside the workspace is skipped, never read.
@@ -142,7 +227,7 @@ async function walk(backend: FsBackend, dir: string, state: WalkState): Promise<
       try {
         const real = await state.backend.realpath(path)
         if (real !== state.realRoot && !real.startsWith(`${state.realRoot}/`)) {
-          state.snapshot.skipped.push({ path, reason: 'symlink resolving outside the workspace' })
+          state.snapshot.skipped.push({ path, reason: 'symlink resolving outside the workspace', signature: real })
           continue
         }
       } catch {
@@ -168,14 +253,20 @@ async function walk(backend: FsBackend, dir: string, state: WalkState): Promise<
       const isExcludedByName = SNAPSHOT_EXCLUDED_DIRS.includes(name)
       const isExcludedByGitignore = matchesGitignore(name, state.gitignorePatterns)
       if (isExcludedByName || isExcludedByGitignore) {
-        const children = await backend.readDir(path)
-        state.snapshot.excludedDirSignatures.set(path, [...children].sort().join('\n'))
+        const children = [...(await backend.readDir(path))].sort().join('\n')
+        if (OWN_DIRS.includes(name)) state.snapshot.excludedDirSignatures.set(path, children)
+        else {
+          const deep = await excludedSignature(state, path)
+          state.snapshot.excludedDirSignatures.set(path, `${info.mode}\n${children}\n\n${deep.signature}`)
+          if (!deep.complete) state.snapshot.untracked!.push(path)
+        }
         state.snapshot.skipped.push({
           path,
           reason: isExcludedByName ? `inside default-excluded directory "${name}"` : 'directory matches .gitignore',
         })
         continue
       }
+      state.snapshot.dirs!.set(path, info.mode)
       await walk(backend, path, state)
       continue
     }
@@ -187,12 +278,17 @@ async function walk(backend: FsBackend, dir: string, state: WalkState): Promise<
     }
     state.fileCount++
 
+    const skip = async (reason: string): Promise<void> => {
+      const signature = await signatureOf(backend, path, info!, true)
+      if (signature === undefined) state.snapshot.untracked!.push(path)
+      state.snapshot.skipped.push({ path, reason, size: info!.size, signature })
+    }
     if (matchesGitignore(name, state.gitignorePatterns)) {
-      state.snapshot.skipped.push({ path, reason: 'matches .gitignore', size: info.size })
+      await skip('matches .gitignore')
       continue
     }
     if (info.size > SNAPSHOT_MAX_FILE_BYTES) {
-      state.snapshot.skipped.push({ path, reason: `exceeds the ${SNAPSHOT_MAX_FILE_BYTES}-byte snapshot size cap`, size: info.size })
+      await skip(`exceeds the ${SNAPSHOT_MAX_FILE_BYTES}-byte snapshot size cap`)
       continue
     }
 
@@ -200,15 +296,16 @@ async function walk(backend: FsBackend, dir: string, state: WalkState): Promise<
     try {
       content = await backend.readTextFile(path)
     } catch {
-      state.snapshot.skipped.push({ path, reason: 'could not read this file', size: info.size })
+      await skip('could not read this file')
       continue
     }
     if (content === undefined) continue // vanished between stat and read
     if (looksBinary(content)) {
-      state.snapshot.skipped.push({ path, reason: 'binary file, cannot capture safely', size: info.size })
+      await skip('binary file, cannot capture safely')
       continue
     }
     state.snapshot.files.set(path, content)
+    if (info.mode !== undefined) state.snapshot.modes!.set(path, info.mode)
   }
 }
 
@@ -224,7 +321,7 @@ async function walk(backend: FsBackend, dir: string, state: WalkState): Promise<
  * immediately with `truncated: true` rather than attempting an unreliable walk.
  */
 export async function workspaceSnapshot(backend: FsBackend, workspaceRoot: string): Promise<WorkspaceSnapshot> {
-  const snapshot: WorkspaceSnapshot = { files: new Map(), skipped: [], truncated: false, excludedDirSignatures: new Map() }
+  const snapshot: WorkspaceSnapshot = { files: new Map(), skipped: [], truncated: false, excludedDirSignatures: new Map(), modes: new Map(), dirs: new Map(), untracked: [] }
   if (!backend.stat) {
     return { ...snapshot, truncated: true, truncationReason: 'this backend does not support recursive directory snapshotting' }
   }
@@ -246,7 +343,7 @@ export async function workspaceSnapshot(backend: FsBackend, workspaceRoot: strin
       realRoot = undefined
     }
   }
-  await walk(backend, workspaceRoot, { snapshot, gitignorePatterns, fileCount: 0, realRoot, backend })
+  await walk(backend, workspaceRoot, { snapshot, gitignorePatterns, fileCount: 0, realRoot, backend, excludedLeft: EXCLUDED_TOTAL_MAX_ENTRIES })
   return snapshot
 }
 
@@ -292,7 +389,7 @@ export function diffSnapshots(before: WorkspaceSnapshot, after: WorkspaceSnapsho
   const afterSkippedByPath = new Map(after.skipped.map((s) => [s.path, s]))
   for (const [path, afterSkip] of afterSkippedByPath) {
     const beforeSkip = beforeSkippedByPath.get(path)
-    if (!beforeSkip || beforeSkip.size !== afterSkip.size) unsnapshottableChanges.add(path)
+    if (!beforeSkip || beforeSkip.size !== afterSkip.size || beforeSkip.signature !== afterSkip.signature) unsnapshottableChanges.add(path)
   }
   for (const [path] of beforeSkippedByPath) {
     if (!afterSkippedByPath.has(path) && !after.files.has(path)) unsnapshottableChanges.add(path)
@@ -301,6 +398,26 @@ export function diffSnapshots(before: WorkspaceSnapshot, after: WorkspaceSnapsho
   for (const [dirPath, afterSignature] of after.excludedDirSignatures) {
     if (before.excludedDirSignatures.get(dirPath) !== afterSignature) unsnapshottableChanges.add(dirPath)
   }
+  for (const dirPath of before.excludedDirSignatures.keys()) {
+    if (!after.excludedDirSignatures.has(dirPath)) unsnapshottableChanges.add(dirPath)
+  }
+  // Permissions alone: nothing is restored.
+  for (const [path, mode] of after.modes ?? []) {
+    const was = before.modes?.get(path)
+    if (was !== undefined && was !== mode && before.files.get(path) === after.files.get(path)) unsnapshottableChanges.add(path)
+  }
+  // Folders: files are put back with their folders, but an empty folder that was made or removed is not.
+  const emptyIn = (s: WorkspaceSnapshot, dir: string): boolean =>
+    ![...s.files.keys(), ...s.skipped.map((k) => k.path)].some((p) => p.startsWith(`${dir}/`))
+  for (const [dir, mode] of after.dirs ?? []) {
+    if (!before.dirs?.has(dir)) {
+      if (before.dirs && emptyIn(after, dir)) unsnapshottableChanges.add(dir)
+    } else if (before.dirs.get(dir) !== mode) unsnapshottableChanges.add(dir)
+  }
+  for (const dir of before.dirs?.keys() ?? []) {
+    if (after.dirs && !after.dirs.has(dir) && !after.excludedDirSignatures.has(dir) && emptyIn(before, dir)) unsnapshottableChanges.add(dir)
+  }
+  for (const path of [...(before.untracked ?? []), ...(after.untracked ?? [])]) unsnapshottableChanges.add(path)
 
   return { added, modified, deleted, unsnapshottableChanges: [...unsnapshottableChanges] }
 }
@@ -315,15 +432,20 @@ export function snapshotEntries(before: WorkspaceSnapshot, after: WorkspaceSnaps
     return { entries: [], notUndoable: [{ id: '.', reason: before.truncationReason ?? after.truncationReason ?? 'workspace too large to snapshot' }] }
   }
   const diff = diffSnapshots(before, after)
+  const untracked = new Set([...(before.untracked ?? []), ...(after.untracked ?? [])])
+  const mode = (id: string): { mode?: number } => {
+    const was = before.modes?.get(id)
+    return was === undefined ? {} : { mode: was }
+  }
   return {
     entries: [
       ...diff.added.map((id) => ({ id, before: null, after: after.files.get(id)! })),
       ...diff.modified.map((m) => (m.newContent === undefined
-        ? { id: m.path, before: m.previousContent, after: null, unchecked: true }
-        : { id: m.path, before: m.previousContent, after: m.newContent })),
-      ...diff.deleted.map((d) => ({ id: d.path, before: d.previousContent, after: null })),
+        ? { id: m.path, before: m.previousContent, after: null, unchecked: true, ...mode(m.path) }
+        : { id: m.path, before: m.previousContent, after: m.newContent, ...mode(m.path) })),
+      ...diff.deleted.map((d) => ({ id: d.path, before: d.previousContent, after: null, ...mode(d.path) })),
     ],
-    notUndoable: diff.unsnapshottableChanges.map((id) => ({ id, reason: 'changed, but its prior content was not captured' })),
+    notUndoable: diff.unsnapshottableChanges.map((id) => ({ id, reason: untracked.has(id) ? 'not tracked: a change here would not be seen' : 'changed, but its prior content was not captured' })),
   }
 }
 
@@ -342,7 +464,13 @@ export function shellUndoOutcome(before: WorkspaceSnapshot, after: WorkspaceSnap
     return { undoable: false, reason: before.truncationReason ?? after.truncationReason ?? 'workspace too large to snapshot' }
   }
   const diff = diffSnapshots(before, after)
-  return { undoable: true, ...diff, modified: diff.modified.map(({ path, previousContent }) => ({ path, previousContent })) }
+  // This shape keeps content only, so a file whose permissions would not come back is listed as well as restored.
+  const unrestored = [
+    ...diff.deleted.filter((d) => ![undefined, 0o644, 0o664].includes(before.modes?.get(d.path))),
+    ...diff.modified.filter((m) => before.modes?.get(m.path) !== after.modes?.get(m.path) && after.modes?.has(m.path)),
+  ].map((e) => e.path)
+  const unsnapshottableChanges = [...new Set([...diff.unsnapshottableChanges, ...unrestored])]
+  return { undoable: true, ...diff, unsnapshottableChanges, modified: diff.modified.map(({ path, previousContent }) => ({ path, previousContent })) }
 }
 
 /** The operations a revert performs, derived from one flat undo-log entry. */

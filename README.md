@@ -18,7 +18,7 @@
 
 An AI app that can act (move files, send mail, spend money) needs a layer around the model that decides what is
 allowed to happen next. That layer is a **harness**. Here it is a set of shared, tested parts: approval bound to
-the action a person was shown, undo, spend caps, untrusted-text handling, memory and verification. You can use
+the action a person was shown, undo, spend caps, untrusted-text handling, memory and verification. [What they guarantee and where they stop](packages/runtime/README.md#what-the-safety-parts-guarantee-and-where-they-stop). You can use
 them in a browser Studio, as libraries, or in front of an agent you already have.
 
 [![Aielia Chat asks before it sets three reminders, then lists what it did, each with Undo](docs/assets/chat-approval.gif)](https://myaielia.com/chat/)
@@ -34,7 +34,7 @@ thing the app can do, a marker wherever it asks a model, waits for your approval
 
 1. **Look around.** Switch sample apps, click a step, press **Check** to see what could go wrong, in plain words.
 2. **Add your model key** (OpenRouter, Anthropic, OpenAI or DeepSeek; [how to get one](https://buildaharness.com/get-a-key/openrouter)). It stays in the tab's memory: never stored, never in the address.
-3. **Run it on your own documents.** It asks before it changes anything, stops at your spending cap, and shows what happened.
+3. **Run it on your own documents.** It asks before it changes anything, starts no new model call once your spending cap is reached, and shows what happened.
 4. **Change it.** Describe an app or a change in words, or drag parts onto the canvas. Save it as one `.bah` file.
 
 Runs entirely in your browser tab. No accounts, sharing or hosted runs yet. [What works today and what does not](docs/platform/README.md).

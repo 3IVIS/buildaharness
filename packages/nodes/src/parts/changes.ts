@@ -162,7 +162,7 @@ export const changeParts = [
     description: 'Text files as a change-log subject, and snapshots of a workspace to see what a command changed, what undoing it needs (nothing when the walk was truncated; otherwise what to restore and remove, with the paths it could not capture listed), and the revert plan of a flat undo-log entry.',
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['fileSubject', 'workspaceSnapshot', 'diffSnapshots', 'snapshotEntries', 'shellUndoOutcome', 'revertPlanOf', 'looksBinary', 'SNAPSHOT_MAX_FILE_BYTES', 'SNAPSHOT_MAX_FILES', 'SNAPSHOT_EXCLUDED_DIRS'], types: ['WorkspaceSnapshot', 'WorkspaceDiff', 'ShellUndoOutcome', 'RevertPlan', 'RevertibleEntry'] },
+    implementation: { import: RUNTIME, exports: ['fileSubject', 'workspaceSnapshot', 'diffSnapshots', 'snapshotEntries', 'shellUndoOutcome', 'revertPlanOf', 'looksBinary', 'SNAPSHOT_MAX_FILE_BYTES', 'SNAPSHOT_MAX_FILES', 'SNAPSHOT_EXCLUDED_DIRS', 'SNAPSHOT_EXCLUDED_MAX_ENTRIES'], types: ['WorkspaceSnapshot', 'WorkspaceDiff', 'ShellUndoOutcome', 'RevertPlan', 'RevertibleEntry'] },
     operations: [
       { export: 'fileSubject', description: 'One text file per id under the root.', input: obj({ root: str }, ['root']), code: [code('fs', 'Files.', 'FsBackend')], returns: 'Subject' },
       { export: 'workspaceSnapshot', description: 'Capture the text files.', input: obj({ workspaceRoot: str }, ['workspaceRoot']), code: [code('backend', 'Files.', 'FsBackend')], returns: 'WorkspaceSnapshot' },
@@ -175,7 +175,7 @@ export const changeParts = [
     effects: effects('irreversible', ['files under the root, through the subject']),
     approval: 'caller',
     failure: closed('The subject reports a failed write per item and refuses a file that is not text. A snapshot too large, or a backend without stat, is marked truncated.', ['PathOutsideWorkspaceError']),
-    limits: 'Text only. Writing through the subject alone cannot be undone: use parts.change_log. The snapshot functions only read.',
+    limits: 'Text only: other changes (ignored and excluded folders, binary and large files, permissions, empty folders) are listed as not undoable. Writing through the subject alone cannot be undone: use parts.change_log. The snapshot functions only read.',
     docs: note('Change log and undo'),
   }),
   part({
