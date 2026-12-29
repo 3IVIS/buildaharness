@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { FsBackend } from '@buildaharness/runtime'
-import { applyPendingAction, discardPendingAction, executeFileTool, loadPendingAction, stagePendingAction } from '@buildaharness/aielia'
+import { applyPendingAction, classifyError, discardPendingAction, executeFileTool, loadPendingAction, stagePendingAction } from '@buildaharness/aielia'
 
 const invokeMock = vi.fn()
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }))
@@ -46,10 +46,10 @@ beforeEach(() => {
     if (command === 'discard_action') return void kept.delete(args.id!)
     const action = kept.get(args.id!)
     if (!action) throw `unknown_action: no staged action with id "${args.id}"`
-    if (!answer) throw 'The file was not written: it was declined in the system dialog.'
+    if (!answer) throw 'declined_by_user: You declined it in the system dialog, so the file was not written.'
     done.push(action)
     kept.delete(args.id!)
-    return action.kind === 'shell' ? { output: 'ran', exit_code: 0, timed_out: false } : null
+    return action.kind === 'shell' ? { output: 'ran', exit_code: 0, timed_out: false, duration_ms: 40 } : null
   })
 })
 
@@ -67,14 +67,16 @@ describe('approval owned by the host', () => {
   it('keeps the action pending when the user says no in the dialog', async () => {
     const { id } = await stagePendingAction(hosted, '/ws', { kind: 'write', path: 'a.txt', content: 'hi' })
     answer = false
-    await expect(applyPendingAction(hosted, '/ws', id)).rejects.toThrow('declined in the system dialog')
+    const error = await applyPendingAction(hosted, '/ws', id).catch((e: unknown) => e)
+    // Not "Something went wrong": the person is told what they did, and may be asked again.
+    expect(classifyError(error)).toEqual({ message: 'You declined it in the system dialog, so the file was not written.', retryable: true })
     expect(await loadPendingAction(hosted, '/ws', id)).toBeDefined()
     expect(done).toEqual([])
   })
 
   it('runs a command and an undo through the host', async () => {
     const shell = await stagePendingAction(hosted, '/ws', { kind: 'shell', command: 'ls', cwd: '/ws' })
-    expect(await applyPendingAction(hosted, '/ws', shell.id)).toMatchObject({ execution: { output: 'ran', exitCode: 0, timedOut: false } })
+    expect(await applyPendingAction(hosted, '/ws', shell.id)).toMatchObject({ execution: { output: 'ran', exitCode: 0, timedOut: false, durationMs: 40 } })
     const revert = await stagePendingAction(hosted, '/ws', { kind: 'revert', revertedEntryId: 'e1', restore: [{ path: 'a.txt', content: 'old' }], remove: ['b.txt'] })
     await applyPendingAction(hosted, '/ws', revert.id)
     expect(done[1]).toMatchObject({ kind: 'revert', restore: [{ path: 'a.txt', content: 'old' }], remove: ['b.txt'] })

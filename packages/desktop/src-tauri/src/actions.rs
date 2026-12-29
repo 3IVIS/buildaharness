@@ -176,8 +176,12 @@ pub struct Doing<'a, R> {
 
 const RUNS_CODE_NOTE: &str = "This changes a hidden or start-up file, which programs may run by themselves. It is always asked about.";
 
+/// How an error begins when the person said no in a system dialog; the page reads it (chat-ui's declined.ts) and shows the
+/// rest as it is, not as a failure.
+pub const DECLINED: &str = "declined_by_user: ";
+
 fn declined(what: &str) -> String {
-  format!("{what}: it was declined in the system dialog.")
+  format!("{DECLINED}You declined it in the system dialog, so {what}.")
 }
 
 /// Carries `action` out in the workspace `root`. A command is shown every time; a write or an undo is shown unless the user
@@ -191,7 +195,7 @@ pub fn carry_out<R>(state: &HostState, root: &str, action: &Action, doing: Doing
       let directory = host_settings::resolve_shell_cwd(root, cwd)?;
       let message = host_settings::shell_confirmation_message(command, &directory.to_string_lossy())?;
       if !(doing.confirm)("Run this command?", &message, "Run")? {
-        return Err(declined("The command was not run"));
+        return Err(declined("the command was not run"));
       }
       (doing.run)(command, &directory).map(Some)
     }
@@ -206,7 +210,7 @@ pub fn carry_out<R>(state: &HostState, root: &str, action: &Action, doing: Doing
           message = format!("{RUNS_CODE_NOTE}\n\n{message}");
         }
         if !(doing.confirm)("Write this file?", &message, "Write")? {
-          return Err(declined("The file was not written"));
+          return Err(declined("the file was not written"));
         }
       }
       write_file(&target, content)?;
@@ -225,7 +229,7 @@ pub fn carry_out<R>(state: &HostState, root: &str, action: &Action, doing: Doing
           message = format!("{RUNS_CODE_NOTE}\n\n{message}");
         }
         if !(doing.confirm)("Undo these changes?", &message, "Undo")? {
-          return Err(declined("Nothing was undone"));
+          return Err(declined("nothing was undone"));
         }
       }
       for (target, content) in restore {
@@ -328,9 +332,9 @@ mod tests {
     let state = HostState::load(dir.join("host")).unwrap();
     let action = write("sub/a.txt", "line one\nline two\n");
     let (result, asked) = run(&state, &root, &action, false);
-    assert!(result.unwrap_err().contains("declined"));
+    assert_eq!(result.unwrap_err(), "declined_by_user: You declined it in the system dialog, so the file was not written.");
     assert!(!dir.join("workspace/sub/a.txt").exists());
-    assert!(asked[0].contains("sub/a.txt") && asked[0].contains("(new file)") && asked[0].contains("| line one\n| line two"), "{}", asked[0]);
+    assert!(asked[0].replace('\\', "/").contains("sub/a.txt") && asked[0].contains("(new file)") && asked[0].contains("| line one\n| line two"), "{}", asked[0]);
     let (result, _) = run(&state, &root, &action, true);
     assert_eq!(result, Ok(None));
     assert_eq!(fs::read_to_string(dir.join("workspace/sub/a.txt")).unwrap(), "line one\nline two\n");

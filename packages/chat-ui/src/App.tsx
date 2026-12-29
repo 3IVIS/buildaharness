@@ -467,6 +467,8 @@ const COMPOSER_KEY = 'composer:chat'
 /** The words of the fact a memory list's number stands for, to name it in a question. */
 const factText = (facts: readonly { text: string }[] | undefined, selector: string): string => facts?.[Number(selector) - 1]?.text ?? 'this fact'
 
+const SHELL_DECLINED = 'You declined shell commands in the system dialog, so they stay off.'
+
 export function App(): React.JSX.Element {
   // The in-page questions (the desktop webview's window.confirm cannot be relied on), styled as on the other screens.
   return <DialogProvider><ChatApp /></DialogProvider>
@@ -497,6 +499,8 @@ function ChatApp(): React.JSX.Element {
   const [editing, setEditing] = useState(false)
   // A short confirmation after Undo (the removed exchange just vanishes from the screen, which read as "nothing happened"); clears itself.
   const [undoNotice, setUndoNotice] = useState<string | null>(null)
+  // Said when the person turns down "Allow shell commands": the setting goes back off, which would otherwise look like nothing happened.
+  const [shellNotice, setShellNotice] = useState<string | null>(null)
   const [appVersion, setAppVersion] = useState<string | undefined>(undefined)
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceInfo | undefined>(undefined)
   const [live, dispatchLive] = useReducer(liveTurnReducer<AssistantProgress, AssistantToolStep>, undefined, initialLiveTurn<AssistantProgress, AssistantToolStep>)
@@ -1208,11 +1212,13 @@ function ChatApp(): React.JSX.Element {
   }
 
   /** Shows what the host allows; a declined shell request also turns the setting off, so it is not asked again at every start. */
-  const applyDesktopHost = (host: DesktopHost): void =>
+  const applyDesktopHost = (host: DesktopHost): void => {
+    setShellNotice(host.shellDeclined ? SHELL_DECLINED : null)
     applyHostAnswer<WorkspaceInfo>(
       { setWorkspace: setActiveWorkspace, switchShellOff: () => { setConfig((prev) => ({ ...prev, enableShell: false })); void configStoreRef.current?.save({ enableShell: false }) } },
       host,
     )
+  }
 
   useEffect(() => {
     if (!isTauri()) return
@@ -1238,6 +1244,7 @@ function ChatApp(): React.JSX.Element {
     let connectFailure = false
     const turnSession = sessionIdRef.current
     let answered = false
+    setShellNotice(null)
     // A message is noted until it is answered; an answer to a card has its own record.
     const ended = pendingActionId || pendingClarificationId || planApprovalId
       ? undefined
@@ -2022,6 +2029,7 @@ function ChatApp(): React.JSX.Element {
           </div>
         )}
         {undoNotice && <div className="app__notice" role="status">{undoNotice}</div>}
+        {shellNotice && <div className="app__notice" role="status">{shellNotice}</div>}
         {editing && (
           <div className="app__editing" role="status">
             Editing your last message: sending replaces it and its reply. <button type="button" className="write__link" onClick={() => { cancelEdit(); composerRef.current?.focus() }}>Cancel</button>

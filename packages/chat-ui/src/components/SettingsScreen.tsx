@@ -5,7 +5,7 @@ import { Hint } from '../shared-ui/Hint'
 import { KeyLockSettings } from '../shared-ui/KeyLockSettings'
 import { keyLock } from '../shared-ui/key-lock'
 import { editedSecret, selectStored } from '../stored-secret'
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { Fragment, useEffect, useReducer, useRef, useState } from 'react'
 import { useDraft } from '../shared-ui/drafts'
 import { startFailure } from '../shared-ui/safe-storage'
 import { createWebTools } from '../web-context'
@@ -209,6 +209,11 @@ function HealthList({ checks }: { checks: DoctorCheck[] | null }): React.JSX.Ele
     </ul>
   )
 }
+/** A folder path that wraps after a `/` or `\` rather than in the middle of a name. The text itself is unchanged. */
+function breakAtSeparators(path: string): React.ReactNode {
+  return path.split(/(?<=[\\/])/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)
+}
+
 export function SettingsScreen({
   config,
   overriddenKeys,
@@ -616,7 +621,7 @@ export function SettingsScreen({
             <FieldRow label="Directory">
               <div className="settings__workspace-row">
                 <span className="settings__workspace-path">
-                  {pickedWorkspace ?? (activeWorkspace ? (activeWorkspace.chosen ? activeWorkspace.root : `${activeWorkspace.root} (default)`) : form.workspaceRoot) ?? '(default folder)'}
+                  {breakAtSeparators(pickedWorkspace ?? (activeWorkspace ? (activeWorkspace.chosen ? activeWorkspace.root : `${activeWorkspace.root} (default)`) : form.workspaceRoot) ?? '(default folder)')}
                 </span>
                 <button type="button" onClick={handlePickWorkspace} disabled={disabled}>Choose…</button>
               </div>

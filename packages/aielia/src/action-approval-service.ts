@@ -180,13 +180,11 @@ export class ActionApprovalService {
         const owner = (w.backend as HostedFsBackend).actionHost
         const host = owner && {
           ...owner,
+          // The host's own measure: this call also waits for the person to answer its confirmation.
           execute: async (actionId: string) => {
-            const startedAt = Date.now()
-            try {
-              return await owner.execute(actionId)
-            } finally {
-              durationMs = Date.now() - startedAt
-            }
+            const result = await owner.execute(actionId)
+            durationMs = result?.durationMs
+            return result
           },
         }
         const applied = await applyPendingAction(w.backend, w.root, id, {

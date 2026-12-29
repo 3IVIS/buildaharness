@@ -120,4 +120,14 @@ describe('SetupWizard: your own server', () => {
     await user.click(screen.getByRole('button', { name: 'Start' }))
     expect(onComplete).toHaveBeenCalledWith({ llmBackend: 'local', localUrl: 'http://localhost:11434/v1', model: 'llama3.1' })
   })
+
+  it('says the person declined the endpoint, not that the server did not answer', async () => {
+    const user = userEvent.setup()
+    const said = 'You declined sending to http://localhost:11434 in the system dialog, so nothing was sent.'
+    render(<SetupWizard isDesktop onComplete={async () => {}} onSkip={() => {}} listModels={async () => { throw new Error(said) }} />)
+    await user.click(screen.getByRole('button', { name: /Local or other server/ }))
+    await user.click(screen.getByRole('button', { name: 'Find models' }))
+    expect(await screen.findByText(said)).toBeDefined()
+    expect(screen.queryByText(/No answer from that address/)).toBeNull()
+  })
 })

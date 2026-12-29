@@ -110,7 +110,8 @@ export function fileWriteKind(fs: FsBackend, root: string, opts: {
 
 export interface ShellPayload { command: string; cwd: string }
 /** Combined output, truncated by the executor. A non-zero exit is a result, not a failure. */
-export interface ShellExecutionResult { output: string; exitCode: number | null; timedOut: boolean }
+/** `durationMs`: how long the command itself ran, from a host that asks the person first (its call also waits for the answer). */
+export interface ShellExecutionResult { output: string; exitCode: number | null; timedOut: boolean; durationMs?: number }
 
 /** `execute` throws NotAppliedError when it knows the command never started; any other throw counts as "may have run". */
 export function shellKind(
