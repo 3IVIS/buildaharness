@@ -54,8 +54,10 @@ right fingerprint: applied
 same one again:    refused unknown
 ```
 
-The fingerprint covers the action's kind, its payload and `basis`: put into `basis` any outside state that must not change
-between the question and the yes.
+The fingerprint covers the action's kind, its payload, `basis` and what was shown (summary, details, warnings,
+reversibility and items): put into `basis` any outside state that must not change between the question and the yes, and
+keep the preview's words stable (no clock or random id), or it can never be approved. (0.5.x covers kind, payload and
+`basis` only.)
 
 [Developer guide](https://buildaharness.com/build) · [Part catalogue](https://buildaharness.com/parts) ·
 [Examples for LangGraph.js, Vercel AI SDK, Mastra and MCP](https://github.com/3IVIS/buildaharness/tree/main/examples/approval) ·
@@ -306,7 +308,21 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 
 ## Release notes
 
-**Unreleased.** Safety fixes; no export was removed. Under a spending cap, calls made side by side can now wait for each
+**Next release** (not published yet). **Behaviour change in approval:** the fingerprint now also covers what was shown (`summary`,
+`details`, `warnings`, `reversible`, `items`), so `approve` answers `refused: changed`, with the new preview, when any of them
+differs. Item and warning order do not matter; a listed item that has gone is still tolerated and a new one is still not applied,
+as long as the other words are unchanged. What to check:
+
+- A `preview` whose words change by themselves (a relative time, a clock, a random id) is now refused every time. Make it stable.
+- A preview that words `summary` or `details` from its item list is asked again when an item goes.
+- Fingerprints kept from 0.5.x no longer match (except `trusted_by_conversation` records, which are unchanged): read the record
+  again with `get` or `list`, show it, and approve with that fingerprint.
+- `SendCoordinator`'s fingerprint now also carries the warnings shown with the message.
+  A warning that changed or went away needs a new approval.
+- Fixed: a draft on the thread (one left by a send that failed) no longer counts its recipients as part of the thread, so the
+  "was not on this thread" warning stays.
+
+Also in this release, safety fixes; no export was removed. Under a spending cap, calls made side by side can now wait for each
 other, and are refused (`SpendBusyError`) after ten minutes of waiting or (`SpendNotSavedError`) while the total cannot be
 saved. A meter adds to the stored total instead of replacing it, and `SpendStore` takes an optional `withLock`. A listed
 model id no longer prices a longer name (`gpt-4o-audio-preview` is counted at the highest price). Snapshots report many more

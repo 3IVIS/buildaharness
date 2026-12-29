@@ -112,4 +112,24 @@ describe('one staged message is sent at most once', () => {
     expect(calls).toBe(2)
     expect(c.status(s.id)).toBe('sent')
   })
+
+  it('a warning that changed since it was shown needs the new token, however often the old one is given', async () => {
+    const provider = new FakeEmailProvider(generateSyntheticMailbox({ seed: 3, perCategory: 1 }))
+    const threadId = (await provider.listMessages('fld-inbox', { limit: 1 })).items[0]!.threadId
+    const getThread = provider.getThread.bind(provider)
+    let empty = false
+    // With nobody known on the thread, every recipient earns the warning.
+    provider.getThread = async (id) => (empty ? { ...(await getThread(id)), messages: [] } : getThread(id))
+    const c = new SendCoordinator(provider)
+    const s = await c.stage({ ...msg(), threadId })
+    empty = !s.warnings.length
+    if (!empty) provider.getThread = async (id) => ({ ...(await getThread(id)), messages: [{ ...(await getThread(id)).messages[0]!, from: { address: s.message.to[0]!.address }, to: [], cc: [] }] })
+    const e = (await c.approve(s.id, s.fingerprint).catch((x) => x)) as EmailSendError
+    expect(e.code).toBe('needs_reapproval')
+    expect(e.staged!.fingerprint).not.toBe(s.fingerprint)
+    expect(e.staged!.warnings).not.toEqual(s.warnings)
+    await expect(c.approve(s.id, s.fingerprint)).rejects.toMatchObject({ code: 'needs_reapproval' })
+    await c.approve(s.id, e.staged!.fingerprint)
+    expect(c.status(s.id)).toBe('sent')
+  })
 })

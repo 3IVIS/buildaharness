@@ -88,7 +88,8 @@ export async function offThreadRecipients(provider: SendingProvider, m: StagedMe
   if (!m.threadId) return []
   const { messages } = await provider.getThread(m.threadId)
   const known = new Set<string>()
-  for (const msg of messages) for (const a of [msg.from, ...msg.to, ...msg.cc]) known.add(norm(a.address))
+  // Not a draft: an unsent one (ours, left by a send that failed) would make its own recipients look like part of the thread.
+  for (const msg of messages) if (!msg.flags?.draft) for (const a of [msg.from, ...msg.to, ...msg.cc]) known.add(norm(a.address))
   const seen = new Set<string>()
   const off: string[] = []
   for (const a of [...m.to, ...m.cc, ...m.bcc]) {
@@ -142,9 +143,11 @@ const approvalTextOf = (m: StagedMessage, warnings: readonly string[], format: S
   [...warnings],
 )
 
-/** What the person is given to approve by: the content, and how many attempts may already have sent it. */
-const tokenOf = ({ payload, unknownOutcomes }: Pending<StagedMessage>): string =>
-  `${fingerprintMessage(payload)}${unknownOutcomes ? `#after-failed-send-${unknownOutcomes}` : ''}`
+/** What the person is given to approve by: the content, the warnings shown with it, and how many attempts may already have sent it. */
+const tokenOf = ({ payload, unknownOutcomes, shown }: Pending<StagedMessage>): string => {
+  const warnings = (shown.warnings ?? []).filter((w) => w !== MAYBE_SENT_WARNING).sort()
+  return `${fingerprintMessage(payload)}${warnings.length ? `#warnings-${JSON.stringify(warnings)}` : ''}${unknownOutcomes ? `#after-failed-send-${unknownOutcomes}` : ''}`
+}
 
 function present(pending: Pending<StagedMessage>, format?: SendOptions['formatApproval']): StagedSend {
   const message = structuredClone(pending.payload)
@@ -260,7 +263,17 @@ export class SendCoordinator {
     this.causes.delete(id)
     try {
       const approvals = this.approvals(id)
-      const fingerprint = e.pending.fingerprint || (await approvals.get(id))?.fingerprint || ''
+      let fingerprint = e.pending.fingerprint
+      if (!fingerprint) {
+        // The last preview could not be computed: compute it now, and use it only if it is what the token was given for.
+        const now = (await approvals.get(id)) as Pending<StagedMessage> | undefined
+        if (now?.fingerprint && tokenOf(now) !== approvedFingerprint) {
+          await this.store.put(now)
+          e.pending = now
+          throw new EmailSendError('needs_reapproval', `${id} changed after it was shown: approve it again`, present(now, this.opts.formatApproval))
+        }
+        fingerprint = now?.fingerprint ?? ''
+      }
       const r = await approvals.approve(id, fingerprint)
       if (r.status === 'applied') {
         const result = r.result as { status: 'sent' | 'held'; messageId: string; releaseAt?: number }
@@ -273,7 +286,8 @@ export class SendCoordinator {
       }
       e.status = 'staged'
       if (r.status === 'not_applied') throw this.causes.get(id) ?? new Error(r.error)
-      if (r.current) e.pending = r.current as Pending<StagedMessage>
+      // An `invalid` refusal carries no preview ("cannot be checked"): what was last shown stays.
+      if (r.current && !(r.status === 'refused' && r.reason === 'invalid')) e.pending = r.current as Pending<StagedMessage>
       if (r.status === 'outcome_unknown') throw new EmailSendError('maybe_sent', `${MAYBE_SENT_WARNING} (${r.error})`, present(e.pending, this.opts.formatApproval))
       if (r.reason === 'changed') throw new EmailSendError('needs_reapproval', `${id} changed after it was shown: approve it again`, present(e.pending, this.opts.formatApproval))
       if (r.reason === 'invalid') throw this.causes.get(id) ?? new Error(r.error)

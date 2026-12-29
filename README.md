@@ -81,8 +81,9 @@ const result = await approvals.approve(pending.id, pending.fingerprint) // runs 
 console.log(result.status)
 ```
 
-The fingerprint covers the action's kind, its payload and `basis`. If your preview reads anything else that could change
-(a file, a price, a balance), return it in `basis`, or a change to it will not be noticed.
+The fingerprint covers the action's kind, its payload, `basis` and what was shown (summary, details, warnings,
+reversibility and items). Put state that must not change into `basis`, and keep the preview's words stable: a preview with a
+clock or a random id in it can never be approved. (In published 0.5.x it covers kind, payload and `basis` only.)
 
 | Package | What it holds |
 |:--|:--|

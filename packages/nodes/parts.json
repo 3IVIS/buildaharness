@@ -2149,7 +2149,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.approval",
-      "description": "Approval bound to what was shown: an action is staged and previewed, and applied only against the fingerprint of that preview.",
+      "description": "Approval bound to what was shown: an action is staged and previewed, and applied only against the fingerprint of that preview: what would be done and what was shown.",
       "kind": "code",
       "role": "wiring",
       "implementation": {
