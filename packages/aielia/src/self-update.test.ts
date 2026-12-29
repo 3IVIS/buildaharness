@@ -15,6 +15,7 @@ import {
   cleanupStaleUpdateFiles,
   updateAvailableNotice,
   CHECK_INTERVAL_MS,
+  ASSET_URL_PREFIX,
 } from './self-update.js'
 
 const sha = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex')
@@ -104,6 +105,7 @@ describe('self-update against a local mock server', () => {
     manifestUrl: `${mock.base}/aielia-latest.json`,
     releasesApiUrl: `${mock.base}/releases`,
     allowInsecureHttp: true,
+    assetUrlPrefix: `${mock.base}/dl/`,
     dataDir: join(dir, 'data'),
     execPath: join(dir, 'aielia'),
     currentVersion: '0.3.1',
@@ -196,7 +198,7 @@ describe('self-update against a local mock server', () => {
       Object.defineProperty(res, 'url', { value: 'http://evil.test/dl/aielia-linux-x64' })
       return res
     }
-    const code = await runUpdateCommand(opts({ fetchFn: stub, allowInsecureHttp: false, manifestUrl: 'https://example.test/aielia-latest.json' }))
+    const code = await runUpdateCommand(opts({ fetchFn: stub, allowInsecureHttp: false, manifestUrl: 'https://example.test/aielia-latest.json', assetUrlPrefix: 'https://example.test/dl/' }))
     expect(code).toBe(1)
     expect(readFileSync(join(dir, 'aielia'), 'utf8')).toBe('old-binary')
     expect(logs.join('\n')).toContain('Refusing non-HTTPS URL')
@@ -213,6 +215,38 @@ describe('self-update against a local mock server', () => {
     publishManifest()
     expect(await runUpdateCommand(opts({ arch: 'arm64' }))).toBe(1)
     expect(logs.join('\n')).toContain('no build for linux-arm64')
+  })
+
+  it('installs only from this repository\'s releases by default, even when the manifest hash matches', async () => {
+    const good = `${ASSET_URL_PREFIX}aielia-v0.4.0/aielia-linux-x64`
+    for (const url of [
+      'https://evil.test/aielia-linux-x64',
+      'https://github.com/evil/buildaharness/releases/download/aielia-v0.4.0/aielia-linux-x64',
+      `${ASSET_URL_PREFIX}../../../../evil/repo/releases/download/t/aielia-linux-x64`,
+      `${ASSET_URL_PREFIX}%2e%2e/%2e%2e/%2e%2e/%2e%2e/evil/repo/aielia-linux-x64`,
+      `${ASSET_URL_PREFIX}..%2F..%2Fevil/aielia-linux-x64`,
+    ]) {
+      const hits: string[] = []
+      const stub: typeof fetch = async (input) => {
+        hits.push(String(input))
+        return new Response(JSON.stringify({ tag: 'aielia-v0.4.0', version: '0.4.0', assets: { 'linux-x64': { url, sha256: sha(NEW_BIN) } } }))
+      }
+      for (const dryRun of [false, true]) {
+        logs = []
+        expect(await runUpdateCommand(opts({ fetchFn: stub, assetUrlPrefix: undefined, allowInsecureHttp: false, manifestUrl: 'https://example.test/m.json', releasesApiUrl: 'https://example.test/releases', dryRun }))).toBe(1)
+        expect(logs.join('\n')).toContain('Refusing a download URL outside')
+      }
+      expect(hits).toEqual(['https://example.test/m.json', 'https://example.test/m.json'])
+    }
+    expect(readFileSync(join(dir, 'aielia'), 'utf8')).toBe('old-binary')
+
+    const stub: typeof fetch = async (input) => {
+      const url = String(input)
+      if (url.endsWith('m.json')) return new Response(JSON.stringify({ tag: 'aielia-v0.4.0', version: '0.4.0', assets: { 'linux-x64': { url: good, sha256: sha(NEW_BIN) } } }))
+      return url === good ? new Response(NEW_BIN) : new Response('no', { status: 404 })
+    }
+    expect(await runUpdateCommand(opts({ fetchFn: stub, assetUrlPrefix: undefined, allowInsecureHttp: false, manifestUrl: 'https://example.test/m.json', releasesApiUrl: 'https://example.test/releases' }))).toBe(0)
+    expect(readFileSync(join(dir, 'aielia'))).toEqual(NEW_BIN)
   })
 
   it('refuses a non-HTTPS manifest URL without the test override', async () => {

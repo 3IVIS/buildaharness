@@ -48,6 +48,11 @@ export interface ReleaseSource {
   tagPrefix: string
   /** Asset files are `<assetPrefix><platform>-<arch>[.exe]` (`aielia-`). */
   assetPrefix: string
+  /**
+   * When set, `runUpdate` only installs a binary from under this URL (ending in `/`), whatever the manifest or the
+   * release list says: a rewritten manifest carries a matching hash, so the hash alone cannot catch it.
+   */
+  assetUrlPrefix?: string
 }
 
 export interface FetchOptions {
@@ -82,6 +87,18 @@ export function assertHttps(url: string, allowInsecureHttp = false): void {
   if (protocol === 'https:') return
   if (protocol === 'http:' && allowInsecureHttp) return
   throw new Error(`Refusing non-HTTPS URL: ${url}`)
+}
+
+/** Throws unless `url` is `<prefix><file>` or `<prefix><tag>/<file>`, compared after URL normalisation (so `..` cannot climb out). */
+export function assertAssetUrlUnder(url: string, prefix: string): void {
+  let href = ''
+  try {
+    href = new URL(url).href
+  } catch {
+    // refused below
+  }
+  const rest = href.startsWith(prefix) ? href.slice(prefix.length) : ''
+  if (!/^(?:[A-Za-z0-9._-]+\/)?[A-Za-z0-9._-]+$/.test(rest)) throw new Error(`Refusing a download URL outside ${prefix}: ${url}`)
 }
 
 /**
@@ -367,6 +384,12 @@ export async function runUpdate(input: RunUpdateInput): Promise<number> {
   const asset = release.assets[key]
   if (!asset) {
     log(`Release ${release.tag} has no build for ${key}.`)
+    return 1
+  }
+  try {
+    if (input.assetUrlPrefix !== undefined) assertAssetUrlUnder(asset.url, input.assetUrlPrefix)
+  } catch (err) {
+    log(`Update failed: ${(err as Error).message}`)
     return 1
   }
   if (input.dryRun) {
