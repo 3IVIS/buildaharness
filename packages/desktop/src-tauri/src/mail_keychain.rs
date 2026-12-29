@@ -8,6 +8,7 @@
 //! notice. There is no plain-file fallback, by decision (2026-11-13).
 
 use keyring::Error as KeyringError;
+use std::sync::{Mutex, MutexGuard};
 
 /// Storage identifier, not a display name. Kept apart from the model-key service so the two never collide. The page's own
 /// entries are here.
@@ -93,43 +94,66 @@ impl Store for OsStore {
   }
 }
 
-/// Earlier versions kept Rust's entries under the page's service. One found there is moved on first use; the old entry
-/// goes only once the new one reads back, so a sign-in is never lost.
+// Earlier versions (desktop 0.1.16) kept Rust's entries under the page's service, and read only there. For one release
+// those entries stay, so that going back to such a version keeps its sign-ins; the page is refused their ids
+// (`page_guard`). TODO the release after 0.1.17: move instead of copy, and stop writing the old place.
+//
+// The one rule: where both places hold a value, the old one is never older. It is written first, and only an earlier
+// version writes it alone (a new sign-in after going back), so a differing old value is the one to use.
+
 fn host_get_in(store: &dyn Store, account: &str) -> Result<Option<String>, String> {
-  if let Some(found) = store.get(HOST_SERVICE, account)? {
-    return Ok(Some(found));
-  }
-  let Some(old) = store.get(MAIL_SERVICE, account)? else { return Ok(None) };
-  if store.set(HOST_SERVICE, account, &old).is_ok() && store.get(HOST_SERVICE, account).ok().flatten().as_deref() == Some(old.as_str()) {
-    if let Err(e) = store.delete(MAIL_SERVICE, account) {
-      log::warn!("an old keychain entry could not be removed: {e}");
+  let found = store.get(HOST_SERVICE, account)?;
+  let old = match store.get(MAIL_SERVICE, account) {
+    Ok(old) => old,
+    // The sign-in is known: a refused look at the old place must not lose it.
+    Err(_) if found.is_some() => None,
+    Err(e) => return Err(e),
+  };
+  let Some(old) = old else { return Ok(found) };
+  if found.as_deref() != Some(old.as_str()) {
+    if let Err(e) = store.set(HOST_SERVICE, account, &old) {
+      log::warn!("a keychain entry could not be copied: {e}");
     }
   }
   Ok(Some(old))
 }
 
 fn host_set_in(store: &dyn Store, account: &str, value: &str) -> Result<(), String> {
-  store.set(HOST_SERVICE, account, value)?;
-  // A value left in the old place is never read again (the new one is found first); removing it is tidying.
-  if let Err(e) = store.delete(MAIL_SERVICE, account) {
-    log::warn!("an old keychain entry could not be removed: {e}");
+  // Only an account that has an old entry needs it kept up to date (or one where that cannot be told).
+  if !matches!(store.get(MAIL_SERVICE, account), Ok(None)) {
+    if let Err(e) = store.set(MAIL_SERVICE, account, value) {
+      log::warn!("an old keychain entry could not be updated: {e}");
+      // Left stale it would win over the new value, so it goes; if it cannot, nothing is changed.
+      store.delete(MAIL_SERVICE, account)?;
+    }
   }
-  Ok(())
+  store.set(HOST_SERVICE, account, value)
 }
 
-/// Both places, so that signing out leaves nothing that could be moved back.
+/// Both places, the old one first: if it is refused nothing has been removed and the error says so, rather than the
+/// sign-in seeming gone and then coming back from the old entry.
 fn host_delete_in(store: &dyn Store, account: &str) -> Result<(), String> {
-  let old = store.delete(MAIL_SERVICE, account);
-  store.delete(HOST_SERVICE, account).and(old)
+  store.delete(MAIL_SERVICE, account)?;
+  store.delete(HOST_SERVICE, account)
+}
+
+/// One of these at a time, so that a read copying an old value cannot overwrite one written meanwhile.
+static HOST_LOCK: Mutex<()> = Mutex::new(());
+
+fn host_lock() -> MutexGuard<'static, ()> {
+  HOST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 pub fn host_get(account_id: &str) -> Result<Option<String>, String> {
+  let _one = host_lock();
   host_get_in(&OsStore, account_id)
 }
 pub fn host_set(account_id: &str, value: &str) -> Result<(), String> {
+  let _one = host_lock();
   host_set_in(&OsStore, account_id, value)
 }
 pub fn host_delete(account_id: &str) -> Result<(), String> {
+  let _one = host_lock();
   host_delete_in(&OsStore, account_id)
 }
 
@@ -224,6 +248,8 @@ mod tests {
   struct Windows {
     entries: std::cell::RefCell<std::collections::HashMap<String, String>>,
     read_only: std::cell::Cell<bool>,
+    /// A service whose entries the person refuses to have changed or removed.
+    refused: std::cell::Cell<Option<&'static str>>,
   }
   fn target(service: &str, account: &str) -> String {
     format!("{account}.{service}").to_uppercase()
@@ -233,13 +259,16 @@ mod tests {
       Ok(self.entries.borrow().get(&target(s, a)).cloned())
     }
     fn set(&self, s: &str, a: &str, v: &str) -> Result<(), String> {
-      if self.read_only.get() {
+      if self.read_only.get() || self.refused.get() == Some(s) {
         return Err("keychain error: cannot write".into());
       }
       self.entries.borrow_mut().insert(target(s, a), v.into());
       Ok(())
     }
     fn delete(&self, s: &str, a: &str) -> Result<(), String> {
+      if self.refused.get() == Some(s) {
+        return Err("keychain_cancelled: the keychain request was cancelled".into());
+      }
       self.entries.borrow_mut().remove(&target(s, a));
       Ok(())
     }
@@ -263,21 +292,60 @@ mod tests {
     assert_eq!(host_get_in(&store, "rust-imap:acct").unwrap().as_deref(), Some("password"));
   }
 
+  fn both(store: &Windows, account: &str) -> (Option<String>, Option<String>) {
+    (store.get(MAIL_SERVICE, account).unwrap(), store.get(HOST_SERVICE, account).unwrap())
+  }
+  fn pair(value: &str) -> (Option<String>, Option<String>) {
+    (Some(value.into()), Some(value.into()))
+  }
+
   #[test]
-  fn a_sign_in_kept_by_an_earlier_version_is_moved_and_never_lost() {
+  fn a_sign_in_kept_by_an_earlier_version_is_copied_and_the_old_entry_stays() {
     let store = Windows::default();
     store.set(MAIL_SERVICE, "rust-oauth:a", "tokens").unwrap();
-    // It cannot be written in the new place: it is still answered, and stays where it was.
+    // It cannot be written in the new place: it is still answered.
     store.read_only.set(true);
     assert_eq!(host_get_in(&store, "rust-oauth:a").unwrap().as_deref(), Some("tokens"));
-    assert_eq!(store.get(MAIL_SERVICE, "rust-oauth:a").unwrap().as_deref(), Some("tokens"));
+    assert_eq!(both(&store, "rust-oauth:a"), (Some("tokens".into()), None));
     store.read_only.set(false);
     assert_eq!(host_get_in(&store, "rust-oauth:a").unwrap().as_deref(), Some("tokens"));
-    assert_eq!(store.get(HOST_SERVICE, "rust-oauth:a").unwrap().as_deref(), Some("tokens"));
-    assert_eq!(store.get(MAIL_SERVICE, "rust-oauth:a").unwrap(), None);
-    // Signing out removes both places.
-    store.set(MAIL_SERVICE, "rust-oauth:a", "stale").unwrap();
+    assert_eq!(both(&store, "rust-oauth:a"), pair("tokens"));
+    // A refreshed value reaches the earlier version too.
+    host_set_in(&store, "rust-oauth:a", "newer").unwrap();
+    assert_eq!(both(&store, "rust-oauth:a"), pair("newer"));
+    assert!(page_guard("rust-oauth:a").is_err(), "the page is still refused the old entry");
+  }
+
+  #[test]
+  fn a_sign_in_made_after_going_back_is_the_one_used() {
+    let store = Windows::default();
+    host_set_in(&store, "rust-imap:a", "first").unwrap();
+    assert_eq!(both(&store, "rust-imap:a"), (None, Some("first".into())), "no old entry is made for a new account");
+    store.set(MAIL_SERVICE, "rust-imap:a", "from the earlier version").unwrap();
+    assert_eq!(host_get_in(&store, "rust-imap:a").unwrap().as_deref(), Some("from the earlier version"));
+    assert_eq!(both(&store, "rust-imap:a"), pair("from the earlier version"));
+  }
+
+  #[test]
+  fn an_old_entry_that_cannot_be_updated_does_not_come_back() {
+    let store = Windows::default();
+    store.set(MAIL_SERVICE, "rust-imap:a", "old").unwrap();
+    store.refused.set(Some(MAIL_SERVICE));
+    assert!(host_set_in(&store, "rust-imap:a", "new").is_err());
+    assert_eq!(store.get(HOST_SERVICE, "rust-imap:a").unwrap(), None, "nothing changed");
+  }
+
+  #[test]
+  fn signing_out_removes_both_and_a_refused_sign_out_removes_neither() {
+    let store = Windows::default();
+    store.set(MAIL_SERVICE, "rust-oauth:a", "tokens").unwrap();
+    host_get_in(&store, "rust-oauth:a").unwrap();
+    store.refused.set(Some(MAIL_SERVICE));
+    assert!(host_delete_in(&store, "rust-oauth:a").is_err());
+    assert_eq!(both(&store, "rust-oauth:a"), pair("tokens"));
+    store.refused.set(None);
     host_delete_in(&store, "rust-oauth:a").unwrap();
+    assert_eq!(both(&store, "rust-oauth:a"), (None, None));
     assert_eq!(host_get_in(&store, "rust-oauth:a").unwrap(), None);
   }
 
