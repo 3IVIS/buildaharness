@@ -1084,11 +1084,11 @@ Small mechanics around the model calls and page reads of a service: a model clie
 
 A model client with a spending cap in dollars and a record of what each type of call cost.
 
-- **Import:** `@buildaharness/runtime`: `createCapMeter`, `createCappedClient`, `textModelOf`, `withCallType`, `callTypeByOpening`, `UnpricedModelError`, `SpendCapReachedError`, `createSpendMeter`, `withSpendCap`, `estimateInputTokens`, `withEstimatedInput`, `readSpendCap`, `estimateRun`, `describeEstimate`
+- **Import:** `@buildaharness/runtime`: `createCapMeter`, `createCappedClient`, `textModelOf`, `withCallType`, `callTypeByOpening`, `UnpricedModelError`, `SpendCapReachedError`, `SpendNotSavedError`, `SpendBusyError`, `createSpendMeter`, `withSpendCap`, `estimateInputTokens`, `withEstimatedInput`, `readSpendCap`, `estimateRun`, `describeEstimate`
 - **Types:** `CapMeter`, `CallType`, `UnpricedPolicy`, `SpendMeter`, `TextModelOptions`
 - **Model calls:** 0 itself; it counts and refuses the calls made through it. **Approval:** none. **Effects:** reversible; stores: spend total and totals by type, under two settings keys
 - **Ports it needs:** `store` (SettingsStore, required): Totals survive a restart only with a persistent one.; `inner` (ILLMClient, required): The model client being capped.
-- **Failure:** closed. Once the total reaches the cap no call starts. A model with no known price is counted at the highest known price (never as free) and, under `refuse`, refused after its first call. A call in flight is not cut off, and a client that reports no usage is not counted. Throws: `SpendCapReachedError`, `UnpricedModelError`.
+- **Failure:** closed. Once the total reaches the cap no call starts. A model with no known price is counted at the highest known price (never as free) and, under `refuse`, refused after its first call. A call in flight is not cut off, so the total can end above the cap. A client that reports no usage is counted by the size of the request and reply. Calls run side by side only when they fit under the cap. After a failed save no capped call starts until saving works. Throws: `SpendCapReachedError`, `UnpricedModelError`, `SpendNotSavedError`, `SpendBusyError`.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
 | Operation | What it does | Input | Output |
@@ -2514,12 +2514,12 @@ The four stores live in the fixed sub-folders `transcripts`, `experience`, `chec
 
 Text files as a change-log subject, and snapshots of a workspace to see what a command changed, what undoing it needs (nothing when the walk was truncated; otherwise what to restore and remove, with the paths it could not capture listed), and the revert plan of a flat undo-log entry.
 
-- **Import:** `@buildaharness/runtime`: `fileSubject`, `workspaceSnapshot`, `diffSnapshots`, `snapshotEntries`, `shellUndoOutcome`, `revertPlanOf`, `looksBinary`, `SNAPSHOT_MAX_FILE_BYTES`, `SNAPSHOT_MAX_FILES`, `SNAPSHOT_EXCLUDED_DIRS`
+- **Import:** `@buildaharness/runtime`: `fileSubject`, `workspaceSnapshot`, `diffSnapshots`, `snapshotEntries`, `shellUndoOutcome`, `revertPlanOf`, `looksBinary`, `SNAPSHOT_MAX_FILE_BYTES`, `SNAPSHOT_MAX_FILES`, `SNAPSHOT_EXCLUDED_DIRS`, `SNAPSHOT_EXCLUDED_MAX_ENTRIES`
 - **Types:** `WorkspaceSnapshot`, `WorkspaceDiff`, `ShellUndoOutcome`, `RevertPlan`, `RevertibleEntry`
 - **Model calls:** 0. **Approval:** caller. **Effects:** irreversible; stores: files under the root, through the subject
 - **Ports it needs:** `fs` (FsBackend, required): The workspace files.
 - **Failure:** closed. The subject reports a failed write per item and refuses a file that is not text. A snapshot too large, or a backend without stat, is marked truncated. Throws: `PathOutsideWorkspaceError`.
-- **Limits:** Text only. Writing through the subject alone cannot be undone: use parts.change_log. The snapshot functions only read.
+- **Limits:** Text only: other changes (ignored and excluded folders, binary and large files, permissions, empty folders) are listed as not undoable. Writing through the subject alone cannot be undone: use parts.change_log. The snapshot functions only read.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
 | Operation | What it does | Input | Output |
