@@ -1,5 +1,7 @@
 // Approval bound to what was shown (README.md, "Approval"). An action is staged, previewed, and applied only when the caller
 // gives back the fingerprint of the preview it saw. A record at rest is untrusted: it is parsed and previewed again.
+// The fingerprint covers what would be done (kind, payload, basis) and what was shown (summary, details, warnings,
+// reversible, items), so a preview must give the same words every time it is asked about the same state.
 import { canonicalJson, sha256Hex } from './canonical'
 
 export interface Shown {
@@ -20,7 +22,7 @@ export interface Pending<P = unknown> {
   /** The state the preview was computed against. */
   basis: unknown
   shown: Shown
-  /** SHA-256 of canonical JSON {kind, payload, basis}, plus `origin` and `unknownOutcomes` when set. */
+  /** SHA-256 of canonical JSON {kind, payload, basis, shown}, plus `origin` and `unknownOutcomes` when set. See `fingerprintOf`. */
   fingerprint: string
   stagedAt: string
   origin?: 'user' | 'untrusted'
@@ -45,7 +47,12 @@ export interface ApplyContext {
 export interface ActionKind<P, R> {
   /** A record on disk is untrusted: return the payload or throw. */
   parse(raw: unknown): P
-  /** Must be free of effects, and put into `basis` every piece of state that must not change between approval and effect. */
+  /**
+   * Must be free of effects, and put into `basis` every piece of state that must not change between approval and effect.
+   * `shown` is part of the approval: for the same payload and state it must give the same text. No clock ("2 minutes
+   * ago"), random ids or other words that change by themselves: such a preview can never be approved. The order of
+   * `warnings` and `items` does not matter.
+   */
   preview(payload: P): Promise<{ shown: Shown; basis: unknown }>
   /** Throw NotAppliedError only when nothing happened; any other throw counts as "may have happened". */
   apply(payload: P, ctx: ApplyContext): Promise<R>
@@ -123,7 +130,52 @@ export function memoryStore(): PendingStore {
   }
 }
 
-interface Composed { payload: unknown; shown: Shown; basis: unknown; fingerprint: string }
+/** The fixed preview of a record approved by id after a yes in the conversation (approval-trusted.ts). */
+export const TRUSTED_SHOWN: Shown = { summary: 'Approved by id after a yes in the conversation', reversible: false }
+
+type Item = NonNullable<Shown['items']>[number]
+
+/** `shown` as hashed: the fields a person reads, lists in a fixed order. */
+function shownForHash(shown: Shown, items: readonly Item[] | undefined): Record<string, unknown> {
+  const sorted = (xs: unknown[]): string[] => xs.map((x) => canonicalJson(x)).sort()
+  return {
+    summary: shown.summary,
+    details: shown.details,
+    reversible: shown.reversible,
+    ...(shown.warnings?.length ? { warnings: sorted(shown.warnings) } : {}),
+    ...(items ? { items: sorted(items.map(({ id, label }) => ({ id, label }))) } : {}),
+  }
+}
+
+/**
+ * The one definition of the fingerprint. `shown` is left out only for a record whose preview is the fixed `TRUSTED_SHOWN`
+ * (a constant binds nothing), which keeps the fingerprints already stored for such records valid.
+ */
+export function fingerprintOf(o: {
+  kind: string
+  payload: unknown
+  basis: unknown
+  origin?: string | undefined
+  attempts: number
+  shown?: Record<string, unknown>
+}): Promise<string> {
+  return sha256Hex(canonicalJson({
+    kind: o.kind, payload: o.payload, basis: o.basis,
+    ...(o.shown ? { shown: o.shown } : {}),
+    ...(o.origin ? { origin: o.origin } : {}),
+    ...(o.attempts > 0 ? { attempts: o.attempts } : {}),
+  }))
+}
+
+interface Composed {
+  payload: unknown
+  shown: Shown
+  basis: unknown
+  /** To compare with an approval of what was shown before: over the items listed then. */
+  fingerprint: string
+  /** For this preview shown as new: over its own items. */
+  fresh: string
+}
 
 export function createApprovals(o: {
   kinds: Record<string, ActionKind<any, any>>  
@@ -146,29 +198,41 @@ export function createApprovals(o: {
   const parsePayload = (kind: ActionKind<unknown, unknown>, raw: unknown): unknown =>
     JSON.parse(JSON.stringify(kind.parse(raw) ?? null)) as unknown
 
-  async function compose(record: Pick<Pending, 'kind' | 'payload' | 'origin' | 'unknownOutcomes'>): Promise<Composed> {
+  /**
+   * `listed` is the items of the preview the person was given (the record's stored `shown.items`). One that has since gone
+   * is hashed as it was listed, so it does not void the approval; one added since is not covered, and so never applied.
+   * A listed item whose label changed does void it.
+   */
+  async function compose(record: Pick<Pending, 'kind' | 'payload' | 'origin' | 'unknownOutcomes'>, listed?: unknown): Promise<Composed> {
     const kind = kindOf(record.kind)
     const payload = parsePayload(kind, record.payload)
     const preview = await kind.preview(copy(payload))
     const basis = JSON.parse(JSON.stringify(preview.basis ?? null)) as unknown
     const attempts = record.unknownOutcomes ?? 0
     const warnings = [...(attempts > 0 ? [kind.maybeAppliedWarning ?? MAYBE_APPLIED_WARNING] : []), ...(preview.shown.warnings ?? [])]
-    const fingerprint = await sha256Hex(canonicalJson({
-      kind: record.kind, payload, basis,
-      ...(record.origin ? { origin: record.origin } : {}),
-      ...(attempts > 0 ? { attempts } : {}),
-    }))
-    return { payload, basis, fingerprint, shown: { ...preview.shown, ...(warnings.length ? { warnings } : {}) } }
+    const shown: Shown = { ...preview.shown, ...(warnings.length ? { warnings } : {}) }
+    const fixed = canonicalJson(shownForHash(preview.shown, preview.shown.items)) === canonicalJson(shownForHash(TRUSTED_SHOWN, undefined))
+    const hash = (items: readonly Item[] | undefined): Promise<string> => fingerprintOf({
+      kind: record.kind, payload, basis, origin: record.origin, attempts,
+      ...(fixed ? {} : { shown: shownForHash(shown, items) }),
+    })
+    const current = shown.items
+    const before = Array.isArray(listed)
+      ? (listed as unknown[]).filter((i): i is Item => typeof (i as Item | null)?.id === 'string' && typeof (i as Item).label === 'string')
+      : undefined
+    const fresh = await hash(current)
+    const fingerprint = current && before ? await hash(before.map((b) => current.find((c) => c.id === b.id) ?? b)) : fresh
+    return { payload, basis, shown, fingerprint, fresh }
   }
 
   /** What a surface may show: computed now, never the preview stored beside the payload (anyone who can edit the file could word it). */
   async function view(record: Pending): Promise<Pending> {
     if (record.claimed) return record
     try {
-      const composed = await compose(record)
       const staged = record.shown?.items
-      if (staged && composed.shown.items) {
-        composed.shown.items = composed.shown.items.filter((i) => staged.some((s) => s.id === i.id))
+      const { fresh: _fresh, ...composed } = await compose(record, staged)
+      if (Array.isArray(staged) && composed.shown.items) {
+        composed.shown.items = composed.shown.items.filter((i) => staged.some((s) => s?.id === i.id))
       }
       return { ...record, ...composed }
     } catch (e) {
@@ -211,11 +275,12 @@ export function createApprovals(o: {
     return exclusive(key, async (): Promise<ApproveResult<unknown>> => {
       let composed: Composed
       try {
-        composed = await compose(claimed)
+        composed = await compose(claimed, claimed.shown?.items)
       } catch (e) {
         return { status: 'refused', reason: 'invalid', current: await view(await putBack(claimed)), error: message(e) }
       }
-      const updated: Pending = { ...claimed, ...composed }
+      const { fresh, ...now } = composed
+      const updated: Pending = { ...claimed, ...now, fingerprint: fresh }
       const changed = async (): Promise<ApproveResult<unknown>> => ({ status: 'refused', reason: 'changed', current: await putBack(updated) })
       if (fingerprint !== composed.fingerprint) return changed()
       const seen = claimed.shown
@@ -261,7 +326,8 @@ export function createApprovals(o: {
     delete marked.claimed
     let next: Pending
     try {
-      next = { ...marked, ...(await compose(marked)) }
+      const { fresh, ...now } = await compose(marked)
+      next = { ...marked, ...now, fingerprint: fresh }
     } catch {
       const warning = o.kinds[record.kind]?.maybeAppliedWarning ?? MAYBE_APPLIED_WARNING
       next = { ...marked, fingerprint: '', shown: { ...marked.shown, warnings: [warning, ...(marked.shown?.warnings ?? [])] } }
@@ -296,7 +362,8 @@ export function createApprovals(o: {
     },
     async stage(kind, payload, opts) {
       const draft = { kind, payload, ...(opts?.origin ? { origin: opts.origin } : {}) }
-      const record: Pending = { id: newId(), stagedAt: new Date(now()).toISOString(), ...draft, ...(await compose(draft)) }
+      const { fresh: _fresh, ...composed } = await compose(draft)
+      const record: Pending = { id: newId(), stagedAt: new Date(now()).toISOString(), ...draft, ...composed }
       await store.put(record)
       return record
     },

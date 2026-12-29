@@ -41,7 +41,7 @@ From a clean install (Node 22.16.0):
 - Whoever can resume the thread can approve. Do not let a model build the resume value.
 - With a durable checkpointer you also need a durable approval store, or a resumed thread finds nothing and is refused as `unknown`.
 - Undo does not overwrite an item that changed after the action: it reports a conflict and leaves it. It is not a transaction, and the log works within one process.
-- The fingerprint covers `kind`, `payload` and `basis` only, **not** the preview text. Any outside state that must not change belongs in `basis`. State you leave out can change without the approval being refused.
+- The fingerprint covers `kind`, `payload` and `basis` only, **not** the preview text. Any outside state that must not change belongs in `basis`. State you leave out can change without the approval being refused. (This describes 0.5.1, which the example pins; the next runtime release also covers the preview text.)
 - There is a gap between the last check and the write. If other writers exist, make the write itself conditional (a version column, `If-Match`) and throw `NotAppliedError` when it fails.
 - Everything here is in memory. After a restart, held actions are gone. `fileStore` keeps them on disk.
 - Nothing checks who is approving. Authentication and authorisation are yours.

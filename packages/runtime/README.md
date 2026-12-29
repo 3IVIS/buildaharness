@@ -54,8 +54,10 @@ right fingerprint: applied
 same one again:    refused unknown
 ```
 
-The fingerprint covers the action's kind, its payload and `basis`: put into `basis` any outside state that must not change
-between the question and the yes.
+The fingerprint covers the action's kind, its payload, `basis` and what was shown (summary, details, warnings,
+reversibility and items): put into `basis` any outside state that must not change between the question and the yes, and
+keep the preview's words stable (no clock or random id), or it can never be approved. (0.5.x covers kind, payload and
+`basis` only.)
 
 [Developer guide](https://buildaharness.com/build) · [Part catalogue](https://buildaharness.com/parts) ·
 [Examples for LangGraph.js, Vercel AI SDK, Mastra and MCP](https://github.com/3IVIS/buildaharness/tree/main/examples/approval) ·
@@ -274,6 +276,20 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 | `/testkit`, `/plan-viewer/testkit` | scripted model and test stores; sample plans for a plan viewer |
 
 ## Release notes
+
+**Next release** (not published yet). **Behaviour change in approval:** the fingerprint now also covers what was shown (`summary`,
+`details`, `warnings`, `reversible`, `items`), so `approve` answers `refused: changed`, with the new preview, when any of them
+differs. Item and warning order do not matter; a listed item that has gone is still tolerated and a new one is still not applied,
+as long as the other words are unchanged. What to check:
+
+- A `preview` whose words change by themselves (a relative time, a clock, a random id) is now refused every time. Make it stable.
+- A preview that words `summary` or `details` from its item list is asked again when an item goes.
+- Fingerprints kept from 0.5.x no longer match (except `trusted_by_conversation` records, which are unchanged): read the record
+  again with `get` or `list`, show it, and approve with that fingerprint.
+- `SendCoordinator`'s fingerprint now also carries the warnings shown with the message.
+  A warning that changed or went away needs a new approval.
+- Fixed: a draft on the thread (one left by a send that failed) no longer counts its recipients as part of the thread, so the
+  "was not on this thread" warning stays.
 
 **0.5.2** (same dependencies as 0.5.1). No export was removed. The default OpenAI model is now `gpt-6-luna`: `gpt-5-mini` was shut down on 2026-12-11, so every earlier version fails on that default. A spending cap now counts a client that reports no usage, from the size of the request and reply (marked as estimated), so it may stop where it did not before. Added: connecting an OpenRouter key by sign-in, long documents (the passages that matter for a question), telling tracking images from other images in mail, and the type files load under `nodenext`.
 

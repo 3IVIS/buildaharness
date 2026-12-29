@@ -15,7 +15,7 @@ const actionArg = obj({ actionId: str }, ['actionId'])
 export const changeParts = [
   part({
     id: 'parts.approval',
-    description: 'Approval bound to what was shown: an action is staged and previewed, and applied only against the fingerprint of that preview.',
+    description: 'Approval bound to what was shown: an action is staged and previewed, and applied only against the fingerprint of that preview: what would be done and what was shown.',
     kind: 'code',
     role: 'wiring',
     implementation: { import: RUNTIME, exports: ['createApprovals', 'memoryStore', 'fileStore', 'chatPendingCodec', 'NotAppliedError', 'MAYBE_APPLIED_WARNING'], types: ['Shown', 'Pending', 'ActionKind', 'ApplyContext', 'PendingStore', 'ApproveResult', 'Approvals', 'FileStoreOptions', 'ChatPendingCodecOptions'] },

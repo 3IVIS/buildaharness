@@ -39,7 +39,7 @@ On Node below 22.22 `npm install` prints an `EBADENGINE` warning for `posthog-no
 - Do not enable `autoResumeSuspendedTools`, or anything else that lets the model fill in the resume data. It would then be approving its own action.
 - Whoever can resume the run can approve it, including through Mastra server routes if you expose them.
 - After a refusal the staged record stays pending until you `reject` or `sweep` it.
-- The fingerprint covers `kind`, `payload` and `basis` only, **not** the preview text. Any outside state that must not change belongs in `basis`. State you leave out can change without the approval being refused.
+- The fingerprint covers `kind`, `payload` and `basis` only, **not** the preview text. Any outside state that must not change belongs in `basis`. State you leave out can change without the approval being refused. (This describes 0.5.1, which the example pins; the next runtime release also covers the preview text.)
 - There is a gap between the last check and the write. If other writers exist, make the write itself conditional (a version column, `If-Match`) and throw `NotAppliedError` when it fails.
 - Everything here is in memory. After a restart, held actions are gone. `fileStore` keeps them on disk.
 - Nothing checks who is approving. Authentication and authorisation are yours.

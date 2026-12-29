@@ -41,7 +41,7 @@ From a clean install (Node 22.16.0):
 - The cap is checked before a call starts, so it can be passed by the calls already running. The dollar figure is an estimate from a built-in price table, not your bill.
 - The middleware wraps `generateText` only. `streamText` needs `wrapStream` as well.
 - Only models wrapped with the middleware are counted. The meter here is in memory, so the total resets on restart.
-- The fingerprint covers `kind`, `payload` and `basis` only, **not** the preview text. Any outside state that must not change belongs in `basis`. State you leave out can change without the approval being refused.
+- The fingerprint covers `kind`, `payload` and `basis` only, **not** the preview text. Any outside state that must not change belongs in `basis`. State you leave out can change without the approval being refused. (This describes 0.5.1, which the example pins; the next runtime release also covers the preview text.)
 - There is a gap between the last check and the write. If other writers exist, make the write itself conditional (a version column, `If-Match`) and throw `NotAppliedError` when it fails.
 - Everything here is in memory. After a restart, held actions are gone. `fileStore` keeps them on disk.
 - Nothing checks who is approving. Authentication and authorisation are yours.

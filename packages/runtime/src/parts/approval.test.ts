@@ -47,7 +47,10 @@ describe.each(stores)('approvals over a store in %s', (_name, makeStore) => {
   it('applies once, with the fingerprint of what was shown', async () => {
     const { approvals, state } = setup()
     const p = await approvals.stage('send', { text: 'hi' })
-    expect(p.fingerprint).toBe(await sha256Hex(canonicalJson({ kind: 'send', payload: { text: 'hi' }, basis: { version: 1 } })))
+    expect(p.fingerprint).toBe(await sha256Hex(canonicalJson({
+      kind: 'send', payload: { text: 'hi' }, basis: { version: 1 },
+      shown: { summary: 'send hi', reversible: false, items: ['a', 'b', 'c'].map((id) => canonicalJson({ id, label: id })) },
+    })))
     expect(state.sent).toEqual([])
     expect(await approvals.approve(p.id, p.fingerprint)).toMatchObject({ status: 'applied', result: { applied: ['a', 'b', 'c'] } })
     expect(await approvals.approve(p.id, p.fingerprint)).toMatchObject({ status: 'refused', reason: 'unknown' })
@@ -116,7 +119,8 @@ describe.each(stores)('approvals over a store in %s', (_name, makeStore) => {
     const p = await approvals.stage('send', { text: 'hi' })
     state.warnings = ['x@y.z was not on this thread']
     expect(await approvals.approve(p.id, p.fingerprint)).toMatchObject({ status: 'refused', reason: 'changed' })
-    expect(await approvals.approve(p.id, p.fingerprint)).toMatchObject({ status: 'applied' })
+    expect(await approvals.approve(p.id, p.fingerprint)).toMatchObject({ status: 'refused', reason: 'changed' })
+    expect(await approvals.approve(p.id, (await approvals.get(p.id))!.fingerprint)).toMatchObject({ status: 'applied' })
   })
 
   it('items: only a subset of what was shown, and only what still applies', async () => {
