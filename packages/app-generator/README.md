@@ -89,6 +89,11 @@ Naming and layout only, except as listed. The tests (`test/behaviour.test.ts`) c
 
 ## Release notes
 
+**Unreleased.** Generated projects ask for `vitest` ^4.1.10 (was ^1.6.0) and override `vite` to ^7.3.5, which clears the `npm audit` findings
+from the test runner (vite, esbuild, tinypool). The override is there because npm 10 stops a fresh install on `vite` 8. Their tests need Node 20.19 or later, or 22.12 or later. The `zod` 3 advisory remains until the libraries move.
+Projects already generated are not changed: set `"vitest": "^4.1.12"` and `"overrides": { "vite": "^7.3.5" }` in
+their `package.json`, delete `node_modules` and `package-lock.json`, and run `npm install`.
+
 **0.2.0** (depends on `@buildaharness/flow-spec` ^1.3.0 and `runtime` ^0.5.0; generated projects ask for `runtime` ^0.5.0 and `app-node` ^0.3.0).
 New: `record_ops` and `app_modules` (typed operations on a stored record, with declared `cases` written as tests), `custom_actions.<name>.fn`,
 `config.rules` checked where a configuration is loaded, plan and goal commands in a generated chat app, and a `reading-list` example. Projects

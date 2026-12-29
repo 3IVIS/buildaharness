@@ -82,7 +82,13 @@ describe('what the generator writes', () => {
     expect(LIBRARIES['@buildaharness/runtime']).toBe(`^${version('packages/runtime')}`)
     expect(LIBRARIES['@buildaharness/app-node']).toBe(`^${version('packages/app-node')}`)
     const reference = JSON.parse(readFileSync(join(REFERENCE, 'package.json'), 'utf8'))
-    expect({ ...reference.dependencies, ...reference.devDependencies }).toEqual({ ...pkg.dependencies, ...pkg.devDependencies })
+    // the test runner is not compared: the reference app runs on the repository's own install, a generated project on its own
+    const { vitest: _theirs, ...referenceRest } = { ...reference.dependencies, ...reference.devDependencies }
+    const { vitest: _ours, ...generatedRest } = { ...pkg.dependencies, ...pkg.devDependencies }
+    expect(referenceRest).toEqual(generatedRest)
+    // a test runner without the advisories of 1.x to 4.1.11, and the override that lets npm 10 install it
+    expect(pkg.devDependencies.vitest).toBe('^4.1.12')
+    expect(pkg.overrides).toEqual({ vite: '^7.3.5' })
     expect(GENERATOR_VERSION).toBe(JSON.parse(readFileSync(join(REPO, 'packages/app-generator/package.json'), 'utf8')).version)
     for (const f of generate(documentDesign())) expect(f.content, f.path).not.toMatch(/@buildaharness\/(harness|nodes|flow-spec|compiler|aielia)/)
   })
