@@ -100,18 +100,72 @@ function Install-Aielia {
   Assert-Https $assetUrl
   Assert-ReleaseUrl $assetUrl
 
+  # User-scoped PATH only (never machine-wide). The registry value is read and written unexpanded (REG_EXPAND_SZ), so
+  # %VARIABLE% entries stay as they are. $RegistryPath exists so the logic can be checked against a scratch key.
+  function Add-ToUserPath([string]$Dir, [string]$RegistryPath = 'Environment') {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($RegistryPath)
+    try {
+      $userPath = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+      $entries = @()
+      if ($userPath) { $entries = @($userPath.Split(';') | Where-Object { $_ }) }
+      $normalized = $Dir.TrimEnd('\')
+      # Earlier installers joined this folder onto a one-entry PATH without a ';'. A drive letter cannot appear in the
+      # middle of a folder name, so an entry that ends with this folder but is longer is two entries: take them apart.
+      $repaired = $false
+      if ($normalized -match '^[A-Za-z]:\\') {
+        $entries = @($entries | ForEach-Object {
+          $rest = $_.TrimEnd('\')
+          $glued = 0
+          while ($rest.Length -gt $normalized.Length -and $rest.EndsWith($normalized, [StringComparison]::OrdinalIgnoreCase)) {
+            $rest = $rest.Substring(0, $rest.Length - $normalized.Length).TrimEnd('\')
+            $glued++
+          }
+          if ($glued -eq 0) { $_ } else {
+            $repaired = $true
+            if ($rest -and $rest -ine $normalized) { $rest }
+            $Dir
+          }
+        })
+      }
+      # One entry for this folder is enough after a repair.
+      if ($repaired) {
+        $seen = $false
+        $entries = @($entries | Where-Object {
+          if ($_.TrimEnd('\') -ine $normalized) { $true } elseif (-not $seen) { $seen = $true; $true } else { $false }
+        })
+      }
+      $present = @($entries | Where-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') -ieq $normalized }).Count -gt 0
+      if ($present -and -not $repaired) { return }
+      if (-not $present) { $entries = @($entries) + $Dir }
+      $key.SetValue('Path', ($entries -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)
+    } finally {
+      $key.Close()
+    }
+    # Writing the registry directly tells nobody; removing a variable that does not exist sends the settings-changed message.
+    [Environment]::SetEnvironmentVariable('AIELIA_PATH_REFRESH', $null, 'User')
+    Write-Host ''
+    if ($repaired) {
+      Write-Host "Repaired your user PATH (an earlier installer had joined $Dir onto another entry) - open a new terminal for it to take effect."
+    } else {
+      Write-Host "Added $Dir to your user PATH - open a new terminal for it to take effect."
+    }
+  }
+
   # Existing file at the target path: upgrade an aielia binary, refuse anything else without AIELIA_FORCE=1.
   if (Test-Path -LiteralPath $target) {
     $installed = ''
-    try { $installed = (& $target --version 2>$null | Select-Object -First 1) } catch { }
+    # Not piped into Select-Object -First: stopping the pipeline early leaves $LASTEXITCODE at -1.
+    try { $installed = @(& $target --version 2>$null)[0] } catch { }
     if ($installed -match '^\d+\.\d+\.\d+') {
       if ($installed -eq $version) {
         Write-Host "aielia $installed is already installed at $target - up to date."
+        Add-ToUserPath $installDir
         return
       }
       $newer = [version](($installed -split '[-+]')[0]) -gt [version](($version -split '[-+]')[0])
       if ($newer -and -not $force) {
         Write-Host "aielia $installed at $target is newer than the published $version - leaving it. Set `$env:AIELIA_FORCE = '1' and re-run to downgrade."
+        Add-ToUserPath $installDir
         return
       }
       $verb = if ($newer) { 'Downgrading' } else { 'Upgrading' }
@@ -173,16 +227,7 @@ function Install-Aielia {
 
   Write-Host "Installed aielia $version to $target"
 
-  # User-scoped PATH only (never machine-wide); skipped when the directory is already there.
-  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-  $entries = @()
-  if ($userPath) { $entries = $userPath.Split(';') | Where-Object { $_ } }
-  $normalized = $installDir.TrimEnd('\')
-  if (-not ($entries | Where-Object { $_.TrimEnd('\') -ieq $normalized })) {
-    [Environment]::SetEnvironmentVariable('Path', (($entries + $installDir) -join ';'), 'User')
-    Write-Host ''
-    Write-Host "Added $installDir to your user PATH - open a new terminal for it to take effect."
-  }
+  Add-ToUserPath $installDir
   Write-Host ''
   Write-Host 'Run: aielia        (updates later: aielia update)'
   Write-Host ''

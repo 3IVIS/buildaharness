@@ -84,7 +84,7 @@
  * logic without a real MCP client attached over stdio): node file-tools-mcp-server.mjs --test
  */
 
-import { readFile, writeFile, mkdir, readdir, realpath as fsRealpath, mkdtemp, rm, rename } from 'node:fs/promises'
+import { readFile, writeFile, mkdir, readdir, realpath as fsRealpath, mkdtemp, rm, rename, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
@@ -141,6 +141,8 @@ function isEnoent(err) {
 const nodeFs = {
   async readTextFile(path) {
     try {
+      // Reading a named pipe or a device may wait forever, so only ordinary files are read.
+      if (!(await stat(path)).isFile()) throw new Error(`not an ordinary file: ${path}`)
       return await readFile(path, 'utf-8')
     } catch (err) {
       if (isEnoent(err)) return undefined

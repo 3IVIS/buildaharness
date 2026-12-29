@@ -55,6 +55,12 @@ export async function applyStagedRecord<Delivery = unknown>(
     await assertRealPathInWorkspace(backend, workspaceRoot, resolved)
     return resolved
   }
+  /** A file may name folders that are not there (yet, or any more). `resolved` has passed the workspace check, links included. */
+  const write = async (resolved: string, content: string): Promise<void> => {
+    const slash = resolved.lastIndexOf('/')
+    if (slash > 0) await backend.mkdir(resolved.slice(0, slash))
+    await backend.writeTextFile(resolved, content)
+  }
   const { host } = options
   const onHost = async (action: HostedAction): Promise<ShellExecutionResult | undefined> => {
     try {
@@ -71,7 +77,7 @@ export async function applyStagedRecord<Delivery = unknown>(
       for (const path of [...record.restore.map((r) => r.path), ...record.remove]) await checked(path)
       await onHost({ kind: 'revert', revertedEntryId: record.revertedEntryId, restore: record.restore, remove: record.remove })
     } else {
-      for (const { path, content } of record.restore) await backend.writeTextFile(await checked(path), content)
+      for (const { path, content } of record.restore) await write(await checked(path), content)
       for (const path of record.remove) await backend.removeFile(await checked(path))
     }
     await ports.undo.remove(backend, workspaceRoot, record.revertedEntryId)
@@ -87,7 +93,7 @@ export async function applyStagedRecord<Delivery = unknown>(
     const undoEntry: UndoLogEntry = snapshot.undoable ? { ...undoEntryBase, undoable: true, previousContent: snapshot.previousContent } : { ...undoEntryBase, undoable: false, reason: snapshot.reason }
     // The write must succeed before its undo entry is saved: an entry for a write that never landed would offer to revert nothing.
     if (host) await onHost({ kind: 'write', path: record.path, content: record.content })
-    else await backend.writeTextFile(resolved, record.content)
+    else await write(resolved, record.content)
     // The write has landed: a failure to record its undo entry must not leave the staging record behind (a second approval would
     // re-apply the write and capture the new content as "previous").
     try {

@@ -197,12 +197,20 @@ export type CliCommand =
   | { command: 'version' }
   | { command: 'help' }
   | { command: 'update'; dryRun: boolean }
+  | { command: 'unknown'; argument: string }
 
-/** `argv` is the user-supplied arguments only. Anything unrecognized, and no arguments at all, is the interactive session. */
+/**
+ * `argv` is the user-supplied arguments only. An option that is not known (anything starting with `-`, or anything but
+ * `--dry-run` after `update`, which installs) is `unknown`; other words, and no arguments at all, are the interactive session.
+ */
 export function parseCliArgs(argv: readonly string[]): CliCommand {
   const first = argv[0]
   if (first === '--version' || first === '-v' || first === 'version') return { command: 'version' }
   if (first === '--help' || first === '-h' || first === 'help') return { command: 'help' }
-  if (first === 'update') return { command: 'update', dryRun: argv.slice(1).includes('--dry-run') }
+  if (first === 'update') {
+    const extra = argv.slice(1).find((a) => a !== '--dry-run')
+    return extra === undefined ? { command: 'update', dryRun: argv.length > 1 } : { command: 'unknown', argument: extra }
+  }
+  if (first?.startsWith('-')) return { command: 'unknown', argument: first }
   return { command: 'repl' }
 }

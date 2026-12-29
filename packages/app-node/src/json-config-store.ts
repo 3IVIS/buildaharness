@@ -1,6 +1,6 @@
-import { readFile } from 'node:fs/promises'
 import type { ConfigStore } from '@buildaharness/runtime'
 import { writeFileAtomic } from './atomic-write.js'
+import { readOrdinaryTextFile } from './fs-backend.js'
 
 function isEnoent(err: unknown): boolean {
   return (err as NodeJS.ErrnoException)?.code === 'ENOENT'
@@ -29,10 +29,12 @@ export function jsonConfigStore<C extends object>(path: string, opts: { warn?(me
   const load = async (): Promise<Partial<C>> => {
     let raw: string
     try {
-      raw = await readFile(path, 'utf-8')
+      raw = await readOrdinaryTextFile(path)
     } catch (err) {
       if (isEnoent(err)) return {}
-      throw err
+      if (!(err as Error).message.startsWith('not an ordinary file')) throw err
+      warn(`Warning: ${path} is not an ordinary file — ignoring it and falling back to defaults.`)
+      return {}
     }
     try {
       const parsed: unknown = JSON.parse(raw)

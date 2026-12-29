@@ -1,5 +1,6 @@
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import type { ShellExecutionResult } from '@buildaharness/runtime'
+import { join } from 'node:path'
 import { getNetworkContainmentProxy } from './network-containment.js'
 
 const DEFAULT_TIMEOUT_MS = 30_000
@@ -50,6 +51,44 @@ function truncateOutput(text: string, maxBytes: number): string {
   return `${truncated}\n… (truncated)`
 }
 
+const isWindows = (): boolean => process.platform === 'win32'
+
+/**
+ * Ends the command and everything it started. Windows has no process groups to signal, so `taskkill /T` walks the tree
+ * from the shell (which must still be alive for that). Its full path is used: the current folder is the workspace, and
+ * a file there named taskkill must not be the one that runs.
+ */
+function killTree(proc: ChildProcess): void {
+  const killShell = (): void => { proc.kill('SIGKILL') }
+  if (!proc.pid) return killShell()
+  if (!isWindows()) {
+    try {
+      process.kill(-proc.pid, 'SIGKILL')
+    } catch {
+      killShell()
+    }
+    return
+  }
+  const taskkill = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe')
+  spawn(taskkill, ['/pid', String(proc.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true })
+    .on('error', killShell)
+    .on('close', (code) => { if (code !== 0) killShell() })
+}
+
+/**
+ * Starts the command in the shell. On Windows its output must be asked for as UTF-8: `chcp` changes the hidden console of
+ * a first cmd.exe, and a second one, started after it, runs the command (the first keeps writing its own output in the old
+ * code page). The command travels in a variable expanded after the first cmd has read its line, so nothing in it is read
+ * twice. Both programs are named by full path: the current folder is the workspace.
+ */
+function spawnShell(command: string, options: SpawnOptions & { env: NodeJS.ProcessEnv }): ChildProcess {
+  if (!isWindows()) return spawn(command, { ...options, shell: true })
+  const system = (name: string): string => `"${join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', name)}"`
+  const cmd = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe')
+  const line = `${system('chcp.com')} 65001>nul & ${system('cmd.exe')} /d /s /c "!BAH_COMMAND!"`
+  return spawn(cmd, ['/d', '/v:on', '/s', '/c', `"${line}"`], { ...options, env: { ...options.env, BAH_COMMAND: command }, windowsVerbatimArguments: true })
+}
+
 export interface ShellCommandOptions {
   timeoutMs?: number
   maxOutputBytes?: number
@@ -64,9 +103,8 @@ export interface ShellCommandOptions {
  * already validated `cwd`. The environment is reduced to an explicit allowlist so a
  * secret like an API key can't leak into the command's environment,
  * plus network-containment.ts's loopback-only proxy forced via HTTP(S)_PROXY (Decision 6 — see
- * networkContainmentEnv's doc comment). A hard timeout SIGKILLs the whole process group (not just
- * the immediate child — `detached: true` + a negative-pid kill reaches anything the shell itself
- * spawned) rather than leaving it running. A non-zero exit code is not a thrown error — it's
+ * networkContainmentEnv's doc comment). A hard timeout ends the whole process tree (see killTree),
+ * not just the immediate child, rather than leaving it running. A non-zero exit code is not a thrown error — it's
  * reported normally, same as a real shell; only a spawn failure (e.g. the shell itself couldn't
  * start) throws.
  */
@@ -76,11 +114,13 @@ export async function runShellCommand(command: string, cwd: string, options: She
   const containmentEnv = await networkContainmentEnv(options.networkAllowlist ?? [])
 
   return new Promise((resolvePromise, reject) => {
-    const proc = spawn(command, {
-      shell: true,
+    const proc = spawnShell(command, {
       cwd,
       env: { ...allowlistedEnv(options.env ?? ALLOWED_ENV_VARS), ...containmentEnv },
-      detached: true,
+      // A process group of its own, to kill it by. Not on Windows: a detached child has no console there, and the
+      // output of the programs it starts is lost.
+      detached: !isWindows(),
+      windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
 
@@ -101,12 +141,7 @@ export async function runShellCommand(command: string, cwd: string, options: She
 
     const timer = setTimeout(() => {
       timedOut = true
-      try {
-        if (proc.pid) process.kill(-proc.pid, 'SIGKILL')
-        else proc.kill('SIGKILL')
-      } catch {
-        proc.kill('SIGKILL')
-      }
+      killTree(proc)
       // 'close' waits for every stdout/stderr pipe to end; a descendant that left the process group
       // (setsid) keeps them open and would otherwise leave this promise pending forever.
       setTimeout(() => {

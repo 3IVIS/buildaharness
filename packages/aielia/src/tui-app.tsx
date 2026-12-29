@@ -424,6 +424,8 @@ function createInertStreams(): { input: NodeJS.ReadableStream; output: NodeJS.Wr
   return { input, output }
 }
 
+const QUIT_PAINT_MS = 100
+
 export type RunTuiAppOptions = Omit<RunCliOptions, 'askYesNo' | 'askLine' | 'askSelect'>
 
 /**
@@ -456,12 +458,15 @@ export async function runTuiApp(options: RunTuiAppOptions = {}): Promise<void> {
   // Screen-switch escapes go through the unpatched write, never the captured one (see PlanGraphBridge).
   const planGraph = new PlanGraphBridge((chunk) => void originalWrite(chunk))
   let instanceRef: CliInstance | undefined
+  // `exit`, `/exit` and `/quit` close the CLI underneath; the screen has to end with it. Set once the app is up.
+  let quit = (): void => {}
 
   let instance: CliInstance
   try {
     const inert = createInertStreams()
     instance = await runCli({
       ...options,
+      onQuit: () => quit(),
       onTurnBusyChange: (busy) => activity.setCliBusy(busy),
       openPlanGraph: (nodes) => void planGraph.open(nodes),
       onPlanProgress: (tasks) => {
@@ -514,6 +519,9 @@ export async function runTuiApp(options: RunTuiAppOptions = {}): Promise<void> {
     // process.stdout, whose .write is the patched one) causes an infinite render loop.
     stdout: createUnpatchedStdout(originalWrite),
   })
+
+  // After the next frame, so that "Exiting." is on screen.
+  quit = () => void setTimeout(exit, QUIT_PAINT_MS)
 
   await app.waitUntilExit()
 }

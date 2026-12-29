@@ -126,7 +126,7 @@ detect_platform() {
   fi
   case "$os-$arch" in
     linux-x64|darwin-arm64|darwin-x64) ;;
-    *) die "no prebuilt aielia binary for $os-$arch yet — use: npx @buildaharness/aielia" ;;
+    *) die "no prebuilt aielia binary for $os-$arch yet — use: npx @buildaharness/aielia (needs Node.js 22 or newer)" ;;
   esac
   PLATFORM_KEY="$os-$arch"
 }

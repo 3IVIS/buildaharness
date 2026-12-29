@@ -90,3 +90,13 @@ describe('backend tool options', () => {
     expect(sources).toHaveLength(2)
   })
 })
+
+describe('a failed tool call', () => {
+  it('is logged as one line, without a stack trace', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { hooks } = createToolStepWiring({ keepSource: () => {} } as never)
+    hooks.failed!({ name: 'read_file', input: {} } as never, new Error('no such file'), 'Error')
+    expect(logged.mock.calls).toEqual([['[tool call failed] read_file: no such file']])
+    logged.mockRestore()
+  })
+})

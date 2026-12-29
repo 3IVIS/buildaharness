@@ -362,7 +362,9 @@ export interface FileExportRequest {
 
 /** The path an export goes to: the whole remainder of the line (a name with spaces stays whole), else the default name, resolved against the working folder. */
 export function exportPath(args: readonly string[], cwd: string, defaultName: () => string, resolve: (cwd: string, name: string) => string): string {
-  return resolve(cwd, args.length > 0 ? args.join(' ') : defaultName())
+  // A path copied as a path often comes in quotes (Windows "Copy as path"); they are not part of the name.
+  const typed = args.join(' ').replace(/^(["'])(.+)\1$/, '$2')
+  return resolve(cwd, args.length > 0 ? typed : defaultName())
 }
 
 /** `/export`: nothing to write for an empty transcript; else the file and its confirmation text. */

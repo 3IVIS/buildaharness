@@ -5,7 +5,7 @@ import { NotAppliedError, type ActionKind } from './approval'
 import { sha256Hex } from './canonical'
 import { createChangeLog, undoKind, type ChangeLog, type ChangeLogStore, type Subject, type UndoOutcome } from './change-log'
 import { escapeFileName } from './documents'
-import { assertRealPathInWorkspace, PathOutsideWorkspaceError, resolveInWorkspace } from './workspace-path'
+import { assertRealPathInWorkspace, PathOutsideWorkspaceError, resolveInWorkspace, comparableRealPath } from './workspace-path'
 
 /** Where a file is, and what it holds: the state a move changes and an undo checks. */
 export interface MoveState {
@@ -123,9 +123,9 @@ export function createFileMover(o: FileMoverOptions): FileMover {
   /** Not a link: a link is not moved, so what is moved is what was shown. */
   async function assertNotLink(path: string): Promise<void> {
     if (!fs.realpath) return
-    const real = await fs.realpath(path)
-    const realParent = await fs.realpath(parent(path))
-    if (real !== `${realParent === '/' ? '' : realParent}/${nameOf(path)}`) throw new Error(`${escapeFileName(rel(path))} is a link: links are not moved`)
+    const real = comparableRealPath(await fs.realpath(path))
+    const realParent = comparableRealPath(await fs.realpath(parent(path)))
+    if (real !== `${realParent}/${nameOf(path)}`) throw new Error(`${escapeFileName(rel(path))} is a link: links are not moved`)
   }
 
   const subject: Subject<MoveState> = {

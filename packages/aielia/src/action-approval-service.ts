@@ -260,7 +260,8 @@ export class ActionApprovalService {
       chain: (sessionId) => this.ledger.chain(sessionId),
       done: (reply, usage) => ({ status: 'ok', reply, usage }),
       declinedDone: (reply) => ({ status: 'ok', reply }),
-      reportError: (message, err) => console.error(message, err),
+      // The message only: a stack trace says nothing to the person at the screen.
+      reportError: (message, err) => console.error(message, err instanceof Error ? err.message : err),
       logged: loggedToolResult,
     }
   }
@@ -359,7 +360,8 @@ export class ActionApprovalService {
         },
         show: { writeDiff: (next, previous) => formatWriteDiff(previous, (next as { content: string }).content), emailBody: (body) => body, mayLeaveWorkspace: commandMayLeaveWorkspace },
         log: (sid, content) => this.onDebugLog?.({ kind: 'approval_request', sessionId: sid, content }),
-        reportError: (message, err) => console.error(message, err),
+        // The message only: a stack trace says nothing to the person at the screen.
+        reportError: (message, err) => console.error(message, err instanceof Error ? err.message : err),
         needsApproval: (next, reason) => ({ status: 'needs_approval', reply: null, reason, riskLevel: 'HIGH', pendingActionId: next.id, pendingActionKind: next.kind }),
       },
       sessionId,
