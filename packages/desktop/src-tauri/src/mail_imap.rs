@@ -156,6 +156,11 @@ impl Imap {
 
   /// Send one command (and an optional literal) and collect everything up to its tagged status line.
   pub fn run(&mut self, command: &str, literal: Option<&str>) -> Result<String, String> {
+    self.run_bytes(command, literal).map(|out| String::from_utf8_lossy(&out).into_owned())
+  }
+
+  /// `run` with the response as the server's bytes, for comparing message data.
+  fn run_bytes(&mut self, command: &str, literal: Option<&str>) -> Result<Vec<u8>, String> {
     self.n += 1;
     let tag = format!("A{}", self.n);
     let head = match literal {
@@ -184,7 +189,7 @@ impl Imap {
       if tagged {
         let text = String::from_utf8_lossy(&line[prefix.len()..]).trim().to_string();
         let status = text.split_whitespace().next().unwrap_or("").to_ascii_uppercase();
-        return if status == "OK" { Ok(String::from_utf8_lossy(&out).into_owned()) } else { Err(format!("provider_error: {text}")) };
+        return if status == "OK" { Ok(out) } else { Err(format!("provider_error: {text}")) };
       }
       continuation = false;
       if let Some(n) = literal_len(&line) {
@@ -272,8 +277,8 @@ fn open_session(conn: Box<dyn Stream>, cred: &Cred) -> Result<Imap, String> {
 }
 
 /// What stands between the page and removing mail for good. Marking a message deleted and expunging it cannot be undone,
-/// so it is asked about unless the same call first copied the message elsewhere (a move on a server without MOVE), or it
-/// is the draft of a message just sent through this process.
+/// so it is asked about unless the same call first copied the message elsewhere (a move on a server without MOVE), it is
+/// the draft of a message just sent through this process, or Rust itself finds an identical copy in another folder.
 pub struct Removals<'a> {
   pub account: &'a str,
   /// Shows the question and returns true only on a yes.
@@ -311,10 +316,144 @@ fn covers(ranges: &[(u32, u32)], (from, to): (u32, u32)) -> bool {
   ranges.iter().any(|(a, b)| *a <= from && to <= *b)
 }
 
+/// Looking for other copies downloads messages, so past these a removal is simply asked about.
+const MAX_VERIFIED: u64 = 100;
+const MAX_COMPARED: usize = 25 << 20;
+const MAX_CANDIDATES: usize = 5;
+
+/// The numbers of the `* SEARCH` lines. None if there is no such line: the answer is then unknown, not empty.
+fn search_hits(response: &str) -> Option<Vec<u32>> {
+  let mut lines = response.lines().filter_map(|l| l.strip_prefix("* SEARCH")).peekable();
+  lines.peek()?;
+  Some(lines.flat_map(|l| l.split_whitespace().filter_map(|n| n.parse().ok())).collect())
+}
+
+/// A quoted string or an atom at the start of `s`, unquoted, and what follows it.
+fn mailbox_token(s: &str) -> Option<(String, &str)> {
+  let s = s.trim_start();
+  let Some(quoted) = s.strip_prefix('"') else {
+    let end = s.find(char::is_whitespace).unwrap_or(s.len());
+    return (end > 0 && !s.starts_with('{')).then(|| (s[..end].to_string(), &s[end..]));
+  };
+  let mut name = String::new();
+  let mut chars = quoted.char_indices();
+  while let Some((i, c)) = chars.next() {
+    match c {
+      '\\' => name.push(chars.next()?.1),
+      '"' => return Some((name, &quoted[i + 1..])),
+      c => name.push(c),
+    }
+  }
+  None
+}
+
+/// INBOX is the one mailbox name in which letter case does not count.
+fn same_mailbox(a: &str, b: &str) -> bool {
+  a == b || (a.eq_ignore_ascii_case("INBOX") && b.eq_ignore_ascii_case("INBOX"))
+}
+
+/// The mailbox of a `* LIST (attributes) delimiter name` line, with its attributes in lower case.
+fn list_entry(line: &str) -> Option<(String, String)> {
+  let rest = line.strip_prefix("* LIST (")?;
+  let (attrs, rest) = rest.split_once(')')?;
+  let (_delimiter, rest) = mailbox_token(rest)?;
+  let (name, _) = mailbox_token(rest)?;
+  Some((name, attrs.to_ascii_lowercase()))
+}
+
+/// The folders a copy may be found in: all but the open one. None if the open one is not listed under that exact name,
+/// since another spelling of it would let a message count as its own copy. Views (all mail, starred, important) show a
+/// message without holding it, so they count only on Gmail, where All Mail does keep it.
+fn other_folders(imap: &mut Imap, open_folder: &str) -> Option<Vec<String>> {
+  let gmail = imap.run("CAPABILITY", None).ok()?.to_ascii_uppercase().contains("X-GM-EXT-1");
+  let listed = imap.run("LIST \"\" \"*\"", None).ok()?;
+  let folders: Vec<(String, String)> = listed.lines().filter_map(list_entry).collect();
+  folders.iter().any(|(name, _)| same_mailbox(name, open_folder)).then_some(())?;
+  Some(
+    folders
+      .into_iter()
+      .filter(|(name, attrs)| {
+        let has = |a: &str| attrs.split_whitespace().any(|x| x == a);
+        !same_mailbox(name, open_folder)
+          && !has("\\noselect")
+          && !has("\\nonexistent")
+          && !has("\\flagged")
+          && !has("\\important")
+          && (gmail || !has("\\all"))
+      })
+      .map(|(name, _)| name)
+      .collect(),
+  )
+}
+
+fn message_size(imap: &mut Imap, uid: u32) -> Option<usize> {
+  let response = imap.run(&format!("UID FETCH {uid} (RFC822.SIZE)"), None).ok()?;
+  let (_, after) = response.split_once("RFC822.SIZE ")?;
+  after.split(|c: char| !c.is_ascii_digit()).next()?.parse::<usize>().ok().filter(|n| *n <= MAX_COMPARED)
+}
+
+/// The whole message, byte for byte. Only after `message_size` has said it is small enough to read.
+fn message_bytes(imap: &mut Imap, uid: u32) -> Option<Vec<u8>> {
+  let out = imap.run_bytes(&format!("UID FETCH {uid} (BODY.PEEK[])"), None).ok()?;
+  let mut at = 0;
+  for line in out.split_inclusive(|b| *b == b'\n') {
+    at += line.len();
+    if let Some(n) = literal_len(line) {
+      return out.get(at..at.checked_add(n)?).map(<[u8]>::to_vec);
+    }
+  }
+  None
+}
+
+/// Whether every message of `ranges` that is in the open folder also exists, identical and not marked deleted, in another
+/// one. The Message-ID only finds the candidates: anyone can write one (the page can APPEND), so the bytes must match.
+/// Anything that cannot be established is a no. Leaves whichever folder it looked in last selected.
+fn copied_elsewhere(imap: &mut Imap, open_folder: &str, ranges: &[(u32, u32)]) -> Option<()> {
+  let how_many: u64 = ranges.iter().map(|(a, b)| u64::from(b - a) + 1).sum();
+  if how_many > MAX_VERIFIED || ranges.iter().any(|(_, b)| *b == u32::MAX) {
+    return None;
+  }
+  let set = ranges.iter().map(|(a, b)| if a == b { a.to_string() } else { format!("{a}:{b}") }).collect::<Vec<_>>().join(",");
+  let there = search_hits(&imap.run(&format!("UID SEARCH UID {set}"), None).ok()?)?;
+  // Read them all before looking elsewhere, so the open folder is left only once.
+  let mut wanted = Vec::new();
+  for uid in there.into_iter().filter(|uid| covers(ranges, (*uid, *uid))) {
+    message_size(imap, uid)?;
+    let data = message_bytes(imap, uid)?;
+    let unfolded = String::from_utf8_lossy(&data).replace("\r\n ", " ").replace("\r\n\t", " ");
+    let id = message_id(&unfolded).filter(|id| id.is_ascii())?;
+    wanted.push((id, data));
+  }
+  if wanted.is_empty() {
+    return Some(()); // Nothing of this set is in the folder (a server that moved it has already taken it out).
+  }
+  for folder in other_folders(imap, open_folder)? {
+    if imap.run(&format!("EXAMINE {}", quote(&folder).ok()?), None).is_err() {
+      continue;
+    }
+    wanted.retain(|(id, data)| {
+      let Ok(criterion) = quote(id) else { return true };
+      let Ok(response) = imap.run(&format!("UID SEARCH UNDELETED HEADER Message-ID {criterion}"), None) else { return true };
+      !search_hits(&response)
+        .unwrap_or_default()
+        .into_iter()
+        .take(MAX_CANDIDATES)
+        .any(|uid| message_size(imap, uid) == Some(data.len()) && message_bytes(imap, uid).as_ref() == Some(data))
+    });
+    if wanted.is_empty() {
+      return Some(());
+    }
+  }
+  None
+}
+
 /// The open folder, as far as this call knows it.
 #[derive(Default)]
 struct Open {
   folder: String,
+  /// The command that opened it, to open it again after looking elsewhere, and the exact mailbox name it gave.
+  select: String,
+  mailbox: String,
   /// Messages that may go: copied elsewhere in this call, or agreed to.
   kept: Vec<(u32, u32)>,
 }
@@ -371,6 +510,15 @@ impl Removals<'_> {
             return Ok(());
           }
         }
+        if let Some(ranges) = set.as_deref().filter(|_| !open.mailbox.is_empty()) {
+          let found = copied_elsewhere(imap, &open.mailbox, ranges).is_some();
+          // The command about to be sent works on UIDs of this folder: fail the call if it cannot be opened again.
+          imap.run(&open.select, None)?;
+          if found {
+            open.kept.extend_from_slice(ranges);
+            return Ok(());
+          }
+        }
         let count = set.as_ref().filter(|s| s.iter().all(|(_, b)| *b != u32::MAX)).map(|s| s.iter().map(|(a, b)| u64::from(b - a) + 1).sum::<u64>());
         self.question(open, count)?;
         open.kept.extend(set.unwrap_or_default());
@@ -399,7 +547,9 @@ impl Removals<'_> {
     let words: Vec<&str> = command.split_whitespace().collect();
     match words.as_slice() {
       [verb, folder @ ..] if verb.eq_ignore_ascii_case("SELECT") || verb.eq_ignore_ascii_case("EXAMINE") => {
-        *open = Open { folder: folder.join(" ").trim_matches('"').to_string(), kept: Vec::new() };
+        let argument = command.trim_start().split_once(char::is_whitespace).map_or("", |(_, a)| a);
+        let mailbox = mailbox_token(argument).filter(|(_, rest)| rest.trim().is_empty()).map(|(name, _)| name).unwrap_or_default();
+        *open = Open { folder: folder.join(" ").trim_matches('"').to_string(), select: command.to_string(), mailbox, kept: Vec::new() };
       }
       [uid, verb, set, ..] if uid.eq_ignore_ascii_case("UID") && verb.eq_ignore_ascii_case("COPY") => {
         open.kept.extend(uid_set(set).unwrap_or_default());
@@ -1249,5 +1399,135 @@ mod tests {
     assert!(result.is_ok() && asked.is_empty(), "{asked:?}");
     // Once only.
     assert!(remove("drafts-acct", &clear, false).0.is_err());
+  }
+
+  /// A mailbox of several folders: `(folder, LIST attributes, [(uid, message, marked deleted)])`.
+  type Folders = Vec<(&'static str, &'static str, Vec<(u32, String, bool)>)>;
+
+  fn folder_server(mut folders: Folders, capabilities: &'static str, log: Arc<Mutex<Vec<String>>>) -> u16 {
+    serve(move |s| {
+      let mut w = s.try_clone().unwrap();
+      let mut r = BufReader::new(s);
+      let mut open = 0;
+      w.write_all(b"* OK fake imap ready\r\n").unwrap();
+      loop {
+        let line = read_line(&mut r);
+        if line.is_empty() {
+          return;
+        }
+        let (tag, command) = line.trim_end().split_once(' ').unwrap();
+        log.lock().unwrap().push(command.to_string());
+        let uids = |set: &str| uid_set(set).unwrap();
+        let words: Vec<&str> = command.split(' ').collect();
+        if command == "CAPABILITY" {
+          write!(w, "* CAPABILITY IMAP4rev1 UIDPLUS {capabilities}\r\n").unwrap();
+        } else if command.starts_with("LIST ") {
+          for (name, attrs, _) in &folders {
+            write!(w, "* LIST ({attrs}) \"/\" \"{name}\"\r\n").unwrap();
+          }
+        } else if words[0] == "SELECT" || words[0] == "EXAMINE" {
+          let name = command.split('"').nth(1).unwrap();
+          open = folders.iter().position(|f| same_mailbox(f.0, name)).unwrap();
+        } else if command.starts_with("UID SEARCH UID ") {
+          let set = uids(words[3]);
+          let hits: String = folders[open].2.iter().filter(|m| covers(&set, (m.0, m.0))).map(|m| format!(" {}", m.0)).collect();
+          write!(w, "* SEARCH{hits}\r\n").unwrap();
+        } else if command.starts_with("UID SEARCH UNDELETED HEADER Message-ID ") {
+          let id = command.split('"').nth(1).unwrap();
+          let hits: String = folders[open].2.iter().filter(|m| !m.2 && m.1.to_ascii_lowercase().contains(id)).map(|m| format!(" {}", m.0)).collect();
+          write!(w, "* SEARCH{hits}\r\n").unwrap();
+        } else if command == "UID SEARCH DELETED" {
+          let hits: String = folders[open].2.iter().filter(|m| m.2).map(|m| format!(" {}", m.0)).collect();
+          write!(w, "* SEARCH{hits}\r\n").unwrap();
+        } else if command.starts_with("UID FETCH ") {
+          let uid: u32 = words[2].parse().unwrap();
+          if let Some(m) = folders[open].2.iter().find(|m| m.0 == uid) {
+            if command.ends_with("(RFC822.SIZE)") {
+              write!(w, "* 1 FETCH (UID {uid} RFC822.SIZE {})\r\n", m.1.len()).unwrap();
+            } else {
+              write!(w, "* 1 FETCH (UID {uid} BODY[] {{{}}}\r\n{})\r\n", m.1.len(), m.1).unwrap();
+            }
+          }
+        } else if command.starts_with("UID STORE ") {
+          let set = uids(words[2]);
+          for m in folders[open].2.iter_mut().filter(|m| covers(&set, (m.0, m.0))) {
+            m.2 = true;
+          }
+        } else if command.starts_with("UID EXPUNGE ") {
+          let set = uids(words[2]);
+          folders[open].2.retain(|m| !(m.2 && covers(&set, (m.0, m.0))));
+        }
+        write!(w, "{tag} OK done\r\n").unwrap();
+      }
+    })
+  }
+
+  fn mail(body: &str) -> String {
+    format!("Message-ID: <m1@example.org>\r\nSubject: s\r\n\r\n{body}")
+  }
+
+  /// Declines every question and returns the outcome, the number asked and what reached the server.
+  fn remove_from(folders: Folders, capabilities: &'static str, commands: &[&str]) -> (Result<(), String>, usize, Vec<String>) {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let port = folder_server(folders, capabilities, log.clone());
+    let asked = std::cell::Cell::new(0);
+    let ask = |_: &str| -> Result<bool, String> {
+      asked.set(asked.get() + 1);
+      Ok(false)
+    };
+    let mut imap = open_session(plain(port), &pw("a@b.c", "p")).unwrap();
+    let commands: Vec<ImapCmd> = commands.iter().map(|c| cmd(c)).collect();
+    let result = run_all(&mut imap, &commands, &Removals { account: "copies", ask: &ask }).map(|_| ());
+    let sent = log.lock().unwrap().clone();
+    (result, asked.get(), sent)
+  }
+
+  const ARCHIVE_FROM_INBOX: [&str; 3] = ["SELECT \"INBOX\"", "UID STORE 3 +FLAGS.SILENT (\\Deleted)", "UID EXPUNGE 3"];
+
+  fn two_folders(attrs: &'static str, other: String, marked: bool) -> Folders {
+    vec![("INBOX", "", vec![(3, mail("hello"), false)]), ("All", attrs, vec![(8, other, marked)])]
+  }
+
+  #[test]
+  fn removing_one_of_two_identical_copies_asks_nothing_and_goes_back_to_the_folder() {
+    let (result, asked, sent) = remove_from(two_folders("\\Archive", mail("hello"), false), "", &ARCHIVE_FROM_INBOX);
+    assert!(result.is_ok() && asked == 0, "{result:?} {sent:?}");
+    let store = sent.iter().position(|c| c.starts_with("UID STORE")).unwrap();
+    assert_eq!(sent[store - 1], "SELECT \"INBOX\"", "{sent:?}");
+    // Gmail's All Mail keeps the message.
+    let (result, asked, _) = remove_from(two_folders("\\All", mail("hello"), false), "X-GM-EXT-1", &ARCHIVE_FROM_INBOX);
+    assert!(result.is_ok() && asked == 0);
+    // Already gone from the folder (moved by the server): nothing to lose.
+    let (result, asked, _) = remove_from(two_folders("", mail("hello"), false), "", &["SELECT \"INBOX\"", "UID STORE 4 +FLAGS (\\Deleted)"]);
+    assert!(result.is_ok() && asked == 0);
+  }
+
+  #[test]
+  fn a_removal_is_still_asked_about_when_no_copy_is_established() {
+    for (what, folders) in [
+      ("another message under the same Message-ID", two_folders("", mail("HELLO"), false)),
+      ("a copy that is itself marked deleted", two_folders("", mail("hello"), true)),
+      ("a view that only shows the message", two_folders("\\All", mail("hello"), false)),
+      ("no other folder", vec![("INBOX", "", vec![(3, mail("hello"), false)])]),
+      ("no Message-ID", vec![("INBOX", "", vec![(3, "Subject: s\r\n\r\nx".to_string(), false)]), ("All", "", vec![(8, "Subject: s\r\n\r\nx".to_string(), false)])]),
+    ] {
+      let (result, asked, sent) = remove_from(folders, "", &ARCHIVE_FROM_INBOX);
+      assert!(result.unwrap_err().starts_with("delete_declined"), "{what}");
+      assert_eq!(asked, 1, "{what}");
+      assert!(!sent.iter().any(|c| c.starts_with("UID STORE") || c.starts_with("UID EXPUNGE")), "{what}: {sent:?}");
+    }
+    // Both copies in one call: the second is the last one left.
+    let both = [ARCHIVE_FROM_INBOX[0], ARCHIVE_FROM_INBOX[1], "SELECT \"All\"", "UID STORE 8 +FLAGS.SILENT (\\Deleted)"];
+    let (result, asked, _) = remove_from(two_folders("", mail("hello"), false), "", &both);
+    assert!(result.is_err() && asked == 1);
+  }
+
+  #[test]
+  fn list_lines_are_read_and_inbox_is_one_mailbox_in_any_case() {
+    assert_eq!(list_entry("* LIST (\\HasNoChildren \\All) \"/\" \"[Gmail]/All \\\"Mail\\\"\""), Some(("[Gmail]/All \"Mail\"".into(), "\\hasnochildren \\all".into())));
+    assert_eq!(list_entry("* LIST () NIL INBOX"), Some(("INBOX".into(), String::new())));
+    assert!(same_mailbox("inbox", "INBOX") && !same_mailbox("Sent", "sent"));
+    assert_eq!(search_hits("* SEARCH\r\nA1 OK"), Some(vec![]));
+    assert_eq!(search_hits("A1 OK"), None);
   }
 }
