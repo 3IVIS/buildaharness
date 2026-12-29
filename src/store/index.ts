@@ -15,8 +15,7 @@ import { computeLayout, specToGraph } from './spec-graph'
 import type {
   FlowSpec, AnyNodeType, AdapterName,
   AgentDef, MemoryStoreDef, ToolDef, ModelDefaults, FlowConfig,
-  StateSchema,
-} from '../spec/schema'
+  StateSchema, ConditionalEdge } from '../spec/schema'
 import { parseFlowSpec } from '../spec/schema'
 import { validateCrossRefs, type ValidationError } from '../spec/validation'
 import type { EvalScore } from '../services/api'
@@ -57,9 +56,33 @@ interface Snapshot {
 export interface FlowMeta {
   id: string; name: string; description: string
   runtimeHints: { preferred_adapter?: AdapterName; compatible?: AdapterName[] }
+  /** What the loaded file said that the canvas does not edit, so that saving gives it back. */
+  specVersion?: string
+  harnessMeta?: Record<string, unknown>
 }
 
 export type SettingsTab = 'meta' | 'state' | 'memory' | 'tools' | 'agents' | 'config' | 'appearance'
+
+/** The conditional edges kept from a loaded file (see `specToGraph`), each once, without what has been deleted since. */
+function heldConditionalEdges(drawn: XYEdge[], nodeIds: ReadonlySet<string>): ConditionalEdge[] {
+  const held = new Map<ConditionalEdge, XYEdge[]>()
+  for (const e of drawn) {
+    const original = (e.data as Record<string, unknown> | undefined)?.original as ConditionalEdge | undefined
+    if (original && nodeIds.has(e.source)) held.set(original, [...(held.get(original) ?? []), e])
+  }
+  // after a reload from storage the arrows of one edge each hold their own copy of it
+  const byId = new Map<string, { original: ConditionalEdge; arrows: XYEdge[] }>()
+  for (const [original, arrows] of held) {
+    const key = `${arrows[0]!.source}\u0000${JSON.stringify(original)}`
+    byId.set(key, { original, arrows: [...(byId.get(key)?.arrows ?? []), ...arrows] })
+  }
+  return [...byId.values()].flatMap(({ original, arrows }) => {
+    const targets = new Set(arrows.map((a) => a.target))
+    const branches = original.branches.filter((b) => targets.has(b.to))
+    if (branches.length === 0) return []
+    return [{ ...original, from: arrows[0]!.source, branches, default_target: targets.has(original.default_target) ? original.default_target : branches[branches.length - 1]!.to }]
+  })
+}
 
 // ─── PersistedState — the slice written to localStorage ──────────────────────
 
@@ -682,7 +705,7 @@ export const useCanvasStore = create<CanvasStore>()(
 
         set({
           nodes: placed, edges,
-          flowMeta: { id: spec.id, name: spec.name ?? spec.id, description: spec.description ?? '', runtimeHints: { preferred_adapter: spec.runtime_hints?.preferred_adapter, compatible: spec.runtime_hints?.compatible } },
+          flowMeta: { id: spec.id, name: spec.name ?? spec.id, description: spec.description ?? '', runtimeHints: { ...spec.runtime_hints } as FlowMeta['runtimeHints'], specVersion: spec.spec_version, harnessMeta: (spec as { harness_meta?: Record<string, unknown> }).harness_meta },
           stateSchema: spec.state_schema ?? null, agents: spec.agents ?? [],
           memoryStores: spec.memory_stores ?? {}, tools: spec.tools ?? {},
           modelDefaults: spec.model_defaults ?? {}, flowConfig: spec.flow_config ?? {},
@@ -723,8 +746,12 @@ export const useCanvasStore = create<CanvasStore>()(
               }
             }),
 
+          // A conditional edge that does not come from a condition node is only drawn, never edited: it is saved as it was loaded,
+          // less any branch whose arrow or box has been removed since.
+          ...heldConditionalEdges(s.edges.filter((e) => !conditionNodeIds.has(e.source)), new Set(s.nodes.map((n) => n.id))),
+
           ...s.edges
-            .filter((e) => !conditionNodeIds.has(e.source))
+            .filter((e) => !conditionNodeIds.has(e.source) && !(e.data as Record<string, unknown> | undefined)?.original)
             .map((e) => {
               const d = (e.data ?? {}) as Record<string, unknown>
               return {
@@ -742,10 +769,11 @@ export const useCanvasStore = create<CanvasStore>()(
         ]
 
         const raw = {
-          spec_version: '0.2.0', id: s.flowMeta.id,
+          spec_version: s.flowMeta.specVersion ?? '0.2.0', id: s.flowMeta.id,
+          harness_meta: s.flowMeta.harnessMeta,
           name:          s.flowMeta.name || undefined,
           description:   s.flowMeta.description || undefined,
-          runtime_hints: Object.keys(s.flowMeta.runtimeHints).length
+          runtime_hints: Object.values(s.flowMeta.runtimeHints).some((v) => v !== undefined)
                            ? s.flowMeta.runtimeHints : undefined,
           state_schema:   s.stateSchema ?? undefined,
           agents:         s.agents.length ? s.agents : undefined,

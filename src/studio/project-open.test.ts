@@ -32,6 +32,17 @@ describe('opening a project', () => {
     expect(fresh.state().spend.capUsd).toBe(0.25)
   })
 
+  it('an edited copy that kept the id and version is not replaced by the built-in app', async () => {
+    const template = asDoc()
+    const edited = structuredClone(toyDesign()) as { identity: { description?: string } }
+    edited.identity.description = 'changed by hand'
+    const c = createRunController({ ...template, project: { design: edited as never, cases: [] } }, { fs: await openIdbFsBackend({ factory: null }), settings: createMemorySettingsStore() })
+    await c.init()
+    const exported = c.exportProject()
+    if (!exported.ok) throw new Error(exported.message)
+    expect(openProject(exported.bytes, [template]).kind).toBe('other')
+  })
+
   it('a design that is not built in is described, with where it can run, and handed on', async () => {
     const template = asDoc()
     const c = createRunController(template, { fs: await openIdbFsBackend({ factory: null }), settings: createMemorySettingsStore() })
