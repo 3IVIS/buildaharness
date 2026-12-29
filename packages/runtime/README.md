@@ -308,7 +308,7 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 
 ## Release notes
 
-**Next release** (not published yet). **Behaviour change in approval:** the fingerprint now also covers what was shown (`summary`,
+**0.5.3** (same dependencies as 0.5.2). No export was removed. **Behaviour change in approval:** the fingerprint now also covers what was shown (`summary`,
 `details`, `warnings`, `reversible`, `items`), so `approve` answers `refused: changed`, with the new preview, when any of them
 differs. Item and warning order do not matter; a listed item that has gone is still tolerated and a new one is still not applied,
 as long as the other words are unchanged. What to check:
