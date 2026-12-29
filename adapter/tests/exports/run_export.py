@@ -27,7 +27,7 @@ CODE: list = []  # non-empty: the exported code to run
 STUBS = {
     "langgraph": r"raise NotImplementedError\('Implement \w+'\)",
     "crewai": r"raise NotImplementedError\('Implement \w+'\)",
-    "microsoft_agent_framework": r'return "Tool \w+ is not yet configured in this runtime\."',
+    "microsoft_agent_framework": r"raise NotImplementedError\('Tool \w+ is not yet configured in this runtime\.'\)",
 }
 
 
