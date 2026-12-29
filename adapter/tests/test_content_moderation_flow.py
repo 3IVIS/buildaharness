@@ -127,7 +127,7 @@ class TestCrewAICompile:
     def test_human_review_task_has_human_input(self, moderation_spec):
         code, _ = compile_crewai(moderation_spec)
         assert "task_human_review" in code
-        assert "human_input=True" in code
+        assert "callback=_require_yes('human_review')" in code
 
     def test_auto_respond_task_generated(self, moderation_spec):
         code, _ = compile_crewai(moderation_spec)

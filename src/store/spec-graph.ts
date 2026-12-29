@@ -18,12 +18,14 @@ export function specToGraph(spec: FlowSpec): { nodes: CanvasNode[]; edges: XYEdg
 
   const edges: XYEdge[] = spec.edges.flatMap((e, i) => {
     if (e.type === 'conditional') {
+      // only a condition node's branches can be edited; any other conditional edge is carried with its arrows to be saved again
+      const held = spec.nodes.some((n) => n.id === e.from && n.type === 'condition') ? {} : { original: e }
       const branchEdges: XYEdge[] = e.branches.map((branch, bi) => ({
         id:     `${e.id ?? `e-${i}`}-b${bi}`,
         source: e.from,
         target: branch.to,
         type:   'conditional',
-        data:   { label: branch.label ?? '' },
+        data:   { label: branch.label ?? '', ...held },
       }))
       const branchTargets = new Set(e.branches.map((b) => b.to))
       if (!branchTargets.has(e.default_target)) {
@@ -32,7 +34,7 @@ export function specToGraph(spec: FlowSpec): { nodes: CanvasNode[]; edges: XYEdg
           source: e.from,
           target: e.default_target,
           type:   'conditional',
-          data:   { label: 'default' },
+          data:   { label: 'default', ...held },
         })
       }
       return branchEdges

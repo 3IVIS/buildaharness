@@ -1136,6 +1136,8 @@ export function exportChecks(draft: Draft, catalogue: PartCatalogue): ExportChec
   const base = validateDraft(draft, catalogue).issues
   const key = (i: DesignIssue) => `${i.path}\u0000${i.message}`
   const known = new Set(base.map(key))
+  // a design that does not pass the check is never reported as exportable: the export rules may not even have run
+  if (base.length > 0) return FRAMEWORKS.map((framework) => ({ framework, ok: false, reasons: [{ path: '(design)', message: 'Fix the problems in the design first: it cannot be exported as it is.' }] }))
   return FRAMEWORKS.map((framework) => {
     const reasons = validateDraft(draft, catalogue, [framework]).issues.filter((i) => !known.has(key(i)))
     return { framework, ok: reasons.length === 0, reasons }
@@ -1169,7 +1171,36 @@ export function parseDesignFile(text: string): ParseResult {
     return { ok: false, message: `Not JSON: ${error instanceof Error ? error.message : String(error)}` }
   }
   if (!isObject(value)) return { ok: false, message: 'A design file is a JSON object.' }
+  const broken = unreadableShape(value)
+  if (broken) return { ok: false, message: `This file cannot be opened: ${broken}. Your design is unchanged.` }
   return { ok: true, draft: value }
+}
+
+/** What the screen could not draw: anything else wrong with a design is opened and listed by the check. */
+function unreadableShape(design: Record<string, unknown>): string | undefined {
+  const entries = (value: unknown): [string, unknown][] => (isObject(value) ? Object.entries(value) : Array.isArray(value) ? value.map((v, i) => [String(i), v]) : [])
+  for (const key of ['actions', 'decisions'] as const) {
+    for (const [name, v] of entries(design[key])) {
+      if (!isObject(v)) return `${key}.${name} is not an object`
+      if (key === 'decisions' && v['part'] !== undefined && typeof v['part'] !== 'string') return `${key}.${name}.part is not text`
+      const flow = v['flow']
+      if (!isObject(flow)) continue
+      for (const list of ['nodes', 'edges'] as const) {
+        const items = flow[list]
+        if (items === undefined) continue
+        if (!Array.isArray(items)) return `${key}.${name}.flow.${list} is not a list`
+        for (const [i, item] of items.entries()) {
+          if (!isObject(item)) return `${key}.${name}.flow.${list}[${i}] is not an object`
+          for (const field of list === 'nodes' ? ['id'] : ['from', 'to']) {
+            const id = item[field]
+            if (id !== undefined && typeof id !== 'string') return `${key}.${name}.flow.${list}[${i}].${field} is not text`
+            if (typeof id === 'string' && id in Object.prototype) return `"${id}" cannot be used as a step id`
+          }
+        }
+      }
+    }
+  }
+  return undefined
 }
 
 export { formatPath }

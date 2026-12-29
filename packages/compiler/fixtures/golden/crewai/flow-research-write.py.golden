@@ -339,6 +339,12 @@ _executor = Agent(
 # ─── Tasks ──────────────────────────────────────────────────────────────────
 # Ordered by execution sequence (topological sort of spec edges).
 
+def _require_yes(node: str):
+    def ask(_output) -> None:
+        if input(f'Approve what follows {node}? Type yes to go on: ').strip().lower() != 'yes':
+            raise RuntimeError(f'not approved at {node}: nothing after it was run')
+    return ask
+
 # 'start' (input) — no Task needed
 task_clarify = _StateTask(
     node_id='clarify',
@@ -346,7 +352,7 @@ task_clarify = _StateTask(
     description=_sub('Before planning, I need a few details to scope the research correctly.\n\nGoal: {{$.state.goal}}\n\nPlease answer:\n1. Target audience (e.g. executive summary, technical deep-dive, blog post)\n2. Desired output format (e.g. markdown report, bullet summary, long-form article)\n3. Any sources to prefer or exclude\n4. Approximate length (e.g. 500 words, 2000 words)'),
     expected_output='Human reviewer decision. Stored in state.clarifications',
     agent=_executor,
-    human_input=True,  # hitl_breakpoint
+    callback=_require_yes('clarify'),  # hitl_breakpoint: nothing after it runs without a yes
     # timeout_seconds=86400 — enforce at orchestration layer
 )
 
@@ -431,7 +437,7 @@ task_quality_review = _StateTask(
     description=_sub('Please review the draft document below.\n\nOriginal goal: {{$.state.goal}}\nAudience: {{$.state.clarifications.audience}}\n\n---\n{{$.state.draft}}\n---\n\nProvide your decision and any specific revision notes.'),
     expected_output='Human reviewer decision. Stored in state.reviewer_feedback',
     agent=_executor,
-    human_input=True,  # hitl_breakpoint
+    callback=_require_yes('quality_review'),  # hitl_breakpoint: nothing after it runs without a yes
     # timeout_seconds=86400 — enforce at orchestration layer
 )
 

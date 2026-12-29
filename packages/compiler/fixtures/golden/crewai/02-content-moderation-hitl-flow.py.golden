@@ -243,6 +243,12 @@ _executor = Agent(
 # ─── Tasks ──────────────────────────────────────────────────────────────────
 # Ordered by execution sequence (topological sort of spec edges).
 
+def _require_yes(node: str):
+    def ask(_output) -> None:
+        if input(f'Approve what follows {node}? Type yes to go on: ').strip().lower() != 'yes':
+            raise RuntimeError(f'not approved at {node}: nothing after it was run')
+    return ask
+
 # 'start' (input) — no Task needed
 task_classify = _StateTask(
     node_id='classify',
@@ -272,7 +278,7 @@ task_human_review = _StateTask(
     description=_sub('High-severity content requires your review.\n\nContent: {{$.state.content}}\nReason: {{$.state.classification.reason}}\n\nPlease provide your decision.'),
     expected_output='Human reviewer decision. Stored in state.reviewer_outcome',
     agent=_executor,
-    human_input=True,  # hitl_breakpoint
+    callback=_require_yes('human_review'),  # hitl_breakpoint: nothing after it runs without a yes
     # timeout_seconds=86400 — enforce at orchestration layer
 )
 

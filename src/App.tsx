@@ -332,7 +332,7 @@ export function App() {
   if (hash === '#start' || hash === '#design' || PANELS[hash] || runActive || studioOnly()) {
     const panel = PANELS[hash]
     const shown = panel ? <SidePanel title={panel.title} wide={panel.wide} closeHref={panel.closeHref}>{panel.body}</SidePanel> : undefined
-    return <StudioShell><WorkspaceHome example={hash !== '#design' && !runActive} covered={!!panel || runActive} canvasPaused={hash === '#canvas'} panel={<>{shown}<RunHost hash={hash} /></>} /></StudioShell>
+    return <ErrorBoundary><StudioShell><WorkspaceHome example={hash !== '#design' && !runActive} covered={!!panel || runActive} canvasPaused={hash === '#canvas'} panel={<>{shown}<RunHost hash={hash} /></>} /></StudioShell></ErrorBoundary>
   }
   return <CanvasApp />
 }

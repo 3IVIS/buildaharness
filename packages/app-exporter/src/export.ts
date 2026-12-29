@@ -124,6 +124,7 @@ export function exportDesign(raw: unknown, options: ExportOptions): ExportResult
   }
   const issues: Issue[] = [...(checked.ok ? own : []), ...forSelection(planned.issues, d, selected, all)]
   const warnings = [...planned.warnings]
+  if (d.model?.cap_setting) warnings.push(`There is no spending cap in the export: the app stops at "${d.model.cap_setting}", an exported flow does not.`)
   if (d.exports && !d.exports.includes(runtime)) warnings.push(`The design lists exports ${JSON.stringify(d.exports)}, which does not include ${runtime}.`)
 
   const flows: LoweredFlow[] = []

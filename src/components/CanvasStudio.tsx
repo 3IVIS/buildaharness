@@ -39,6 +39,17 @@ export function CanvasStudio() {
   const [fromDesign] = useState(() => takeHandedOffFlow())
   useEffect(() => { if (fromDesign) loadFlow(fromDesign.flow as never) }, [])  // eslint-disable-line react-hooks/exhaustive-deps
   const [copied, setCopied] = useState(false)
+  const [loadProblem, setLoadProblem] = useState<string | null>(null)
+  const open = (spec: Parameters<typeof loadFlow>[0]) => {
+    setImporting(false)
+    if (canUndo && !window.confirm('Replace the flow on screen? Changes not saved to a file are lost.')) return
+    try {
+      loadFlow(spec)
+      setLoadProblem(null)
+    } catch (e) {
+      setLoadProblem(`The flow could not be opened: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
   const problems = (zodErrors?.issues.length ?? 0) + crossRefErrors.length
 
   // the same keys as the full canvas: undo, redo, delete the selected box or line, Escape closes the open panel
@@ -136,7 +147,8 @@ export function CanvasStudio() {
           </div>
         </div>
       </Guard>
-      {importing && <ImportDialog onLoad={(spec) => { loadFlow(spec); setImporting(false) }} onClose={() => setImporting(false)} />}
+      {importing && <ImportDialog onLoad={open} onClose={() => setImporting(false)} />}
+      {loadProblem && <p role="alert" className="canvas-studio__problem">{loadProblem}</p>}
     </div>
   )
 }

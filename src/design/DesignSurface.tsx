@@ -445,6 +445,12 @@ export function DesignSurface({ catalogueOverride, startWith, canvasPaused = fal
   const keyHeld = useStudioKeyHeld()
   const dirtyRef = useRef(false)
   dirtyRef.current = state.dirty
+  // closing or reloading the page would lose an unsaved design without a word: the browser asks first
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (dirtyRef.current) { e.preventDefault(); e.returnValue = '' } }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [])
   const [cases, setCases] = useState(() => { const handed = takeHandedOffCases(); return handed.length > 0 ? handed : state.draft === startWith?.design ? startWith.cases : [] })
   const [message, setMessage] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -539,6 +545,7 @@ export function DesignSurface({ catalogueOverride, startWith, canvasPaused = fal
   }
   const load = async (file: File) => {
     const result = parseDesignFile(await file.text())
+    if (result.ok && dirtyRef.current && !window.confirm('Discard the unsaved design?')) return
     if (result.ok) { dispatch({ type: 'load', draft: result.draft }); chooseApp(undefined); adoptChosenApp(); setMessage(null) } else setMessage(result.message)
   }
 

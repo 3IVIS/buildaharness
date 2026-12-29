@@ -248,10 +248,8 @@ def node_child(state: FlowState) -> dict:
         return {
         'child_answer': _resolve(_sub_out, 'answer')
     }
-    # Subgraph not compiled — best-effort from available state
-    return {
-        'child_answer': (state.get('answer') or state.get('child_answer') or state.get('response_draft', ''))
-    }
+    # Going on without it would skip whatever it checks or asks
+    raise RuntimeError("subgraph node-llm-call is not compiled: set globals()['node_llm_call_compiled'] to it before running")
 
 # after
 def node_after(state: FlowState) -> dict:

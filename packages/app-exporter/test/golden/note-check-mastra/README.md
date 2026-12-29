@@ -44,5 +44,6 @@ This design has no decision, so nothing in this export changes a file.
 
 ## Warnings
 
+- There is no spending cap in the export: the app stops at "budgetUsd", an exported flow does not.
 - The design lists exports ["langgraph"], which does not include mastra.
 

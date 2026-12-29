@@ -427,7 +427,9 @@ def node_write_report(state: FlowState) -> dict:
     #   → state['all_findings']  (output_key of 'join')
     # tool_approval=human — pause for approval before tool calls (ADR-001 Q29)
     _approval = interrupt({'prompt': 'Approve tool calls for report_writer?', 'agent': 'report_writer'})
-    if not _approval.get('approved', True):
+    # only an explicit yes approves: the answer may arrive as text, and no answer is not a yes
+    _approved = _approval.get('approved') if isinstance(_approval, dict) else _approval
+    if str(_approved).strip().lower() not in ('true', 'yes'):
         return {'final_report': 'Tool call rejected by human reviewer.'}
     # agent_role → agent_ref='report_writer', memory_access='shared'
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
