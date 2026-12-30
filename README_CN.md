@@ -7,7 +7,7 @@
 [![License](https://img.shields.io/badge/许可证-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Version](https://img.shields.io/badge/版本-v0.8.0-brightgreen.svg)](https://github.com/3IVIS/buildaharness/releases)
 [![Status](https://img.shields.io/badge/状态-公开测试版-orange.svg)](https://github.com/3IVIS/buildaharness)
-[![Tests](https://img.shields.io/badge/测试-15%2C531%20通过-brightgreen.svg)](#)
+[![Tests](https://img.shields.io/badge/测试-15%2C000%2B-brightgreen.svg)](#)
 [![PRs Welcome](https://img.shields.io/badge/欢迎-PR贡献-brightgreen.svg)](CONTRIBUTING.md)
 
 **[打开 Studio →](https://buildaharness.com/studio/)** · **[使用 Aielia 应用 →](https://myaielia.com)** · [English](README.md) · [中文](README_CN.md)

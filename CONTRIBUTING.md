@@ -277,7 +277,10 @@ code, not a second copy.
   and fold in what the other does better, and record it in the pull request.
 
 If you touch a counted number quoted in `README.md` / `README_CN.md` / `docs/`,
-run `node scripts/gen-stats.mjs` (CI runs `--check`).
+run `node scripts/gen-stats.mjs` (CI runs `--check`). Test counts are not checked; at release time `--tests` refreshes them.
+
+While working, `npm run test:changed` runs only the tests touched by your changes since `origin/main`, and waits if another
+run started this way is going on. CI runs the whole suite on every pull request.
 
 ---
 

@@ -12,6 +12,8 @@
     "build": "node scripts/build-templates.mjs && node scripts/build-vendor.mjs && tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:changed": "sh scripts/test-lock.sh npx vitest run --changed origin/main",
+    "test:locked": "sh scripts/test-lock.sh npx vitest run",
     "lint": "eslint src packages spec --max-warnings 0",
     "typecheck": "tsc --noEmit",
     "gen:harness-core": "node spec/gen-harness-core.mjs",

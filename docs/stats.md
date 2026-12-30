@@ -2,8 +2,9 @@
 
 # Repo stats
 
-Canonical source for the counts quoted elsewhere in the docs (README.md, README_CN.md,
-docs/getting-started.md, docs/architecture.md) — those files are rewritten in place by this same script,
+Canonical source for the counts quoted elsewhere in the docs (docs/nodes.md, docs/architecture.md). Test counts are
+refreshed at release time with `--tests`. The files
+above are rewritten in place by this same script,
 not transcluded, since GitHub-rendered markdown has no include mechanism.
 
 | Metric | Count | Source |
