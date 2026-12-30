@@ -274,6 +274,8 @@ export interface ReviewerMemoryPort<Fact extends { text: string; source: string 
   isMemoryOff(): Promise<boolean>
   getDurableFacts(): Promise<Fact[]>
   getInjectedBlock(): string
+  /** Drops the operations that give away something the user asked to have forgotten. */
+  withoutForgotten?(ops: VerifiedReviewOp[], onUsage?: (usage: TokenUsage) => void): Promise<VerifiedReviewOp[]>
   stageReviewerOps(sessionId: string, ops: VerifiedReviewOp[], durable: Fact[], signal: AbortSignal): Promise<Stage>
 }
 
@@ -356,7 +358,10 @@ export class MemoryReviewer<Fact extends { text: string; source: string } = { te
         ? await verifyMemoryOps(ops, input, this.llmClient, this.model(), onUsage)
         : ops.map((o): VerifiedReviewOp => ({ ...o, verification: 'not_checked' }))
       if (signal.aborted) return { proposed: ops.length, stage: undefined, aborted: true }
-      const stage = await this.memoryService.stageReviewerOps(sessionId, verified, durable, signal)
+      // What the user asked to have forgotten is not proposed again.
+      const allowed = this.memoryService.withoutForgotten ? await this.memoryService.withoutForgotten(verified, onUsage) : verified
+      if (signal.aborted) return { proposed: ops.length, stage: undefined, aborted: true }
+      const stage = await this.memoryService.stageReviewerOps(sessionId, allowed, durable, signal)
       return { proposed: ops.length, stage, aborted: stage.aborted }
     } catch {
       return none

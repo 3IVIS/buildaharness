@@ -1,3 +1,4 @@
+import { keepSnapshot, takeSnapshotBefore } from '@buildaharness/runtime'
 import { auditReply, replyAuditEnabled } from './reply-audit.js'
 import { plannedReminderCount, BEYOND_PLAN_NOTICE, type ReminderAllowance } from './planned-actions.js'
 import type { MemoryImport, ImportedMessage } from './import-files.js'
@@ -107,7 +108,7 @@ import { renderHypothesisNote, hypothesisContextMessage, proposeCompetingExplana
 import type { SemanticHypothesisProposal, Task } from '@buildaharness/harness'
 import { RECOVERY_NOTE_PREFIX, recoveryNoteText, learnedRecoveryNoteText } from './recovery-note.js'
 import { REVISION_NOTE_PREFIX } from './reviewer-revision.js'
-import { AssistantSession, type TranscriptSearchHit } from './assistant-session.js'
+import { AssistantSession, type TranscriptSearchHit, goalSnapshotsKey } from './assistant-session.js'
 import { episodicDigestEnabled, type SessionDigest } from './episodic-digest.js'
 import { recallPointerBlock, storeDigestReader } from './recall-tool.js'
 import { semanticCompactionEnabled, summarizeOlderMessages } from './semantic-compaction.js'
@@ -140,7 +141,7 @@ import { AskClarificationService } from './ask-clarification-service.js'
 import { formatAskQuestions } from './ask-response-format.js'
 import { ResponseService } from './response-service.js'
 import { createSteeringReconcileChannel } from './goal-graph-reconcile.js'
-import { loadGoalGraphRecord, saveGoalGraphRecord, createEmptyGoalGraphRecord } from './goal-graph-store.js'
+import { loadGoalGraphRecord, peekGoalGraphRecord, saveGoalGraphRecord, createEmptyGoalGraphRecord } from './goal-graph-store.js'
 import { proposeNextSteps, proposeTurnNextSteps } from './next-step-proposer.js'
 import { checkReplyGrounding, semanticGroundingEnabled } from './grounding-check.js'
 import type { NextStepContext } from './next-step-context.js'
@@ -657,8 +658,16 @@ export class PersonalAssistant {
     confirmIndex: (index) => this.memoryService.confirmPendingFact(index),
     rejectCategory: (category) => this.memoryService.rejectPendingCategory(category),
     rejectIndex: (index) => this.memoryService.rejectPendingFact(index),
-    forget: (index, sessionId, erase) => this.memoryService.forgetFact(index, sessionId, erase),
-    forgetArchived: (index) => this.memoryService.forgetArchived(index),
+    forget: (index, sessionId, erase) => {
+      // A review in flight read the conversation before the removal: it must not stage it back. The erase below reads this session too.
+      this.memoryReviewer.abort()
+      this.lastSessionId = sessionId
+      return this.memoryService.forgetFact(index, sessionId, erase)
+    },
+    forgetArchived: (index) => {
+      this.memoryReviewer.abort()
+      return this.memoryService.forgetArchived(index)
+    },
   }
   private readonly memoryChanges: MemoryChangePorts = {
     acceptProposal: (index, sessionId) => this.memoryService.acceptProposal(index, sessionId),
@@ -712,7 +721,11 @@ export class PersonalAssistant {
     this.memoryService = new MemoryService(this.memory, reminderStore, experienceStore, this.llmClient, model, currentProject, () => this.memoryBudgetChars ?? DEFAULT_MEMORY_BUDGET_CHARS, () => this.memoryWriteMode)
     // M5: registered here (not per host) so every host and every /config-set rebuild gets it; the consolidator itself is gated by AUDIT_MEMORY_CONSOLIDATION + /memory off.
     this.memoryService.registerConsolidator(async ({ sessionId }) => this.runRegisteredConsolidation(sessionId))
-    this.memoryReviewer = new MemoryReviewer(this.memoryService, this.llmClient, () => this.model, async (sid) => withoutAttachedText(await this.session.getTranscript(sid)))
+    this.memoryReviewer = new MemoryReviewer(this.memoryService, this.llmClient, () => this.model, async (sid) => withoutAttachedText(await this.memoryService.visibleToMemory(await this.session.getTranscript(sid))))
+    this.memoryService.storedConversations = async () => {
+      const ids = new Set([this.lastSessionId, ...(await this.conversations.list()).map((c) => c.id)])
+      return Promise.all([...ids].map((id) => this.session.getTranscript(id)))
+    }
     this.conversations = createConversationList(this.memory)
     this.session = new AssistantSession(this.memory, checkpointStore, spendCap, model, fileTools, shellTools, actionTools, options.spendScope)
     this.agentLoop = new AgentLoop(
@@ -993,6 +1006,7 @@ export class PersonalAssistant {
   private async runOneTurn(userMessage: string, options: TurnOptions): Promise<AssistantTurnResult> {
     const sessionId = options.sessionId ?? 'default'
     let writesBefore = 0
+    let newMessage = false
     this.agentLoop.answerOnly = this.turnInterpreter.answerOnly = options.answerOnly === true
     // The start of a turn (shared part): reset, trace, bookkeeping of a new message, the logs, then the pre-turn spend check. A call that continues
     // a turn which already passed the check (a resume after an approval, the audit correction) is exempt: otherwise a ceiling crossed in between
@@ -1013,6 +1027,7 @@ export class PersonalAssistant {
       },
       // Two attempts at most: the first for any finding, the second only when the correction itself came back unfinished or as a non-answer.
       startMessage: () => {
+        newMessage = options.approved === undefined
         this.auditRetryBudget.reset()
         this.userMessageActionsStart = this.actionApproval.appliedActions.length
       },
@@ -1025,6 +1040,8 @@ export class PersonalAssistant {
     })
     if (!started.admitted) return started.result
 
+    // The goal tree before the turn, kept afterwards if the turn changed it, so `/undo` can take that back with the exchange.
+    const goalsBefore = JSON.parse(JSON.stringify(await peekGoalGraphRecord(this.memory, sessionId))) as GoalGraphRecord | null
     await this.agentLoop.beginTurn(sessionId, userMessage, { typed: !options.auditRetry, hasHistory: (await this.session.getTranscript(sessionId)).length > 0 })
     await this.boundReminders(sessionId, userMessage, options)
 
@@ -1037,9 +1054,16 @@ export class PersonalAssistant {
     const signal = turnSignal(options)
     // The guard first lets a previous stopped turn, which may still be waiting on its model call, die (its gate is still armed) before this turn re-arms the gate.
     return this.turnGuard.run<AssistantTurnResult>(signal, async (start) => {
-      const result = await start(() => this.runTurn(userMessage, options, sessionId))
+      let result: AssistantTurnResult
+      try {
+        result = await start(() => this.runTurn(userMessage, options, sessionId))
+      } catch (err) {
+        await this.keepGoalsBefore(sessionId, userMessage, goalsBefore, !newMessage)
+        throw err
+      }
       // What happens to the finished result (shared `turn_delivery` part): sources, forged record, log, the audit and its one correction, next steps, spend, close.
       const delivered = await this.deliverResult(result, { sessionId, userMessage, options, writesBefore })
+      if (!options.auditRetry) await this.keepGoalsBefore(sessionId, userMessage, goalsBefore, !newMessage)
       if (answered) await this.pendingApprovals.answered(sessionId, answered)
       if (delivered.status === 'needs_clarification' && delivered.pendingClarificationId && delivered.questions) {
         await this.memory.set(pendingQuestionKey(sessionId), { pendingClarificationId: delivered.pendingClarificationId, questions: delivered.questions, userMessage, messages: (await this.session.getTranscript(sessionId)).length })
@@ -1401,13 +1425,27 @@ export class PersonalAssistant {
     await this.session.forgetExchanges(sessionId, asked)
   }
 
+  private async keepGoalsBefore(sessionId: string, userMessage: string, before: GoalGraphRecord | null, continuing: boolean): Promise<void> {
+    await keepSnapshot(this.memory, goalSnapshotsKey(sessionId), userMessage, before, await peekGoalGraphRecord(this.memory, sessionId), continuing)
+  }
+
+  /** The goals, tasks and suggestions of an exchange taken back go with it: they would otherwise keep feeding next-step suggestions. */
+  private async restoreGoalsBefore(sessionId: string, before: ChatMessage[]): Promise<void> {
+    const kept = (await this.session.getTranscript(sessionId)).length
+    const removed = before.slice(kept).filter((m) => m.role === 'user').map((m) => m.content)
+    const snapshot = await takeSnapshotBefore<GoalGraphRecord | null>(this.memory, goalSnapshotsKey(sessionId), removed)
+    if (snapshot) await this.goalPort.save(sessionId, snapshot.value ?? this.goalPort.empty())
+  }
+
   /** Removes the most recent exchange from conversation history — see AssistantSession.undoLastTurn's doc comment. */
   async undoLastTurn(sessionId: string, options: { removeReminders?: boolean } = {}): Promise<{ undone: boolean; inProgress?: boolean; removedReminders?: string[] }> {
     // With nothing to take back, nothing waiting is ended either.
     if ((await this.session.getTranscript(sessionId)).length === 0) return { undone: false }
+    const before = await this.session.getTranscript(sessionId)
     const ended = await this.pendingApprovals.revoke(sessionId, () => this.session.undoLastTurn(sessionId))
     if (ended.busy) return { undone: false, inProgress: true }
     const result = ended.value
+    if (result.undone) await this.restoreGoalsBefore(sessionId, before)
     // A replaced exchange takes the reminders it set with it (the new one sets its own), and their words are returned so the person can be
     // told. `/undo` leaves them, and says so.
     if (!result.undone || !options.removeReminders) return result
@@ -1699,8 +1737,8 @@ export class PersonalAssistant {
         writerBlock: () => this.turnContext({ message: userMessage, llmClient: this.llmClient, model: this.model, onUsage: accumulateUsage }),
         loadTranscript: () => this.session.loadAndCompactTranscript(
           sessionId,
-          semanticCompactionEnabled() ? (older) => summarizeOlderMessages(older, this.llmClient, this.model, accumulateUsage) : undefined,
-          episodicDigestEnabled() ? (older) => this.memoryService.flushBeforeCompaction(sessionId, withoutAttachedText(older), accumulateUsage) : undefined,
+          semanticCompactionEnabled() ? async (older) => summarizeOlderMessages(await this.memoryService.visibleToMemory(older), this.llmClient, this.model, accumulateUsage) : undefined,
+          episodicDigestEnabled() ? async (older) => this.memoryService.flushBeforeCompaction(sessionId, withoutAttachedText(await this.memoryService.visibleToMemory(older)), accumulateUsage) : undefined,
         ),
         loadFacts: () => this.memoryService.loadFacts(sessionId),
         remindersBlock: async () => (await this.memoryService.loadActiveReminders()).remindersBlock,

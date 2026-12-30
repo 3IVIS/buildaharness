@@ -6,6 +6,7 @@ import type { ChatMessage, ILLMClient, TokenUsage, ToolDefinition } from '../llm
 import { askModel } from './ask-model'
 import { wrapUntrusted } from './untrusted'
 import { admitCandidate, type MemoryFactShape } from './fact-memory-core'
+import { screenDigests, type Screen } from './fact-memory-forgotten'
 
 /**
  * A digest lives at `episodic:<digestId>`; `digestId` is `<sessionId>:<conversationId>` because a session id is reused across
@@ -323,6 +324,11 @@ function readFlushFacts(raw: unknown, input: { digestId: string }, categories: r
 
 export interface WriteDigestDeps extends DigestCallDeps {
   store?: DigestStoreOptions
+  /**
+   * Judges which texts give away something the user asked to have forgotten (`ForgottenFacts.screen`). Flagged fields and facts are left
+   * out of what is stored; no judgement means nothing is written.
+   */
+  screen?: Screen
   /** Mints a conversation id (default: time and random). */
   mintConversationId?: () => string
 }
@@ -339,16 +345,25 @@ export async function writeDigest(
   onUsage?: (usage: TokenUsage) => void,
   deps: WriteDigestDeps = {},
 ): Promise<{ digest: SessionDigest; facts: DigestFact[] } | null> {
-  if (args.messages.length === 0) return null
+  // Nothing the user said (all of it hidden by an erase, say) is nothing to record.
+  if (!args.messages.some((m) => m.role === 'user')) return null
   const store = new DigestStore(memory, deps.store)
   const digestId = await conversationDigestId(memory, args.sessionId, deps.mintConversationId)
   const prior = await store.getDigest(digestId)
   const result = await callDigest(llm, { messages: args.messages, prior, extractFacts: args.extractFacts, digestId, sessionId: args.sessionId }, model, onUsage, deps)
   if (!result) return null
+  let { body, facts } = result
+  if (deps.screen) {
+    const screened = await screenDigests([body], deps.screen)
+    const flags = screened && (await deps.screen(facts.map((f) => f.text)))
+    if (!screened?.[0] || !flags) return null
+    body = screened[0]
+    facts = facts.filter((_, i) => !flags[i])
+  }
   const nowIso = deps.nowIso ?? (() => new Date().toISOString())
-  const digest: SessionDigest = { sessionId: digestId, createdAt: nowIso(), ...result.body, ...(result.flagged ? { flagged: true } : {}) }
+  const digest: SessionDigest = { sessionId: digestId, createdAt: nowIso(), ...body, ...(result.flagged ? { flagged: true } : {}) }
   await store.put(digest)
-  return { digest, facts: result.facts }
+  return { digest, facts }
 }
 
 // ---------------------------------------------------------------- the recall tool

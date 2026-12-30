@@ -1,4 +1,4 @@
-import { createScriptedClient, type ChatMessage, type ILLMClient, type LLMStructuredResponse } from '@buildaharness/runtime'
+import { createScriptedClient, FORGOTTEN_SCREEN_MARKER, type ChatMessage, type ILLMClient, type LLMStructuredResponse } from '@buildaharness/runtime'
 
 /**
  * A deterministic, network-free {@link ILLMClient} for tests and demos — the one publicly
@@ -57,6 +57,7 @@ export interface ScriptedLLMClientScript {
  * to import without a circular dependency back into this package's own public surface.
  */
 export const SIDE_CALL_MARKERS: Array<[string, string]> = [
+  [FORGOTTEN_SCREEN_MARKER, '{"mentions":[]}'],
   ['You check whether a proposed action genuinely conflicts', '{"conflict":false}'],
   ['You match a set of observed symptoms against a curated library', 'null'],
   ['You are a security classifier analyzing untrusted external content', '{"flagged":false}'],

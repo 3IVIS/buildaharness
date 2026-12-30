@@ -20522,6 +20522,16 @@ exports[`turn order differential snapshots > steering: a queued message is put b
     "cumulativeOutputTokens": 10
    },
    "mode": "__undefined__"
+  },
+  {
+   "key": "goal-snapshots:steer2",
+   "value": [
+    {
+     "message": "12ibh2m.ypd3wo.58",
+     "value": null
+    }
+   ],
+   "mode": "__undefined__"
   }
  ],
  "files": []
@@ -21441,6 +21451,16 @@ exports[`turn order differential snapshots > steering: the goal tree is selected
    "mode": "__undefined__"
   },
   {
+   "key": "goal-snapshots:steer",
+   "value": [
+    {
+     "message": "12ibh2m.ypd3wo.58",
+     "value": null
+    }
+   ],
+   "mode": "__undefined__"
+  },
+  {
    "key": "web-gate:steer",
    "value": {
     "holdsPrivate": false,
@@ -21604,6 +21624,46 @@ exports[`turn order differential snapshots > steering: the goal tree is selected
     "cumulativeInputTokens": 20,
     "cumulativeOutputTokens": 10
    },
+   "mode": "__undefined__"
+  },
+  {
+   "key": "goal-snapshots:steer",
+   "value": [
+    {
+     "message": "12ibh2m.ypd3wo.58",
+     "value": null
+    },
+    {
+     "message": "u4f6ub.gr4lcd.31",
+     "value": {
+      "threads": [
+       {
+        "id": "id-1",
+        "status": "DONE",
+        "templateName": null,
+        "successCriteria": "Draft the launch announcement and a schedule for the week.",
+        "rationale": "Draft the launch announcement and a schedule for the week.",
+        "tasks": [
+         {
+          "id": "respond",
+          "description": "Draft the launch announcement and a schedule for the week.",
+          "depends_on": [],
+          "status": "COMPLETE",
+          "riskLevel": "LOW"
+         }
+        ],
+        "mode": "done",
+        "executingOnPlan": false,
+        "createdAt": "<date>",
+        "updatedAt": "<date>"
+       }
+      ],
+      "activeThreadId": "id-1",
+      "createdAt": "<date>",
+      "updatedAt": "<date>"
+     }
+    }
+   ],
    "mode": "__undefined__"
   }
  ],

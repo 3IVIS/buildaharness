@@ -2,7 +2,7 @@ import type { ChatMessage, ILLMClient, MemoryAdapter, TokenUsage } from '@builda
 import {
   DigestStore as CoreDigestStore, conversationDigestId as coreConversationDigestId, endConversation as coreEndConversation, callDigest as coreCallDigest, writeDigest as coreWriteDigest,
   EPISODIC_KEY_PREFIX, EPISODIC_INDEX_KEY, DEFAULT_RETENTION_DAYS, DIGEST_SYSTEM_MARKER,
-  type SessionDigest, type DigestCallResult as CoreDigestCallResult, type DigestCallDeps,
+  type SessionDigest, type DigestCallResult as CoreDigestCallResult, type DigestCallDeps, type Screen,
 } from '@buildaharness/runtime'
 import { shortenForCheck } from './task-completion-check.js'
 import type { UserFact } from './fact-extraction.js'
@@ -88,6 +88,7 @@ export async function writeDigest(
   args: { sessionId: string; messages: ChatMessage[]; extractFacts: boolean },
   model?: string,
   onUsage?: (usage: TokenUsage) => void,
+  screen?: Screen,
 ): Promise<{ digest: SessionDigest; facts: UserFact[] } | null> {
-  return (await coreWriteDigest(memory, llm, args, model, onUsage, { ...DIGEST_DEPS, store: { retentionDays: () => episodicRetentionDays() } })) as { digest: SessionDigest; facts: UserFact[] } | null
+  return (await coreWriteDigest(memory, llm, args, model, onUsage, { ...DIGEST_DEPS, screen, store: { retentionDays: () => episodicRetentionDays() } })) as { digest: SessionDigest; facts: UserFact[] } | null
 }

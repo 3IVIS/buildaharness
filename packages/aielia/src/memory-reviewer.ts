@@ -69,6 +69,7 @@ function stagingPort(service: MemoryService): ReviewerMemoryPort<UserFact, Stage
     isMemoryOff: () => service.isMemoryOff(),
     getDurableFacts: () => service.getDurableFacts(),
     getInjectedBlock: () => service.getInjectedBlock(),
+    withoutForgotten: (ops, onUsage) => service.withoutForgotten(ops as VerifiedReviewOp[], onUsage),
     stageReviewerOps: (sessionId, ops, durable, signal) => service.stageReviewerOps(sessionId, ops as VerifiedReviewOp[], durable, signal),
   }
 }
