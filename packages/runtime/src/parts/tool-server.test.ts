@@ -172,6 +172,13 @@ describe('createToolHandlers', () => {
     return { h: createToolHandlers(ports), reported, staged }
   }
 
+  it('reports a created reminder to the parent, which records it for the reply audit', async () => {
+    const { h, reported } = setup({ reminders: { file: '/r', create: async () => ({ id: 'r1', rawText: 'call', createdAt: 'T', dueAt: null, done: false }), read: async () => [] } })
+    const result = await runGatedTool({ requestToolGate: async () => ({ decision: 'allow' }), reportToolResult: async (...a) => { reported.push(a) } }, 'create_reminder', { text: 'call' }, () => h.createReminder('call'))
+    expect(result.isError).toBeUndefined()
+    expect(reported).toEqual([['create_reminder', { text: 'call' }, expect.stringContaining('Reminder created'), true, false]])
+  })
+
   it('reads a file and marks a missing one negative', async () => {
     const { h } = setup()
     expect(await h.readFile('a.txt')).toEqual({ text: 'hello', report: {} })
