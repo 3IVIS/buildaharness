@@ -124,7 +124,7 @@ const validNewName = (s: string): string | undefined => {
 interface Decision { folder: Folder | undefined; newName?: string; reason: string }
 
 /** Only the thread id has to be right; the rest is checked field by field in `decide`. */
-const EntrySchema = z.object({ threadId: z.string(), folder: z.unknown(), isNew: z.unknown(), reason: z.unknown() })
+const EntrySchema = z.object({ threadId: z.string(), folder: z.unknown().optional(), isNew: z.unknown().optional(), reason: z.unknown().optional() })
 
 /** One entry as a decision, checked against the real folders. */
 function decide({ folder, isNew, reason }: z.infer<typeof EntrySchema>, folders: readonly Folder[], excluded: (f: Folder) => boolean = () => false): Decision {

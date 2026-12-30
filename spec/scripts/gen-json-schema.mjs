@@ -19,10 +19,10 @@ execSync('npm run build', { stdio: 'inherit' })
 
 // Now safe to require() — CJS output is in dist/cjs/
 const { FlowSpec }         = require('../dist/cjs/schema.js')
-const { zodToJsonSchema }  = require('zod-to-json-schema')
+const { toJsonSchema }     = require('../dist/cjs/json-schema.js')
 
 const generated = JSON.stringify(
-  zodToJsonSchema(FlowSpec, { name: 'FlowSpec', $refStrategy: 'none' }),
+  { $ref: '#/definitions/FlowSpec', definitions: { FlowSpec: toJsonSchema(FlowSpec) }, $schema: 'http://json-schema.org/draft-07/schema#' },
   null,
   2,
 ) + '\n'

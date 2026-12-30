@@ -37,6 +37,8 @@
       "description": "Which way the project is shown: plain words (public) or with the real names and values (developer). The content is the same."
     },
     "environments": {
+      "minItems": 1,
+      "maxItems": 3,
       "type": "array",
       "items": {
         "type": "string",
@@ -46,8 +48,6 @@
           "remote"
         ]
       },
-      "minItems": 1,
-      "maxItems": 3,
       "description": "Where the project is meant to run. The files are the same in each."
     },
     "safetyLevel": {

@@ -201,7 +201,7 @@ export type RuntimeNode = z.infer<typeof RuntimeNodeSchema>
 
 export const RuntimeFlowSpec = CoreFlowSpec.extend({
   nodes: z.array(RuntimeNodeSchema).min(1),
-  harness_meta: z.record(z.unknown()).optional(),
+  harness_meta: z.record(z.string(), z.unknown()).optional(),
 })
 export type RuntimeFlowSpec = z.infer<typeof RuntimeFlowSpec>
 

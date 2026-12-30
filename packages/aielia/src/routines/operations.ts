@@ -18,7 +18,7 @@ const newStep = z.object({ type: z.enum(Object.keys(ROUTINE_STEP_PARAMS) as [Rou
 export const RoutineOperationSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('add_step'), id, index, step: newStep }).strict(),
   /** `set` replaces the named fields; `onlyIf: null` removes the condition. The type cannot change. */
-  z.object({ op: z.literal('update_step'), id, set: z.record(z.unknown()) }).strict(),
+  z.object({ op: z.literal('update_step'), id, set: z.record(z.string(), z.unknown()) }).strict(),
   z.object({ op: z.literal('move_step'), id, index: z.number().int().min(0) }).strict(),
   z.object({ op: z.literal('remove_step'), id }).strict(),
   z.object({ op: z.literal('set_schedule'), schedule: RoutineScheduleSchema }).strict(),
@@ -85,7 +85,7 @@ function fieldProblem(issue: z.ZodIssue): string {
   const key = String(issue.path.filter((p) => typeof p === 'string').at(-1) ?? '')
   const field = FIELD_NAMES[key] ?? (key || 'the value')
   if (issue.code === 'too_big') return `${field} can be at most ${issue.maximum}`
-  if (issue.code === 'too_small' && issue.type === 'number') return `${field} must be ${issue.inclusive ? 'at least' : 'more than'} ${issue.minimum}`
+  if (issue.code === 'too_small' && (issue.origin === 'number' || issue.origin === 'int')) return `${field} must be ${issue.inclusive ? 'at least' : 'more than'} ${issue.minimum}`
   return `${field} is not valid (${issue.message.toLowerCase()})`
 }
 

@@ -605,34 +605,34 @@
                 "type": "string"
               },
               "provenance": {
+                "default": {},
                 "type": "object",
                 "additionalProperties": {
                   "type": "object",
                   "properties": {
                     "source": {
+                      "default": "deterministic",
                       "type": "string",
                       "enum": [
                         "deterministic",
                         "model",
                         "heuristic",
                         "default"
-                      ],
-                      "default": "deterministic"
+                      ]
                     },
                     "calibrated": {
-                      "type": "boolean",
-                      "default": false
+                      "default": false,
+                      "type": "boolean"
                     },
                     "evidence_ids": {
+                      "default": [],
                       "type": "array",
                       "items": {
                         "type": "string"
-                      },
-                      "default": []
+                      }
                     }
                   }
-                },
-                "default": {}
+                }
               }
             }
           },
@@ -992,6 +992,14 @@
                 }
               },
               "recovery_strategy_order": {
+                "default": [
+                  "DIRECT_EDIT",
+                  "TRACE_EXEC",
+                  "BROADER_SEARCH",
+                  "REIMPLEMENT",
+                  "MINIMAL_FIX",
+                  "ESCALATE"
+                ],
                 "type": "array",
                 "items": {
                   "type": "string",
@@ -1003,15 +1011,7 @@
                     "MINIMAL_FIX",
                     "ESCALATE"
                   ]
-                },
-                "default": [
-                  "DIRECT_EDIT",
-                  "TRACE_EXEC",
-                  "BROADER_SEARCH",
-                  "REIMPLEMENT",
-                  "MINIMAL_FIX",
-                  "ESCALATE"
-                ]
+                }
               },
               "switch_count": {
                 "type": "integer",
@@ -1216,6 +1216,7 @@
               "questions": {
                 "anyOf": [
                   {
+                    "maxItems": 4,
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -1235,6 +1236,8 @@
                         "options": {
                           "anyOf": [
                             {
+                              "minItems": 2,
+                              "maxItems": 4,
                               "type": "array",
                               "items": {
                                 "type": "object",
@@ -1256,9 +1259,7 @@
                                   "label"
                                 ],
                                 "additionalProperties": false
-                              },
-                              "minItems": 2,
-                              "maxItems": 4
+                              }
                             },
                             {
                               "type": "null"
@@ -1277,8 +1278,7 @@
                         "question"
                       ],
                       "additionalProperties": false
-                    },
-                    "maxItems": 4
+                    }
                   },
                   {
                     "type": "null"
@@ -1367,11 +1367,11 @@
             "const": "selected"
           },
           "selectedLabels": {
+            "minItems": 1,
             "type": "array",
             "items": {
               "type": "string"
-            },
-            "minItems": 1
+            }
           }
         },
         "required": [
@@ -1392,11 +1392,11 @@
             "const": "selected_with_edit"
           },
           "selectedLabels": {
+            "minItems": 1,
             "type": "array",
             "items": {
               "type": "string"
-            },
-            "minItems": 1
+            }
           },
           "editText": {
             "type": "string",

@@ -72,7 +72,7 @@ export const SurfaceBlockerWireSchema = z.object({
   questions: z.array(AskQuestionWireSchema).max(MAX_QUESTIONS_PER_BATCH).nullable().optional(),
 })
 
-const looseRecord = z.record(z.unknown())
+const looseRecord = z.record(z.string(), z.unknown())
 
 export const HarnessStateWireSchema = z.object({
   world_model: WorldModelSchema,

@@ -13,17 +13,20 @@ import { z } from 'zod'
  * batch-research's slack factor or large-projection threshold) have no analog here by design;
  * they stay as separate config passed alongside a Budget, not squeezed into it.
  */
+/** A limit: a non-negative number, or `Infinity` for none. `z.number()` alone refuses `Infinity`. */
+const limit = z.union([z.number().nonnegative(), z.literal(Number.POSITIVE_INFINITY)])
+
 export const BudgetSchema = z.object({
-  maxCalls: z.number().nonnegative(),
-  maxCost: z.number().nonnegative(),
-  maxTime: z.number().nonnegative(),
-  maxParallelism: z.number().nonnegative(),
+  maxCalls: limit,
+  maxCost: limit,
+  maxTime: limit,
+  maxParallelism: limit,
   callsUsed: z.number().nonnegative(),
   costUsed: z.number().nonnegative(),
   timeUsed: z.number().nonnegative(),
   parallelismUsed: z.number().nonnegative(),
   /** Model tokens. Optional, and written only when it is limited or used, so budgets saved without it still load. */
-  maxTokens: z.number().nonnegative().optional(),
+  maxTokens: limit.optional(),
   tokensUsed: z.number().nonnegative().optional(),
 })
 export type BudgetData = z.infer<typeof BudgetSchema>

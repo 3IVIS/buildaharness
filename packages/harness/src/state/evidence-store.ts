@@ -31,8 +31,8 @@ export type ToolAvailability = z.infer<typeof ToolAvailabilitySchema>
 
 export const EvidenceStoreSchema = z.object({
   observations: z.array(EvidenceSchema),
-  tool_reliability_envelopes: z.record(ToolReliabilityEnvelopeSchema),
-  tool_availability_manifest: z.record(ToolAvailabilitySchema),
+  tool_reliability_envelopes: z.record(z.string(), ToolReliabilityEnvelopeSchema),
+  tool_availability_manifest: z.record(z.string(), ToolAvailabilitySchema),
 })
 export type EvidenceStoreData = z.infer<typeof EvidenceStoreSchema>
 

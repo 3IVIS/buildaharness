@@ -1,6 +1,6 @@
 // Judge many items in batches, one model call per batch, with partial results (README.md, "Batch judgement"). A model failure
 // never throws. Resume is running again: an item that already has a record on the same basis is not judged.
-import type { ZodType, ZodTypeDef } from 'zod'
+import type { ZodType } from 'zod'
 import type { Budget } from '@buildaharness/harness'
 import type { MemoryAdapter } from '../memory/adapter'
 import { mapList } from '../map-list'
@@ -36,7 +36,7 @@ export interface JudgeSpec<I, E, R> {
   /** The answer is `{"<listKey>":[...]}`. */
   listKey: string
   /** One entry of the list, checked on its own: a bad one loses only itself. */
-  entry: ZodType<E, ZodTypeDef, unknown>
+  entry: ZodType<E>
   /** Which item an entry is about. An id not in the batch, or a second entry for one, is ignored. */
   entryId(entry: E): string
   /**
@@ -121,7 +121,7 @@ export interface JudgeResult<R> {
 }
 
 /** The readable entries of an answer. Anything unreadable gives none. */
-export function readBatchEntries<E>(text: string, listKey: string, schema: ZodType<E, ZodTypeDef, unknown>): E[] {
+export function readBatchEntries<E>(text: string, listKey: string, schema: ZodType<E>): E[] {
   let raw: unknown
   try {
     raw = parseModelJson(text)

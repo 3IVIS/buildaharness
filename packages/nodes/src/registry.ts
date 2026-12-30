@@ -1,5 +1,5 @@
 // The nodes a surface or a compiler knows, by id and version, and the manifest that describes them as plain data.
-import { zodToJsonSchema } from 'zod-to-json-schema'
+import { toJsonSchema } from '@buildaharness/flow-spec/json-schema'
 import { z } from 'zod'
 import type { NodeDeclaration, NodeFunction, ObjectSchema, PortName } from './contract'
 
@@ -32,9 +32,8 @@ export type JsonSchema = {
   [key: string]: unknown
 }
 
-export function jsonSchemaOf(schema: ObjectSchema | z.ZodTypeAny): JsonSchema {
-  const { $schema: _, ...rest } = zodToJsonSchema(schema, { $refStrategy: 'none' }) as Record<string, unknown>
-  return rest as JsonSchema
+export function jsonSchemaOf(schema: ObjectSchema | z.ZodType): JsonSchema {
+  return toJsonSchema(schema) as JsonSchema
 }
 
 export interface ManifestEntry extends NodeDeclaration {

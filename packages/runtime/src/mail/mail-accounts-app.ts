@@ -33,7 +33,7 @@ export const ACCOUNT_ACTION_INPUTS = {
   signInImap: imapInput,
   reopenImap: z.object({ id: z.string() }),
   /** Remember the accounts chosen from this computer's mail program. */
-  useLocalAccounts: z.object({ ids: z.array(z.string()), labels: z.record(z.string()) }),
+  useLocalAccounts: z.object({ ids: z.array(z.string()), labels: z.record(z.string(), z.string()) }),
   /** What opening one mailbox needs: its privacy (a local account's only) and how far back to read. */
   mailboxSettings: z.object({ accountId: z.string(), local: z.boolean(), windowDays: z.union([z.literal(7), z.literal(30), z.literal(90), z.literal(365)]).optional() }),
   permissions: nothing,

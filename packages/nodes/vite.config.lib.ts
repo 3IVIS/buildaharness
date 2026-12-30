@@ -28,7 +28,7 @@ export default defineConfig({
       formats: ['es'],
     },
     rollupOptions: {
-      external: [/^@buildaharness\//, 'zod', 'zod-to-json-schema'],
+      external: [/^@buildaharness\//, 'zod'],
     },
     minify: false,
     sourcemap: true,

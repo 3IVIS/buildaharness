@@ -52,17 +52,17 @@ function typeName(v: unknown): string {
   if (v === undefined) return 'undefined'
   if (v === null) return 'null'
   if (Array.isArray(v)) return 'array'
-  if (typeof v === 'number') return Number.isNaN(v) ? 'nan' : 'number'
+  if (typeof v === 'number') return Number.isFinite(v) ? 'number' : String(v)
   return typeof v
 }
 
-const joinValues = (values: readonly string[]): string => values.map((v) => `'${v}'`).join(' | ')
+const options = (values: readonly string[]): string => `Invalid option: expected one of ${values.map((v) => JSON.stringify(v)).join('|')}`
 const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T))
 
 export function validateFields(schema: FieldSchema, value: unknown): FieldsResult {
   const issues: FieldIssue[] = []
   const wrong = (path: (string | number)[], expected: string, v: unknown): void => {
-    issues.push({ path, message: v === undefined ? 'Required' : `Expected ${expected}, received ${typeName(v)}` })
+    issues.push({ path, message: `Invalid input: expected ${expected}, received ${typeName(v)}` })
   }
 
   function readRecord(name: string, v: unknown, path: (string | number)[]): unknown {
@@ -79,7 +79,7 @@ export function validateFields(schema: FieldSchema, value: unknown): FieldsResul
     }
     const policy = kind.unknown ?? 'strip'
     const extra = Object.keys(v).filter((k) => !(k in kind.fields))
-    if (policy === 'reject' && extra.length > 0) issues.push({ path, message: `Unrecognized key(s) in object: ${extra.map((k) => `'${k}'`).join(', ')}` })
+    if (policy === 'reject' && extra.length > 0) issues.push({ path, message: `Unrecognized key${extra.length > 1 ? 's' : ''}: ${extra.map((k) => JSON.stringify(k)).join(', ')}` })
     if (policy === 'keep') for (const k of extra) out[k] = v[k]
     return out
   }
@@ -104,21 +104,24 @@ export function validateFields(schema: FieldSchema, value: unknown): FieldsResul
         return v
       case 'number':
       case 'integer': {
-        if (typeof v !== 'number' || Number.isNaN(v)) return void wrong(path, 'number', v)
-        if (type.type === 'integer' && !Number.isInteger(v)) issues.push({ path, message: 'Expected integer, received float' })
-        if (type.min !== undefined && v < type.min) issues.push({ path, message: `Number must be greater than or equal to ${type.min}` })
-        if (type.max !== undefined && v > type.max) issues.push({ path, message: `Number must be less than or equal to ${type.max}` })
+        if (typeof v !== 'number' || !Number.isFinite(v)) return void wrong(path, 'number', v)
+        if (type.type === 'integer') {
+          // zod stops at a fraction; a whole number beyond the safe integers is out of range
+          if (!Number.isInteger(v)) return void wrong(path, 'int', v)
+          if (!Number.isSafeInteger(v)) issues.push({ path, message: v > 0 ? `Too big: expected int to be <=${Number.MAX_SAFE_INTEGER}` : `Too small: expected int to be >=${Number.MIN_SAFE_INTEGER}` })
+        }
+        if (type.min !== undefined && v < type.min) issues.push({ path, message: `Too small: expected number to be >=${type.min}` })
+        if (type.max !== undefined && v > type.max) issues.push({ path, message: `Too big: expected number to be <=${type.max}` })
         return v
       }
       case 'literal': {
         const want = (type.values ?? [])[0]
-        if (v !== want) return void issues.push({ path, message: `Invalid literal value, expected ${JSON.stringify(want)}` })
+        if (v !== want) return void issues.push({ path, message: `Invalid input: expected ${JSON.stringify(want)}` })
         return v
       }
       case 'enum': {
         const values = type.values ?? []
-        if (typeof v !== 'string') return void wrong(path, joinValues(values), v)
-        if (!values.includes(v)) return void issues.push({ path, message: `Invalid enum value. Expected ${joinValues(values)}, received '${v}'` })
+        if (typeof v !== 'string' || !values.includes(v)) return void issues.push({ path, message: options(values) })
         return v
       }
       case 'list': {
@@ -127,7 +130,7 @@ export function validateFields(schema: FieldSchema, value: unknown): FieldsResul
         return v.map((item, i) => readValue(of, item, [...path, i]))
       }
       case 'map': {
-        if (!isRecord(v)) return void wrong(path, 'object', v)
+        if (!isRecord(v)) return void wrong(path, 'record', v)
         const of = type.of ?? { type: 'any' as const }
         const out: Record<string, unknown> = {}
         for (const [k, item] of Object.entries(v)) out[k] = readValue(of, item, [...path, k])

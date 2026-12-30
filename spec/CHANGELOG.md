@@ -8,6 +8,21 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 ## [Unreleased]
 
+### Changed — zod 4 (breaking for code that imports the schemas)
+
+zod before 4.6.6 can be made to exhaust memory (GHSA-mrhx-c7xc-m3w5). The package now needs `zod ^4.6.6` as its peer, so **the next
+release is a major one**: the exported schemas and types are zod 4 objects, and a zod 3 project cannot compose them.
+
+- New export `@buildaharness/flow-spec/json-schema` (`toJsonSchema`): JSON Schema in the shape published here. `zod-to-json-schema`
+  returns `{}` for a zod 4 schema, without an error.
+- The published `schema.json` and `design.schema.json` mean what they meant; the order of their keys changed.
+- A parsed flow is what it was: no default is filled into a field that is optional.
+- Now refused: `Infinity`, integers beyond the safe range. Now trimmed: spaces around a URL (`mcp_server_url`, `homepage`). Now
+  accepted where an object is expected and every field is optional: a `Date` (never from JSON).
+- Refusal reasons are zod 4's words (`Invalid input: expected string, received undefined`). `validateDesign` still says `is required`
+  and why a record key is refused.
+- `parseFlowSpec` returns `ZodSafeParseResult<FlowSpec>`.
+
 ### Changed — app design file: two string fields are restricted (security)
 
 - `texts.id_prefix`, `texts.suggestions.id_prefix` and `claims.id_prefix` must be letters, digits, `-` and `_`.

@@ -130,7 +130,12 @@ interface ZodIssueLike {
   path: (string | number)[]
   message: string
   keys?: string[]
-  unionErrors?: { issues: ZodIssueLike[] }[]
+  /** invalid_union: the problems of each member (none for a discriminated union that matched no member). */
+  errors?: ZodIssueLike[][]
+  /** invalid_key: why the key of a record was refused. */
+  issues?: ZodIssueLike[]
+  /** The value refused (`reportInput`). */
+  input?: unknown
 }
 
 /** `actions.review.flow.nodes[2].type` */
@@ -144,12 +149,15 @@ function readable(issue: ZodIssueLike): DesignIssue[] {
     const keys = (issue.keys ?? []).map((k) => `"${k}"`).join(', ')
     return [{ path, message: `unknown key ${keys}: the format does not have it, so it would do nothing. Remove it, or fix the spelling.` }]
   }
-  if (issue.code === 'invalid_union' && issue.unionErrors?.length) {
-    // The member that went furthest is the one the author meant.
-    const best = [...issue.unionErrors].sort((a, b) => Math.min(...b.issues.map((i) => i.path.length)) - Math.min(...a.issues.map((i) => i.path.length)) || a.issues.length - b.issues.length)[0]!
-    return best.issues.flatMap(readable)
+  if (issue.code === 'invalid_union' && issue.errors?.length) {
+    // The member that went furthest is the one the author meant. A member's paths start where the union is.
+    const depth = (problems: ZodIssueLike[]) => Math.min(...problems.map((i) => i.path.length))
+    const best = [...issue.errors].sort((a, b) => depth(b) - depth(a) || a.length - b.length)[0]!
+    return best.flatMap((i) => readable({ ...i, path: [...issue.path, ...i.path] }))
   }
-  if (issue.code === 'invalid_type' && issue.message === 'Required') return [{ path, message: 'is required' }]
+  // zod only says "Invalid key in record": the reason is in the key's own problems
+  if (issue.code === 'invalid_key' && issue.issues?.length) return issue.issues.map((i) => ({ path, message: i.message }))
+  if ((issue.code === 'invalid_type' || issue.code === 'invalid_value') && issue.input === undefined) return [{ path, message: 'is required' }]
   return [{ path, message: issue.message }]
 }
 
@@ -190,7 +198,7 @@ export function validateDesignShape(raw: unknown): DesignResult {
     })
   }
   if (unsupported.length) return { ok: false, issues: unsupported }
-  const parsed = AppDesign.safeParse(raw)
+  const parsed = AppDesign.safeParse(raw, { reportInput: true })
   if (!parsed.success) return { ok: false, issues: parsed.error.issues.flatMap((i) => readable(i as unknown as ZodIssueLike)) }
   const dropped: DesignIssue[] = []
   droppedKeys(asObject(raw).actions, parsed.data.actions, ['actions'], dropped)

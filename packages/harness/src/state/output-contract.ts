@@ -5,7 +5,7 @@ export const OutputContractSchema = z.object({
   format: z.string(),
   required_sections: z.array(z.string()),
   required_interface_fields: z.array(z.string()),
-  interface_constraints: z.record(z.unknown()),
+  interface_constraints: z.record(z.string(), z.unknown()),
   validation_rules: z.array(z.string()),
   caller_specific_constraints: z.array(z.string()),
 })

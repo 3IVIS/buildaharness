@@ -64,8 +64,8 @@
               "type": "string"
             }
           },
-          "additionalProperties": false,
-          "description": "Non-binding hints about target runtime. Adapters ignore unknown fields."
+          "description": "Non-binding hints about target runtime. Adapters ignore unknown fields.",
+          "additionalProperties": false
         },
         "state_schema": {
           "type": "object",
@@ -120,6 +120,8 @@
                   },
                   "default": {},
                   "reducer": {
+                    "default": "replace",
+                    "description": "replace: last-write-wins (default). append: concat arrays. merge: deep object merge. last_wins: explicit last-write-wins (same as replace but semantically distinct). custom: fn_ref required.",
                     "type": "string",
                     "enum": [
                       "replace",
@@ -127,9 +129,7 @@
                       "merge",
                       "last_wins",
                       "custom"
-                    ],
-                    "default": "replace",
-                    "description": "replace: last-write-wins (default). append: concat arrays. merge: deep object merge. last_wins: explicit last-write-wins (same as replace but semantically distinct). custom: fn_ref required."
+                    ]
                   },
                   "reducer_fn_ref": {
                     "type": "string",
@@ -188,41 +188,42 @@
                 "type": "object",
                 "properties": {
                   "short_term": {
-                    "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "type": "boolean"
                   },
                   "long_term": {
-                    "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "type": "boolean"
                   },
                   "entity": {
-                    "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "type": "boolean"
                   },
                   "user": {
-                    "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false
               },
               "max_iter": {
-                "type": "integer",
-                "default": 10
+                "default": 10,
+                "type": "integer"
               },
               "allow_delegation": {
-                "type": "boolean",
-                "default": false
+                "default": false,
+                "type": "boolean"
               }
             },
             "required": [
               "id"
             ],
-            "additionalProperties": false,
-            "description": "Named agent persona. Referenced by agent_role nodes. CrewAI: Agent(). LG: synthesised sub-graph. MA: new Agent(). MS: ChatCompletionAgent."
+            "description": "Named agent persona. Referenced by agent_role nodes. CrewAI: Agent(). LG: synthesised sub-graph. MA: new Agent(). MS: ChatCompletionAgent.",
+            "additionalProperties": false
           }
         },
         "nodes": {
+          "minItems": 2,
           "type": "array",
           "items": {
             "anyOf": [
@@ -255,8 +256,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -339,8 +340,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -385,8 +386,8 @@
                         "const": "output"
                       },
                       "exit_code": {
-                        "type": "string",
-                        "default": "success"
+                        "default": "success",
+                        "type": "string"
                       },
                       "input_schema": {
                         "type": "object",
@@ -426,8 +427,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -547,8 +548,8 @@
                         "required": [
                           "schema"
                         ],
-                        "additionalProperties": false,
-                        "description": "Force typed JSON response from LLM. LG: .with_structured_output(). MA: structuredOutput option. SK: typed return."
+                        "description": "Force typed JSON response from LLM. LG: .with_structured_output(). MA: structuredOutput option. SK: typed return.",
+                        "additionalProperties": false
                       },
                       "output_key": {
                         "type": "string"
@@ -561,19 +562,19 @@
                             "description": "npm package ref '@scope/pkg/fn' or local path './path/to/fn.ts'"
                           },
                           "on_fail": {
+                            "default": "raise",
                             "type": "string",
                             "enum": [
                               "raise",
                               "retry",
                               "skip"
-                            ],
-                            "default": "raise"
+                            ]
                           },
                           "max_retries": {
+                            "default": 1,
                             "type": "integer",
                             "minimum": 1,
-                            "maximum": 5,
-                            "default": 1
+                            "maximum": 5
                           },
                           "retry_prompt": {
                             "type": "string"
@@ -582,8 +583,8 @@
                         "required": [
                           "fn_ref"
                         ],
-                        "additionalProperties": false,
-                        "description": "Post-execution output validation. Runs after node completes, before state is updated."
+                        "description": "Post-execution output validation. Runs after node completes, before state is updated.",
+                        "additionalProperties": false
                       },
                       "fail_branch": {
                         "type": "object",
@@ -596,23 +597,23 @@
                             "type": "object",
                             "properties": {
                               "max_attempts": {
+                                "default": 3,
                                 "type": "integer",
                                 "minimum": 1,
-                                "maximum": 10,
-                                "default": 3
+                                "maximum": 10
                               },
                               "backoff": {
+                                "default": "exponential",
                                 "type": "string",
                                 "enum": [
                                   "fixed",
                                   "exponential"
-                                ],
-                                "default": "exponential"
+                                ]
                               },
                               "delay_ms": {
+                                "default": 1000,
                                 "type": "integer",
-                                "minimum": 0,
-                                "default": 1000
+                                "minimum": 0
                               }
                             },
                             "additionalProperties": false
@@ -657,8 +658,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -727,19 +728,19 @@
                             "description": "npm package ref '@scope/pkg/fn' or local path './path/to/fn.ts'"
                           },
                           "on_fail": {
+                            "default": "raise",
                             "type": "string",
                             "enum": [
                               "raise",
                               "retry",
                               "skip"
-                            ],
-                            "default": "raise"
+                            ]
                           },
                           "max_retries": {
+                            "default": 1,
                             "type": "integer",
                             "minimum": 1,
-                            "maximum": 5,
-                            "default": 1
+                            "maximum": 5
                           },
                           "retry_prompt": {
                             "type": "string"
@@ -748,8 +749,8 @@
                         "required": [
                           "fn_ref"
                         ],
-                        "additionalProperties": false,
-                        "description": "Post-execution output validation. Runs after node completes, before state is updated."
+                        "description": "Post-execution output validation. Runs after node completes, before state is updated.",
+                        "additionalProperties": false
                       },
                       "fail_branch": {
                         "type": "object",
@@ -762,23 +763,23 @@
                             "type": "object",
                             "properties": {
                               "max_attempts": {
+                                "default": 3,
                                 "type": "integer",
                                 "minimum": 1,
-                                "maximum": 10,
-                                "default": 3
+                                "maximum": 10
                               },
                               "backoff": {
+                                "default": "exponential",
                                 "type": "string",
                                 "enum": [
                                   "fixed",
                                   "exponential"
-                                ],
-                                "default": "exponential"
+                                ]
                               },
                               "delay_ms": {
+                                "default": 1000,
                                 "type": "integer",
-                                "minimum": 0,
-                                "default": 1000
+                                "minimum": 0
                               }
                             },
                             "additionalProperties": false
@@ -824,8 +825,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -870,6 +871,7 @@
                         "const": "condition"
                       },
                       "branches": {
+                        "minItems": 1,
                         "type": "array",
                         "items": {
                           "type": "object",
@@ -895,8 +897,8 @@
                               "required": [
                                 "type"
                               ],
-                              "additionalProperties": false,
-                              "description": "Branch condition. expr: JSONPath (no-code). fn_ref: code panel."
+                              "description": "Branch condition. expr: JSONPath (no-code). fn_ref: code panel.",
+                              "additionalProperties": false
                             },
                             "target": {
                               "type": "string"
@@ -907,8 +909,7 @@
                             "target"
                           ],
                           "additionalProperties": false
-                        },
-                        "minItems": 1
+                        }
                       },
                       "default_target": {
                         "type": "string"
@@ -949,8 +950,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -995,11 +996,11 @@
                         "const": "parallel_fork"
                       },
                       "targets": {
+                        "minItems": 2,
                         "type": "array",
                         "items": {
                           "type": "string"
-                        },
-                        "minItems": 2
+                        }
                       },
                       "input_map": {
                         "type": "object",
@@ -1046,8 +1047,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -1092,6 +1093,7 @@
                         "const": "parallel_join"
                       },
                       "wait_for": {
+                        "default": "all",
                         "anyOf": [
                           {
                             "type": "string",
@@ -1104,17 +1106,16 @@
                             "type": "integer",
                             "minimum": 1
                           }
-                        ],
-                        "default": "all"
+                        ]
                       },
                       "join_reducer": {
+                        "default": "merge",
                         "type": "string",
                         "enum": [
                           "merge",
                           "append",
                           "fn_ref"
-                        ],
-                        "default": "merge"
+                        ]
                       },
                       "join_fn_ref": {
                         "type": "string",
@@ -1157,8 +1158,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -1213,22 +1214,18 @@
                         "type": "string"
                       },
                       "timeout_seconds": {
-                        "anyOf": [
-                          {
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
+                        "type": [
+                          "integer",
+                          "null"
                         ]
                       },
                       "on_timeout": {
+                        "default": "raise",
                         "type": "string",
                         "enum": [
                           "raise",
                           "skip"
-                        ],
-                        "default": "raise"
+                        ]
                       }
                     },
                     "required": [
@@ -1264,8 +1261,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -1313,12 +1310,12 @@
                         "type": "string"
                       },
                       "retrieval_mode": {
+                        "default": "key_value",
                         "type": "string",
                         "enum": [
                           "key_value",
                           "semantic"
-                        ],
-                        "default": "key_value"
+                        ]
                       },
                       "key_expr": {
                         "type": "string"
@@ -1327,9 +1324,9 @@
                         "type": "string"
                       },
                       "top_k": {
+                        "default": 5,
                         "type": "integer",
-                        "minimum": 1,
-                        "default": 5
+                        "minimum": 1
                       },
                       "min_score": {
                         "type": "number",
@@ -1375,8 +1372,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -1430,23 +1427,23 @@
                         "type": "string"
                       },
                       "write_mode": {
+                        "default": "upsert",
                         "type": "string",
                         "enum": [
                           "upsert",
                           "overwrite"
-                        ],
-                        "default": "upsert"
+                        ]
                       },
                       "tier": {
+                        "default": "short",
+                        "description": "CrewAI memory tier. short=ChromaDB, long=SQLite, entity=facts, user=prefs. Other adapters map to nearest equivalent.",
                         "type": "string",
                         "enum": [
                           "short",
                           "long",
                           "entity",
                           "user"
-                        ],
-                        "default": "short",
-                        "description": "CrewAI memory tier. short=ChromaDB, long=SQLite, entity=facts, user=prefs. Other adapters map to nearest equivalent."
+                        ]
                       }
                     },
                     "required": [
@@ -1485,8 +1482,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -1582,8 +1579,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -1699,8 +1696,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -1757,8 +1754,8 @@
                             "type": "string"
                           },
                           "async_execution": {
-                            "type": "boolean",
-                            "default": false
+                            "default": false,
+                            "type": "boolean"
                           },
                           "output_field": {
                             "type": "string"
@@ -1774,30 +1771,30 @@
                             "required": [
                               "schema"
                             ],
-                            "additionalProperties": false,
-                            "description": "Force typed JSON response from LLM. LG: .with_structured_output(). MA: structuredOutput option. SK: typed return."
+                            "description": "Force typed JSON response from LLM. LG: .with_structured_output(). MA: structuredOutput option. SK: typed return.",
+                            "additionalProperties": false
                           },
                           "memory_access": {
+                            "default": "isolated",
+                            "description": "isolated (default): agent memory is private; only the structured result written to output_field crosses into parent flow state. shared: agent reads/writes a named store also accessible to the parent flow, declared via memory_store_id. Harness validation error: async_execution + shared is disallowed — parallel agents must be isolated.",
                             "type": "string",
                             "enum": [
                               "isolated",
                               "shared"
-                            ],
-                            "default": "isolated",
-                            "description": "isolated (default): agent memory is private; only the structured result written to output_field crosses into parent flow state. shared: agent reads/writes a named store also accessible to the parent flow, declared via memory_store_id. Harness validation error: async_execution + shared is disallowed — parallel agents must be isolated."
+                            ]
                           },
                           "memory_store_id": {
-                            "type": "string",
-                            "description": "Required when memory_access is \"shared\". Must reference a key in the flow's top-level memory_stores object."
+                            "description": "Required when memory_access is \"shared\". Must reference a key in the flow's top-level memory_stores object.",
+                            "type": "string"
                           },
                           "tool_approval": {
+                            "default": "auto",
+                            "description": "auto (default): agent executes all tool calls without pausing. human: adapter synthesises an approval gate before each tool call, reusing the shared HITL checkpoint/resume mechanism (same as hitl_breakpoint). Manual wiring of the approval gate is not possible for runtime-determined tool calls — this is a justified exception to the composability-over-flags principle.",
                             "type": "string",
                             "enum": [
                               "auto",
                               "human"
-                            ],
-                            "default": "auto",
-                            "description": "auto (default): agent executes all tool calls without pausing. human: adapter synthesises an approval gate before each tool call, reusing the shared HITL checkpoint/resume mechanism (same as hitl_breakpoint). Manual wiring of the approval gate is not possible for runtime-determined tool calls — this is a justified exception to the composability-over-flags principle."
+                            ]
                           }
                         },
                         "required": [
@@ -1812,8 +1809,8 @@
                       "type",
                       "config"
                     ],
-                    "additionalProperties": false,
-                    "description": "Executes an agent persona from agents[]. CR: native Task+Agent. LG: synthesised ReAct sub-graph. MA: createStep(agent). MS: ChatCompletionAgent."
+                    "description": "Executes an agent persona from agents[]. CR: native Task+Agent. LG: synthesised ReAct sub-graph. MA: createStep(agent). MS: ChatCompletionAgent.",
+                    "additionalProperties": false
                   },
                   {
                     "type": "object",
@@ -1842,8 +1839,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -1891,15 +1888,15 @@
                         "type": "object",
                         "properties": {
                           "agents": {
+                            "minItems": 2,
                             "type": "array",
                             "items": {
                               "type": "string"
-                            },
-                            "minItems": 2
+                            }
                           },
                           "max_rounds": {
-                            "type": "integer",
-                            "default": 10
+                            "default": 10,
+                            "type": "integer"
                           },
                           "termination_condition": {
                             "type": "object",
@@ -1922,25 +1919,25 @@
                             "required": [
                               "type"
                             ],
-                            "additionalProperties": false,
-                            "description": "Branch condition. expr: JSONPath (no-code). fn_ref: code panel."
+                            "description": "Branch condition. expr: JSONPath (no-code). fn_ref: code panel.",
+                            "additionalProperties": false
                           },
                           "speaker_selection": {
+                            "default": "auto",
                             "type": "string",
                             "enum": [
                               "auto",
                               "round_robin",
                               "custom"
-                            ],
-                            "default": "auto"
+                            ]
                           },
                           "speaker_selection_fn_ref": {
                             "type": "string",
                             "description": "npm package ref '@scope/pkg/fn' or local path './path/to/fn.ts'"
                           },
                           "allow_repeat_speaker": {
-                            "type": "boolean",
-                            "default": true
+                            "default": true,
+                            "type": "boolean"
                           },
                           "output_field": {
                             "type": "string"
@@ -1957,8 +1954,8 @@
                       "type",
                       "config"
                     ],
-                    "additionalProperties": false,
-                    "description": "Multi-agent conversation loop. MS: native GroupChat/AgentGroupChat. LG/CR/MA: synthesised by adapter. Canvas shows warning for non-MS adapters."
+                    "description": "Multi-agent conversation loop. MS: native GroupChat/AgentGroupChat. LG/CR/MA: synthesised by adapter. Canvas shows warning for non-MS adapters.",
+                    "additionalProperties": false
                   },
                   {
                     "type": "object",
@@ -1987,8 +1984,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -2045,18 +2042,18 @@
                         "additionalProperties": {}
                       },
                       "input_map": {
+                        "description": "Maps node input fields to state references ($.state.<key>).",
                         "type": "object",
                         "additionalProperties": {
                           "type": "string"
-                        },
-                        "description": "Maps node input fields to state references ($.state.<key>)."
+                        }
                       },
                       "output_map": {
+                        "description": "Maps node output fields to state keys. Without it the whole output is stored under the flow node id.",
                         "type": "object",
                         "additionalProperties": {
                           "type": "string"
-                        },
-                        "description": "Maps node output fields to state keys. Without it the whole output is stored under the flow node id."
+                        }
                       }
                     },
                     "required": [
@@ -2094,8 +2091,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -2145,6 +2142,7 @@
                         "description": "A state reference to the list, e.g. $.state.batches."
                       },
                       "steps": {
+                        "minItems": 1,
                         "type": "array",
                         "items": {
                           "type": "object",
@@ -2166,11 +2164,11 @@
                               "additionalProperties": {}
                             },
                             "input_map": {
+                              "description": "Maps node input fields to $.item…, $.steps.<earlier step id>… or $.state.<key>.",
                               "type": "object",
                               "additionalProperties": {
                                 "type": "string"
-                              },
-                              "description": "Maps node input fields to $.item…, $.steps.<earlier step id>… or $.state.<key>."
+                              }
                             }
                           },
                           "required": [
@@ -2179,8 +2177,7 @@
                             "node_version"
                           ],
                           "additionalProperties": false
-                        },
-                        "minItems": 1
+                        }
                       },
                       "concurrency": {
                         "type": "integer",
@@ -2233,8 +2230,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -2282,25 +2279,25 @@
                         "type": "object",
                         "properties": {
                           "display_mode": {
+                            "default": "summary",
                             "type": "string",
                             "enum": [
                               "summary",
                               "expanded"
-                            ],
-                            "default": "summary"
+                            ]
                           },
                           "show_observations": {
-                            "type": "boolean",
-                            "default": false
+                            "default": false,
+                            "type": "boolean"
                           },
                           "show_contradictions": {
-                            "type": "boolean",
-                            "default": true
+                            "default": true,
+                            "type": "boolean"
                           },
                           "max_beliefs_shown": {
+                            "default": 10,
                             "type": "integer",
-                            "minimum": 1,
-                            "default": 10
+                            "minimum": 1
                           }
                         },
                         "additionalProperties": false
@@ -2339,8 +2336,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -2388,13 +2385,13 @@
                         "type": "object",
                         "properties": {
                           "show_eliminated": {
-                            "type": "boolean",
-                            "default": false
+                            "default": false,
+                            "type": "boolean"
                           },
                           "max_hypotheses_shown": {
+                            "default": 5,
                             "type": "integer",
-                            "minimum": 1,
-                            "default": 5
+                            "minimum": 1
                           }
                         },
                         "additionalProperties": false
@@ -2433,8 +2430,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -2549,8 +2546,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -2598,12 +2595,12 @@
                         "type": "object",
                         "properties": {
                           "apply_to": {
+                            "default": "inferences_only",
                             "type": "string",
                             "enum": [
                               "inferences_only",
                               "all"
-                            ],
-                            "default": "inferences_only"
+                            ]
                           }
                         },
                         "additionalProperties": false
@@ -2642,8 +2639,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -2691,21 +2688,21 @@
                         "type": "object",
                         "properties": {
                           "integration_mode": {
+                            "default": "observations_only",
                             "type": "string",
                             "enum": [
                               "observations_only",
                               "infer_beliefs"
-                            ],
-                            "default": "observations_only"
+                            ]
                           },
                           "reliability_threshold": {
+                            "default": "HIGH",
                             "type": "string",
                             "enum": [
                               "HIGH",
                               "MEDIUM",
                               "LOW"
-                            ],
-                            "default": "HIGH"
+                            ]
                           }
                         },
                         "additionalProperties": false
@@ -2744,8 +2741,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -2793,12 +2790,12 @@
                         "type": "object",
                         "properties": {
                           "show_block_mask": {
-                            "type": "boolean",
-                            "default": true
+                            "default": true,
+                            "type": "boolean"
                           },
                           "show_notes": {
-                            "type": "boolean",
-                            "default": false
+                            "default": false,
+                            "type": "boolean"
                           }
                         },
                         "additionalProperties": false
@@ -2837,8 +2834,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -2886,17 +2883,17 @@
                         "type": "object",
                         "properties": {
                           "show_write_domains": {
-                            "type": "boolean",
-                            "default": false
+                            "default": false,
+                            "type": "boolean"
                           },
                           "show_abstraction_level": {
-                            "type": "boolean",
-                            "default": false
+                            "default": false,
+                            "type": "boolean"
                           },
                           "max_tasks_shown": {
+                            "default": 20,
                             "type": "integer",
-                            "minimum": 1,
-                            "default": 20
+                            "minimum": 1
                           }
                         },
                         "additionalProperties": false
@@ -2935,8 +2932,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -3004,8 +3001,8 @@
                             }
                           },
                           "require_adversarial_on_high_risk": {
-                            "type": "boolean",
-                            "default": true
+                            "default": true,
+                            "type": "boolean"
                           }
                         },
                         "additionalProperties": false
@@ -3044,8 +3041,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -3111,12 +3108,12 @@
                             }
                           },
                           "show_pattern_confidence": {
-                            "type": "boolean",
-                            "default": true
+                            "default": true,
+                            "type": "boolean"
                           },
                           "read_only": {
-                            "type": "boolean",
-                            "description": "When true, the adapter skips writing this node's output back into state (monitor-only node)."
+                            "description": "When true, the adapter skips writing this node's output back into state (monitor-only node).",
+                            "type": "boolean"
                           }
                         },
                         "additionalProperties": false
@@ -3155,8 +3152,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -3204,17 +3201,17 @@
                         "type": "object",
                         "properties": {
                           "show_envelopes": {
-                            "type": "boolean",
-                            "default": true
+                            "default": true,
+                            "type": "boolean"
                           },
                           "show_manifest": {
-                            "type": "boolean",
-                            "default": true
+                            "default": true,
+                            "type": "boolean"
                           },
                           "max_evidence_shown": {
+                            "default": 20,
                             "type": "integer",
-                            "minimum": 1,
-                            "default": 20
+                            "minimum": 1
                           }
                         },
                         "additionalProperties": false
@@ -3253,8 +3250,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -3302,12 +3299,12 @@
                         "type": "object",
                         "properties": {
                           "show_weights_heatmap": {
-                            "type": "boolean",
-                            "default": true
+                            "default": true,
+                            "type": "boolean"
                           },
                           "show_run_count": {
-                            "type": "boolean",
-                            "default": true
+                            "default": true,
+                            "type": "boolean"
                           }
                         },
                         "additionalProperties": false
@@ -3346,8 +3343,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -3395,16 +3392,16 @@
                         "type": "object",
                         "properties": {
                           "show_adversarial_prior": {
-                            "type": "boolean",
-                            "default": true
+                            "default": true,
+                            "type": "boolean"
                           },
                           "show_findings_detail": {
-                            "type": "boolean",
-                            "default": true
+                            "default": true,
+                            "type": "boolean"
                           },
                           "show_reopened_tasks": {
-                            "type": "boolean",
-                            "default": true
+                            "default": true,
+                            "type": "boolean"
                           }
                         },
                         "additionalProperties": false
@@ -3443,8 +3440,8 @@
                           "x",
                           "y"
                         ],
-                        "additionalProperties": false,
-                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field.",
+                        "additionalProperties": false
                       },
                       "runtime_support": {
                         "type": "object",
@@ -3496,12 +3493,12 @@
                             "minLength": 1
                           },
                           "show_steps": {
-                            "type": "boolean",
-                            "default": true
+                            "default": true,
+                            "type": "boolean"
                           },
                           "show_success_criteria": {
-                            "type": "boolean",
-                            "default": false
+                            "default": false,
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -3520,8 +3517,7 @@
                 ]
               }
             ]
-          },
-          "minItems": 2
+          }
         },
         "edges": {
           "type": "array",
@@ -3547,11 +3543,11 @@
                     "type": "string"
                   },
                   "context_from": {
+                    "description": "Node IDs whose outputs are injected as context. CR: Task.context. LG: state.context. MA: step input.",
                     "type": "array",
                     "items": {
                       "type": "string"
-                    },
-                    "description": "Node IDs whose outputs are injected as context. CR: Task.context. LG: state.context. MA: step input."
+                    }
                   }
                 },
                 "required": [
@@ -3559,8 +3555,8 @@
                   "from",
                   "to"
                 ],
-                "additionalProperties": false,
-                "description": "Fixed transition. SK/MS adapter: emitEvent/onEvent pair using edge id as event name."
+                "description": "Fixed transition. SK/MS adapter: emitEvent/onEvent pair using edge id as event name.",
+                "additionalProperties": false
               },
               {
                 "type": "object",
@@ -3601,8 +3597,8 @@
                           "required": [
                             "type"
                           ],
-                          "additionalProperties": false,
-                          "description": "Branch condition. expr: JSONPath (no-code). fn_ref: code panel."
+                          "description": "Branch condition. expr: JSONPath (no-code). fn_ref: code panel.",
+                          "additionalProperties": false
                         },
                         "to": {
                           "type": "string"
@@ -3643,18 +3639,18 @@
                 "description": "npm package ref '@scope/pkg/fn' or local path './path/to/fn.ts'"
               },
               "source": {
+                "default": "npm",
                 "type": "string",
                 "enum": [
                   "npm",
                   "local",
                   "mcp"
-                ],
-                "default": "npm"
+                ]
               },
               "mcp_server_url": {
+                "description": "Required when source is \"mcp\". Must always reference an environment variable — never hardcoded in the spec. MA: native. LG: langchain-mcp-adapters. MS: custom KernelFunction wrapper. CR: BaseTool bridge adapter (RFC open).",
                 "type": "string",
-                "format": "uri",
-                "description": "Required when source is \"mcp\". Must always reference an environment variable — never hardcoded in the spec. MA: native. LG: langchain-mcp-adapters. MS: custom KernelFunction wrapper. CR: BaseTool bridge adapter (RFC open)."
+                "format": "uri"
               },
               "description": {
                 "type": "string"
@@ -3691,6 +3687,7 @@
                 "type": "string"
               },
               "backend": {
+                "default": "in_memory",
                 "type": "string",
                 "enum": [
                   "in_memory",
@@ -3701,8 +3698,7 @@
                   "qdrant",
                   "pinecone",
                   "azure_ai_search"
-                ],
-                "default": "in_memory"
+                ]
               },
               "connection_env": {
                 "type": "string"
@@ -3714,17 +3710,17 @@
                 "type": "integer"
               },
               "scope": {
+                "default": "thread",
                 "type": "string",
                 "enum": [
                   "thread",
                   "resource",
                   "global"
-                ],
-                "default": "thread"
+                ]
               },
               "namespace": {
-                "type": "string",
-                "description": "Optional partition key for vector stores. One store entry per namespace. If the namespace value contains sensitive routing information (e.g. a tenant ID), store it in an environment variable and reference the variable name here — never hardcode the value."
+                "description": "Optional partition key for vector stores. One store entry per namespace. If the namespace value contains sensitive routing information (e.g. a tenant ID), store it in an environment variable and reference the variable name here — never hardcode the value.",
+                "type": "string"
               }
             },
             "required": [
@@ -3788,10 +3784,11 @@
               "type": "object",
               "properties": {
                 "enabled": {
-                  "type": "boolean",
-                  "default": false
+                  "default": false,
+                  "type": "boolean"
                 },
                 "backend": {
+                  "default": "in_memory",
                   "type": "string",
                   "enum": [
                     "in_memory",
@@ -3800,8 +3797,7 @@
                     "redis",
                     "dapr",
                     "orleans"
-                  ],
-                  "default": "in_memory"
+                  ]
                 },
                 "connection_env": {
                   "type": "string"
@@ -3816,18 +3812,18 @@
               "type": "object",
               "properties": {
                 "enabled": {
-                  "type": "boolean",
-                  "default": false
+                  "default": false,
+                  "type": "boolean"
                 },
                 "mode": {
+                  "default": "updates",
+                  "description": "updates: all runtimes. tokens: all runtimes. debug: LG only.",
                   "type": "string",
                   "enum": [
                     "updates",
                     "tokens",
                     "debug"
-                  ],
-                  "default": "updates",
-                  "description": "updates: all runtimes. tokens: all runtimes. debug: LG only."
+                  ]
                 }
               },
               "additionalProperties": false
@@ -3836,8 +3832,8 @@
               "type": "object",
               "properties": {
                 "enabled": {
-                  "type": "boolean",
-                  "default": false
+                  "default": false,
+                  "type": "boolean"
                 },
                 "provider": {
                   "type": "string",
@@ -3855,32 +3851,32 @@
                   "type": "string"
                 },
                 "trace_all_nodes": {
-                  "type": "boolean",
-                  "default": true
+                  "default": true,
+                  "type": "boolean"
                 }
               },
               "additionalProperties": false
             },
             "process_type": {
+              "default": "sequential",
+              "description": "CrewAI: Crew(process=). Other adapters ignore. hierarchical requires manager_agent_ref.",
               "type": "string",
               "enum": [
                 "sequential",
                 "hierarchical",
                 "consensual"
-              ],
-              "default": "sequential",
-              "description": "CrewAI: Crew(process=). Other adapters ignore. hierarchical requires manager_agent_ref."
+              ]
             },
             "manager_agent_ref": {
-              "type": "string",
-              "description": "agents[] entry ID for hierarchical process manager. CrewAI only; required when process_type is hierarchical."
+              "description": "agents[] entry ID for hierarchical process manager. CrewAI only; required when process_type is hierarchical.",
+              "type": "string"
             },
             "a2a_config": {
               "type": "object",
               "properties": {
                 "enabled": {
-                  "type": "boolean",
-                  "default": false
+                  "default": false,
+                  "type": "boolean"
                 },
                 "agent_name": {
                   "type": "string"
@@ -3889,8 +3885,8 @@
                   "type": "string"
                 },
                 "version": {
-                  "type": "string",
-                  "default": "1.0.0"
+                  "default": "1.0.0",
+                  "type": "string"
                 },
                 "capabilities": {
                   "type": "array",
@@ -3904,13 +3900,13 @@
                   }
                 },
                 "authentication": {
+                  "default": "api_key",
                   "type": "string",
                   "enum": [
                     "api_key",
                     "oauth2",
                     "none"
-                  ],
-                  "default": "api_key"
+                  ]
                 },
                 "input_schema_ref": {
                   "type": "string"
@@ -3941,8 +3937,8 @@
                   }
                 }
               },
-              "additionalProperties": false,
-              "description": "A2A deployment config. Adapter generates AgentCard at /.well-known/agent.json and /tasks/send endpoint. hitl_breakpoint maps to A2A \"input-required\" state."
+              "description": "A2A deployment config. Adapter generates AgentCard at /.well-known/agent.json and /tasks/send endpoint. hitl_breakpoint maps to A2A \"input-required\" state.",
+              "additionalProperties": false
             }
           },
           "additionalProperties": false
@@ -3957,20 +3953,20 @@
               "type": "string"
             },
             "enabled": {
-              "type": "boolean",
-              "default": false
+              "default": false,
+              "type": "boolean"
             },
             "input_key": {
-              "type": "string",
-              "description": "State key the harness reads as the turn input when no tool_output is present yet. Defaults to \"input\" in the adapter when absent."
+              "description": "State key the harness reads as the turn input when no tool_output is present yet. Defaults to \"input\" in the adapter when absent.",
+              "type": "string"
             },
             "process_concept_id": {
-              "type": "string",
-              "description": "ID of the process concept that seeds the task graph for this run. Must reference a registered concept. When absent the model performs its own decomposition."
+              "description": "ID of the process concept that seeds the task graph for this run. Must reference a registered concept. When absent the model performs its own decomposition.",
+              "type": "string"
             }
           },
-          "additionalProperties": false,
-          "description": "Marks a flow as harness-capable. When enabled is false (default), the adapter rejects harness node types. Set enabled: true only on flows that have been migrated and use harness nodes."
+          "description": "Marks a flow as harness-capable. When enabled is false (default), the adapter rejects harness node types. Set enabled: true only on flows that have been migrated and use harness nodes.",
+          "additionalProperties": false
         }
       },
       "required": [
@@ -3979,8 +3975,8 @@
         "nodes",
         "edges"
       ],
-      "additionalProperties": false,
-      "description": "Build A Harness flow spec v1.0.0 — runtime-agnostic workflow spec for LangGraph, CrewAI, Mastra, and MS Agent Framework adapters."
+      "description": "Build A Harness flow spec v1.0.0 — runtime-agnostic workflow spec for LangGraph, CrewAI, Mastra, and MS Agent Framework adapters.",
+      "additionalProperties": false
     }
   },
   "$schema": "http://json-schema.org/draft-07/schema#"

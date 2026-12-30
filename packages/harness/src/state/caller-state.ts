@@ -23,13 +23,13 @@ export function describeAskAnswer(question: AskQuestion | undefined, answer: Ask
 
 export const CallerStateSchema = z.object({
   current_constraints: z.array(z.string()),
-  clarification_history: z.array(z.record(z.unknown())),
+  clarification_history: z.array(z.record(z.string(), z.unknown())),
   last_update: z.string(),
-  output_preferences: z.record(z.unknown()),
+  output_preferences: z.record(z.string(), z.unknown()),
   success_criteria: z.array(z.string()),
   constraints_changed: z.boolean(),
   escalation_pending: z.boolean(),
-  pending_clarification: z.record(z.unknown()).nullable(),
+  pending_clarification: z.record(z.string(), z.unknown()).nullable(),
 })
 export type CallerStateData = z.infer<typeof CallerStateSchema>
 

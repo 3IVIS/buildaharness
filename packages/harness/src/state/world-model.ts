@@ -157,8 +157,8 @@ export const WorldModelSchema = z.object({
   assumptions: z.array(z.string()),
   contradictions: z.array(ContradictionSchema),
   environment_change_log: z.array(EnvironmentChangeSchema),
-  completeness_flags: z.record(z.boolean()),
-  stale_flags: z.record(z.boolean()),
+  completeness_flags: z.record(z.string(), z.boolean()),
+  stale_flags: z.record(z.string(), z.boolean()),
 })
 export type WorldModelData = z.infer<typeof WorldModelSchema>
 
