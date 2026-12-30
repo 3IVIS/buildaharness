@@ -27,6 +27,12 @@ describe('a menu inside a focusable part of the page', () => {
     expect(pick).toHaveBeenCalledTimes(1)
   })
 
+  it('takes the default off a press on an item, so the focus stays and nothing is selected, and leaves fields alone', () => {
+    render(<RowMenu label="Task"><button type="button">Spam check</button><input aria-label="Name" /></RowMenu>)
+    expect(fireEvent.mouseDown(screen.getByRole('button', { name: 'Spam check' }))).toBe(false)
+    expect(fireEvent.mouseDown(screen.getByLabelText('Name'))).toBe(true)
+  })
+
   it('still closes when the focus or a press goes elsewhere, the surrounding part included', () => {
     draw(() => undefined)
     for (const leave of [() => fireEvent.focusIn(screen.getByRole('button', { name: 'Elsewhere' })), () => fireEvent.pointerDown(screen.getByTestId('around'))]) {
