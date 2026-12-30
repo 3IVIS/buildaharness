@@ -5,7 +5,7 @@ import { movedCursor, textKey } from './box-text'
 import { createThrottledSink, mergeText, runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, keepExportedVersion, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, emptyFileLine, type ImportPorts, type RepoCheckPorts, createJobRunner, sideRoom, storageProblem, TurnAbortedError, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle, markdownToClipboardHtml } from '@buildaharness/runtime'
 import { SpendBadge } from '../shared-ui/SpendBadge'
 import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, openWork, estimateResolve, type JobRecord, citedSourceCount, markdownWithSources, issueCount, textUnitAt, autosaveStep, CHANGED_WHILE_TYPING, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
-import { clearHandoff, incomingHandoff } from '../handoff'
+import { clearHandoff, incomingHandoff, HANDOFF_EVENT } from '../handoff'
 import type { ChatAction } from './AdjustBar'
 import { ArticleSwitcher, type ArticleItem } from './ArticleSwitcher'
 import { ExportMenu, type ExportFormat } from './ExportMenu'
@@ -464,24 +464,43 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     [service, setBundle, setBox, saveText], // eslint-disable-line react-hooks/exhaustive-deps
   )
 
+  /** Another app asked for one article. The sample keeps nothing, so there it waits until a key is added. */
+  const takeHandedOver = async (): Promise<string | undefined> => {
+    const asked = incomingHandoff('open')
+    const wanted = asked?.ref.app === 'write' && asked.ref.kind === 'article' ? asked : undefined
+    if (wanted && inSample) setNotice(`Add your AI key to open “${wanted.title || 'your article'}”.`)
+    else if (wanted) {
+      // Anyone can write such a link, so a new article is made only after a yes.
+      const title = wanted.title || 'Untitled article'
+      const exists = (await service.list()).some((a) => a.id === wanted.ref.id)
+      const yes = exists || (await dialogs.confirm(`Create a new article called “${title}”?`, { yes: 'Create' }))
+      clearHandoff()
+      if (yes) {
+        await service.create(title, '', wanted.ref.id)
+        await port.setActive(wanted.ref.id)
+      }
+    }
+    if (!wanted || inSample) return undefined
+    return (await service.list()).some((a) => a.id === wanted.ref.id) ? wanted.ref.id : undefined
+  }
+  const takeHandedOverRef = useRef(takeHandedOver)
+  takeHandedOverRef.current = takeHandedOver
+  const selectRef = useRef<(id: string) => Promise<void>>()
+  // Handed over while this screen was kept out of sight.
+  useEffect(() => {
+    const taken = (): void => void takeHandedOverRef.current().then(async (id) => {
+      if (!id) return
+      await refreshList()
+      await selectRef.current?.(id)
+    }).catch((err) => setNotice(String(err)))
+    window.addEventListener(HANDOFF_EVENT, taken)
+    return () => window.removeEventListener(HANDOFF_EVENT, taken)
+  }, [refreshList, setNotice])
+
   useEffect(() => {
     void services.permissions.get().then((p) => { permsRef.current = p; setPerms(p) }, (e) => setNotice(`Your settings could not be read: ${storageProblem(e) ?? (e instanceof Error ? e.message : String(e))}`))
     void (async () => {
-      // Another app asked for one article. The sample keeps nothing, so there it waits until a key is added.
-      const asked = incomingHandoff('open')
-      const wanted = asked?.ref.app === 'write' && asked.ref.kind === 'article' ? asked : undefined
-      if (wanted && inSample) setNotice(`Add your AI key to open “${wanted.title || 'your article'}”.`)
-      else if (wanted) {
-        // Anyone can write such a link, so a new article is made only after a yes.
-        const title = wanted.title || 'Untitled article'
-        const exists = (await service.list()).some((a) => a.id === wanted.ref.id)
-        const yes = exists || (await dialogs.confirm(`Create a new article called “${title}”?`, { yes: 'Create' }))
-        clearHandoff()
-        if (yes) {
-          await service.create(title, '', wanted.ref.id)
-          await port.setActive(wanted.ref.id)
-        }
-      }
+      await takeHandedOverRef.current()
       await refreshList()
       const remembered = await port.getActive()
       const list = await service.list()
@@ -724,6 +743,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     await port.setActive(id)
     await reload(id)
   }
+
+  selectRef.current = select
 
   /** Opening an article as part of the running work (a new or imported one): what is said from here on is about it. */
   const selectForJob = (id: string): Promise<void> => { jobAbout.current = id; return select(id) }

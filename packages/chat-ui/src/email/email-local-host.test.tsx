@@ -4,7 +4,8 @@ import { resolveConfig, FixtureLocalSource, generateSyntheticMailbox } from '@bu
 
 const config = resolveConfig({ llmBackend: 'anthropic', apiKey: 'k' }).config
 vi.mock('./desktop-platform', async (orig) => ({ ...(await orig<typeof import('./desktop-platform')>()), desktopEmailPlatform: async () => ({}) }))
-afterEach(() => { cleanup() })
+// An account connected in one case is opened again in the next unless what was stored goes too.
+afterEach(() => { cleanup(); localStorage.clear() })
 
 const kit = (over: Partial<FixtureLocalSource> = {}) => {
   const source = Object.assign(new FixtureLocalSource(generateSyntheticMailbox({ seed: 2 })), over)

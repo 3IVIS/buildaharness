@@ -9,7 +9,7 @@ not transcluded, since GitHub-rendered markdown has no include mechanism.
 
 | Metric | Count | Source |
 |---|---|---|
-| Frontend tests (vitest) | 13421 across 1258 files | `npm test` (root — aggregates src/ and every packages/* workspace) |
+| Frontend tests (vitest) | 13421 across 1260 files | `npm test` (root — aggregates src/ and every packages/* workspace) |
 | Adapter tests (pytest) | 2110 | `pytest adapter/tests/ -v` |
 | MAF adapter tests | 43 | `pytest adapter/tests/test_maf_adapter.py -v` |
 | Project-wide tests | 15,531 | pytest + vitest combined |

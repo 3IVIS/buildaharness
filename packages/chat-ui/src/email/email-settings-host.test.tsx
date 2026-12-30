@@ -26,6 +26,7 @@ const llm: ILLMClient = {
   callChatSync: async (m, o) => answer(m, o),
   callChatStructured: async (m, _t, o) => ({ content: answer(m, o) }),
 }
+import { resetEmailSession } from './session'
 vi.mock('./desktop-platform', async (orig) => ({ ...(await orig<typeof import('./desktop-platform')>()), desktopEmailPlatform: async () => ({ llm }) }))
 
 beforeEach(() => { localStorage.clear() })
@@ -39,6 +40,10 @@ async function openHost() {
   const source = new FixtureLocalSource(generateSyntheticMailbox({ seed: 2, now: new Date().toISOString() }))
   render(<EmailHost config={config} onClose={() => undefined} localKit={{ source }} />)
   await screen.findByText(/These messages are invented/)
+}
+async function renderHost() {
+  const { default: EmailHost } = await import('./EmailHost')
+  render(<EmailHost config={config} onClose={() => undefined} localKit={{ source: new FixtureLocalSource(generateSyntheticMailbox({ seed: 2, now: new Date().toISOString() })) }} />)
 }
 async function openLive(o: { allow?: boolean } = {}) {
   fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
@@ -102,7 +107,10 @@ describe('Email host: the settings screen', () => {
     await waitFor(() => expect(screen.queryByLabelText('Aielia task')).toBeNull())
     expect(Object.keys(localStorage).some((k) => k.startsWith('aielia-email.email:privacy:local:'))).toBe(true)
     cleanup(); seen.length = 0
-    await openHost(); await openLive({ allow: false })
+    // After a restart the connected account is opened again, not the sample, and it is still not allowed.
+    resetEmailSession()
+    await renderHost()
+    await screen.findByText(/Apple Mail on this computer\./)
     expect(screen.queryByLabelText('Aielia task')).toBeNull()
     // The task menu is not left out without a word: it is there, off, and says what turns it on.
     expect((screen.getByRole('button', { name: 'Ask or do…' }) as HTMLButtonElement).disabled).toBe(true)

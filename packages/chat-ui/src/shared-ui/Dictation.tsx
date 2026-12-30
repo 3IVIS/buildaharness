@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ScreenVisible } from './screen-visible'
 import { createPortal } from 'react-dom'
 import { BACK_DIALOG, useBackCloses } from './back-layers'
 import { placeBy } from './place-by'
@@ -50,6 +51,14 @@ export function DictationButton({ value, onText, disabled, className }: { value:
   const latest = useRef({ value, onText })
   latest.current = { value, onText }
   useEffect(() => () => running.current?.abort(), [])
+  // A screen that is kept while another is shown must not go on listening.
+  const visible = useContext(ScreenVisible)
+  useEffect(() => {
+    if (visible) return
+    running.current?.abort()
+    setAsking(false)
+    setProblem(null)
+  }, [visible])
   const button = useRef<HTMLButtonElement | null>(null)
   const note = useRef<HTMLSpanElement | null>(null)
   const [place, setPlace] = useState<React.CSSProperties | undefined>(undefined)

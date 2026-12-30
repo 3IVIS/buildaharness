@@ -44,6 +44,8 @@ if (typeof window !== 'undefined') {
     const { resetChatSessions } = await import('./shared-ui/useChatColumn')
     const { dropDrafts } = await import('./shared-ui/drafts')
     resetChatSessions()
+    const { resetEmailSession } = await import('./email/session')
+    resetEmailSession()
     dropDrafts()
     // What one page of a tab put off must not carry into the next test's page.
     globalThis.sessionStorage?.clear()
