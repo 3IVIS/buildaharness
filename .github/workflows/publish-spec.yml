@@ -42,7 +42,7 @@ jobs:
       # ── Type-check the spec schema ───────────────────────────────────────
       - name: Type-check spec
         working-directory: spec
-        run: npx tsc --noEmit --strict
+        run: npm run typecheck
 
       # ── Fix #41: verify schema.json matches spec/schema.ts ───────────────
       - name: Verify schema.json is up to date
@@ -55,7 +55,7 @@ jobs:
 
       # ── Validate all 5 reference flows against the schema ────────────────
       - name: Validate reference flows
-        run: npm test -- --reporter=verbose
+        run: npx vitest run src/spec --reporter=verbose
         # Runs src/spec/schema.test.ts via vitest; all 5 flows must pass.
 
       # ── Verify tag matches package.json version ──────────────────────────
