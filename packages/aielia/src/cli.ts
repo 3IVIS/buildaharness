@@ -563,7 +563,6 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     } else {
       console.log(stripTerminalControls(`  ${toolStepIcon(step.tool)} ${step.summary}`))
     }
-    session.lastTurnToolSteps.push(step)
   }
 
   // The prompts are the shared fail-closed ones (@buildaharness/app-node): any failure to read a real answer is "no", never

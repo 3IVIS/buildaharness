@@ -1254,6 +1254,24 @@ describe('clarification-prompt handling (Q6)', () => {
   })
 })
 
+describe('/steps', () => {
+  it('lists each call of the last turn once', async () => {
+    const assistant = new PersonalAssistant({ llmClient: new FakeLLMClient() })
+    vi.spyOn(assistant, 'turn').mockImplementation(async (_message, options) => {
+      options?.onToolStep?.({ tool: 'read_file', input: { path: 'docs/policy.md' }, summary: 'Reading docs/policy.md' })
+      return { status: 'ok', reply: '14 days.' }
+    })
+    const { cli } = await setupCli({ assistant })
+    const lines = captureOutput()
+
+    await cli.dispatchLine('How long do I have?')
+    lines.length = 0
+    await cli.dispatchLine('/steps')
+
+    expect(lines.join('\n').split('Reading docs/policy.md')).toHaveLength(2)
+  })
+})
+
 describe('command dispatch table', () => {
   const NO_ARG_COMMANDS = ['/why', '/layers', '/sources', '/steps', '/plan', '/help', '/status', '/cost', '/goals']
 
