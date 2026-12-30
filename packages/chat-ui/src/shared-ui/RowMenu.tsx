@@ -53,7 +53,8 @@ export function RowMenu({ label, children, summary = '⋯', title, keepOpen, laz
         setOpened(true)
         onOpen?.()
       }}>{summary}</summary>
-      <div className={bodyClass} onClick={keepOpen ? undefined : (e) => {
+      {/* A press on an item keeps the focus where it is: WebKit would otherwise move it to the part around the menu, and select the item's words. */}
+      <div className={bodyClass} onMouseDown={(e) => { if ((e.target as Element).closest('button')) e.preventDefault() }} onClick={keepOpen ? undefined : (e) => {
         if (!(e.target as Element).closest('button')) return
         // The keyboard goes back to the opener; a choice that moves it elsewhere does so afterwards.
         box.current?.querySelector('summary')?.focus()

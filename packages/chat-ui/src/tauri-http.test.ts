@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { OpenAICompatibleLLMClient } from '@buildaharness/runtime'
+import { OpenAICompatibleLLMClient, LLMClient } from '@buildaharness/runtime'
+import { plainModelFailure } from '@buildaharness/runtime/mail'
 import { classifyError, unreadMessage } from '@buildaharness/aielia'
 
 type Send = (event: Record<string, unknown>) => void
@@ -78,6 +79,31 @@ describe('createTauriFetch', () => {
     expect(refused).not.toBeInstanceOf(TypeError)
     host = () => Promise.reject('error sending request')
     await expect(createTauriFetch()('https://api.openai.com/')).rejects.toBeInstanceOf(TypeError)
+  })
+
+  // Email's words for a failed call come from plainModelFailure (else the error's own), Chat's from classifyError: both must name the cause.
+  it.each([
+    ['a refused token', async (send: Send) => { send(head(401)); send({ type: 'chunk', data: b64('{"error":"unauthorized"}') }); send({ type: 'end' }) }, /did not accept your/],
+    ['a refusal to send', () => Promise.reject('The request was not sent: the saved authToken may not be sent to http://x.'), /may not be sent to/],
+    ['a keychain that will not open', () => Promise.reject('The request was not sent: the saved authToken could not be read from the keychain (status 36).'), /keychain/],
+    ['an address the guard refuses', () => Promise.reject('error sending request: client error (Connect): dns error: box is at 10.0.0.2, an address on this computer or the local network that may not be reached from here'), /may not be reached from here/],
+    ['a token that cannot be a header', () => Promise.reject('builder error: failed to parse header value'), /character that cannot be sent/],
+    ['nothing listening', () => Promise.reject('error sending request: client error (Connect): Connection refused'), /(could not be reached|couldn't reach)/i],
+  ])('names %s as the cause, in Email and in Chat alike', async (_name, answer, words) => {
+    host = async (_request, send) => { await answer(send) }
+    const client = new LLMClient({ proxyUrl: 'http://localhost:8788', authToken: 'keychain:authToken', fetchImpl: createTauriFetch({ modelEndpoint: true }) })
+    const error = (await client.callChatSync([{ role: 'user', content: 'hi' }]).catch((e: unknown) => e)) as Error
+    for (const said of [plainModelFailure(error) ?? error.message, classifyError(error, 'proxy').message]) {
+      expect(said).toMatch(words)
+      if (_name !== 'nothing listening') expect(said).not.toMatch(/internet connection|couldn't reach/i)
+    }
+  })
+
+  it('does not call a key with a stray character a network failure', async () => {
+    const error = await createTauriFetch()('https://example.com/', { headers: { Authorization: 'Bearer a\nb' } }).catch((e: unknown) => e)
+    expect(error).not.toBeInstanceOf(TypeError)
+    expect((error as Error).message).toMatch(/character that cannot be sent/)
+    expect(calls).toEqual([])
   })
 
   it('names a declined endpoint as the person’s own choice, through the real model client', async () => {

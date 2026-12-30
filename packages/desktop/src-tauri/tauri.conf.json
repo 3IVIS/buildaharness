@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Aielia",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "identifier": "com.buildaharness.assistant",
   "build": {
     "frontendDist": "../../chat-ui/dist",
@@ -51,6 +51,7 @@
       "debugApplicationIdSuffix": ".debug"
     },
     "macOS": {
+      "signingIdentity": "-",
       "entitlements": "Entitlements.plist"
     }
   }

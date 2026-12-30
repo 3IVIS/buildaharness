@@ -9,7 +9,7 @@
 .outline__menu > div { right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 12rem; }
 /* A phone's bottom bar lies over the page: a menu brought into view stops above it. */
 @media (max-width: 639px) { .outline__menu > div { scroll-margin-bottom: calc(64px + env(safe-area-inset-bottom) + var(--sp-3)); } }
-.outline__menu button { text-align: left; border: 0; background: none; color: inherit; font: inherit; padding: var(--sp-3) var(--sp-3); cursor: pointer; }
+.outline__menu button { -webkit-user-select: none; user-select: none; text-align: left; border: 0; background: none; color: inherit; font: inherit; padding: var(--sp-3) var(--sp-3); cursor: pointer; }
 .write__menu { z-index: 20; top: calc(100% + 4px); left: 0; margin: 0; list-style: none; min-width: 100%; max-width: min(420px, 90vw); }
 .write__menu li { margin: 0; }
 .write .write__menu button { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: var(--r-item); min-height: 36px; }
@@ -62,7 +62,7 @@
 .outline__menu.menu-pick > div { position: fixed; z-index: 30; min-width: 0; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; font-size: var(--fs-sm); }
 .outline__menu.menu-pick > div [role='group'] { display: flex; flex-direction: column; flex: none; }
 .outline__menu.menu-pick > div button { flex: none; }
-.outline__menu.menu-pick > div button[aria-pressed='true'] { font-weight: 600; background: var(--tint-1); }
+.outline__menu.menu-pick > div button[aria-current='true'], .outline__menu.menu-pick > div button[aria-pressed='true'] { font-weight: 600; background: var(--tint-1); }
 .menu-pick__heading { padding: var(--sp-3) var(--sp-3) var(--sp-1); font-size: var(--fs-xs); color: var(--muted); }
 @media (pointer: coarse) { #root .menu-pick > summary, #root .menu-pick > div button { min-height: var(--control-h); } }
 /* The shared Export button and its list. */

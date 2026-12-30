@@ -20,6 +20,22 @@ export interface TauriFetchOptions {
 /** How the host begins a refusal (http_bridge.rs): the request never left. */
 const REFUSED = 'The request was not sent:'
 
+/** A header value the request cannot carry: nearly always a key or token pasted with a stray character. */
+const UNSENDABLE = `${REFUSED} the key or access token (or a header) has a character that cannot be sent. Enter it again in Settings.`
+
+/**
+ * The error for what the host said before any response. Only a failure of the network itself is a TypeError, as the web's `fetch` has it: a model
+ * client words that as "could not be reached". A refusal, a keychain or an address problem keeps its own words, or the person checks the wrong thing.
+ */
+function hostError(said: string): Error {
+  if (said.startsWith(REFUSED)) return new Error(said)
+  // The address guard answers from inside the name lookup, so it arrives wrapped in the network library's words.
+  const guarded = /([^:]+ is at [^,]+, an address on this computer or the local network that may not be reached from here)/.exec(said)?.[1]
+  if (guarded) return new Error(`${REFUSED} ${guarded.trim()}.`)
+  if (said.startsWith('builder error')) return new Error(UNSENDABLE)
+  return /^error (sending request|decoding|reading)/.test(said) ? new TypeError(said) : new Error(said)
+}
+
 const aborted = (): DOMException => new DOMException('The request was aborted.', 'AbortError')
 
 function decodeBase64(data: string): Uint8Array {
@@ -85,19 +101,20 @@ export function createTauriFetch(options: TauriFetchOptions = {}): typeof fetch 
         } else fail(new Error(event.message))
       }
 
+      let headers: [string, string][]
+      try { headers = [...new Headers(extra?.headers).entries()] } catch { fail(new Error(UNSENDABLE)); return }
       const request = {
         id,
         url,
         method: extra?.method ?? 'GET',
-        headers: [...new Headers(extra?.headers).entries()],
+        headers,
         body: (extra?.body as string | undefined) ?? null,
         followRedirects: extra?.redirect !== 'manual' && extra?.maxRedirections !== 0,
         modelEndpoint: options.modelEndpoint === true,
       }
       invoke('http_request', { request, onEvent: channel }).catch((error) => {
         // The host reports a failure after the response began through the channel; this one came before it.
-        // A refusal is not a network failure: as a TypeError it was replaced by "check your internet connection" and the reason was lost.
-        fail(typeof error !== 'string' ? error : declinedError(error, false) ?? (error.startsWith(REFUSED) ? new Error(error) : new TypeError(error)))
+        fail(typeof error !== 'string' ? error : declinedError(error, false) ?? hostError(error))
       })
     })
   }

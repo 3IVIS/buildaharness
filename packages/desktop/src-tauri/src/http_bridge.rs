@@ -120,7 +120,10 @@ fn resolve_headers(request: &HttpRequest, url: &Url, method: &str, keys: &dyn Ke
     if !net_guard::secret_allowed(name, url, method, confirmed) {
       return Err(format!("The request was not sent: the saved {name} may not be sent to {origin}."));
     }
-    let value = keys.secret(name)?.ok_or_else(|| format!("The request was not sent: no {name} is saved. Enter it again in Settings."))?;
+    let value = keys
+      .secret(name)
+      .map_err(|e| format!("The request was not sent: the saved {name} could not be read from the keychain ({e}). Enter it again in Settings."))?
+      .ok_or_else(|| format!("The request was not sent: no {name} is saved. Enter it again in Settings."))?;
     values.insert(net_guard::placeholder(name), value);
   }
   Ok(

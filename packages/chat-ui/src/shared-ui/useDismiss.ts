@@ -7,7 +7,12 @@ export function useDismiss(): React.RefObject<HTMLDetailsElement> {
   useEffect(() => {
     const close = (): void => box.current?.removeAttribute('open')
     const outside = (e: Event): void => {
-      if (!box.current?.contains(e.target as Node)) close()
+      const at = e.target as Node
+      if (!box.current || box.current.contains(at)) return
+      // WebKit does not focus a button that is pressed: the focus goes to the nearest focusable part around it, before the click. Around
+      // the box is not away from it, and closing then would take the pressed item from under the pointer.
+      if (e.type === 'focusin' && at.contains(box.current)) return
+      close()
     }
     const key = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || !box.current?.open) return
