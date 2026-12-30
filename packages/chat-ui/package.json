@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "@buildaharness/aielia": "^0.3.19",
-    "@buildaharness/runtime": "^0.5.4",
+    "@buildaharness/runtime": "^0.6.0",
     "@dagrejs/dagre": "^3.0.0",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-fs": "^2.0.0",

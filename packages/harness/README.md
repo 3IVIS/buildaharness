@@ -216,6 +216,8 @@ a structural check enforces that it is non-empty exactly when `has_critical_fail
 
 ## Release notes
 
+**0.5.0** (zod 4): built on `zod` ^4.6.6, which fixes GHSA-mrhx-c7xc-m3w5. The exported schemas and types are zod 4 objects, so a zod 3 project cannot compose them, and the types need TypeScript 5.5 or newer.
+
 **0.4.1**: adds `STALLED_RUN_REASON`, so a host can tell that a turn ended with the could-not-complete reply.
 
 **0.4.0** (breaking; a 0.x minor, so `^0.3.x` ranges do not pick it up).

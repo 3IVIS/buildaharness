@@ -1,6 +1,6 @@
 # Document triage: LangGraph export
 
-Written by buildaharness-export 0.3.0 from `design/doc-triage.app.json`. The input was the design, never the app's code, **so hand edits to a generated app reach no export**. Export again after changing the design.
+Written by buildaharness-export 0.4.0 from `design/doc-triage.app.json`. The input was the design, never the app's code, **so hand edits to a generated app reach no export**. Export again after changing the design.
 
 ## Flows
 
