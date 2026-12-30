@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   frontend:
-    name: Frontend — typecheck, lint, test
+    name: Frontend — typecheck, lint, repo checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -43,10 +43,6 @@ jobs:
       - name: Type-check
         run: npm run typecheck
 
-      - name: Test (schema + validation)
-        run: npm test -- --reporter=verbose
-
-      # packages/aielia/src/version.ts's CLI_VERSION must match packages/aielia/package.json.
       - name: Check CLI version sync
         run: node scripts/check-cli-version-sync.mjs
 
@@ -101,6 +97,42 @@ jobs:
       # scripts/lexical-gates.json, and a new one fails here until it is.
       - name: Check lexical gates
         run: node scripts/check-lexical-gates.mjs
+
+  frontend-tests:
+    name: Frontend — tests (${{ matrix.shard }} of 4)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install deps
+        run: npm ci
+
+      # The Studio imports the libraries through their built entry points (the typecheck and the tests read their dist).
+      - name: Build the libraries the Studio uses
+        run: |
+          npm run build -w spec
+          npm run build:harness
+          npm run build:runtime
+          npm run build -w packages/nodes
+          npm run build -w packages/app-generator
+          npm run build -w packages/project
+
+      # Fix #52: run ESLint on every push
+
+      - name: Test (schema + validation)
+        run: npm test -- --reporter=verbose --shard=${{ matrix.shard }}/4
+
+      # packages/aielia/src/version.ts's CLI_VERSION must match packages/aielia/package.json.
 
   canvas-package:
     name: '@buildaharness/canvas — typecheck, test, build'
@@ -733,8 +765,20 @@ jobs:
         run: node scripts/gen-stats.mjs --check
 
   exports:
-    name: 'Exports run in all four frameworks'
+    name: 'Exports run in all four frameworks (${{ matrix.group }})'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: flows
+            files: tests/test_export_support.py tests/test_export_registered_node.py tests/test_export_review_example.py
+          - group: designs
+            files: tests/test_export_app_design.py tests/test_export_app_design_digest.py
+          - group: decisions
+            files: tests/test_export_app_design_decisions.py
+          - group: mastra designs
+            files: tests/test_export_app_design_mastra.py tests/test_export_app_design_decisions_mastra.py
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -765,7 +809,7 @@ jobs:
         run: npm run build -w packages/compiler && npm run build -w packages/app-node && npm run build:app-exporter
       # Compiles each case, runs the generated code against a scripted local model and compares with spec/support.json.
       - name: Run the exports
-        run: cd adapter && pytest tests/test_export_support.py tests/test_export_registered_node.py tests/test_export_review_example.py tests/test_export_app_design.py tests/test_export_app_design_decisions.py tests/test_export_app_design_mastra.py tests/test_export_app_design_decisions_mastra.py tests/test_export_app_design_digest.py -v
+        run: cd adapter && pytest ${{ matrix.files }} -v
         env:
           EXPORT_BASELINE: '1'
           JWT_SECRET: test-secret-for-ci-only
