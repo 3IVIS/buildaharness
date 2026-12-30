@@ -122,7 +122,11 @@
   .achat .write__chathead { flex: none; flex-wrap: wrap; margin: 0; padding: var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--border); }
   .achat .write__chathead h2 { font-size: var(--fs-md); font-weight: 650; }
   .achat .write__panesub { display: block; font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
-  .achat .write__chat { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: var(--sp-4) var(--sp-5); }
+  /* The history keeps room for a request and what is being done about it: in a short window the column scrolls instead of squeezing it away. */
+  .write__pane.achat { overflow-y: auto; }
+  .achat > p, .achat__tasks, .achat__spend, .achat .write__disclaimer { flex: none; }
+  .write__pane.achat .write__chat { flex: 1 0 min(14rem, 40vh); height: 0; }
+  .achat .write__chat { overflow-y: auto; margin: 0; padding: var(--sp-4) var(--sp-5); }
   .achat .write__line--you { justify-self: end; max-width: 88%; }
   .achat .write__compose { flex: none; margin: 0 var(--sp-4); }
   .achat .write__compose textarea { min-width: 0; box-sizing: border-box; resize: none; }

@@ -23,6 +23,8 @@ export interface AielaChatLine {
 export interface TaskMenu {
   groups: ReadonlyArray<{ label: string; options: ReadonlyArray<{ value: string; label: string }> }>
   onPick: (value: string) => void
+  /** The task last started, named on the menu's button and marked in the menu. */
+  chosen?: string
   /** A second, separate dropdown for how far back a task looks (as Write keeps its options in their own dropdown). Choosing a period runs nothing; the task uses it. */
   period?: { label: string; value: string; options: ReadonlyArray<{ value: string; label: string }>; onChange: (value: string) => void }
 }
@@ -63,6 +65,8 @@ interface Props {
   emptyText?: string
   /** The task menu in the compose bar (the same place as Write's mode box). Choosing a task runs it. */
   tasks?: TaskMenu
+  /** Why the task menu cannot be used, with a way to fix it. Shown in the menu's place. */
+  tasksOff?: { why: string; action?: React.ReactNode }
   /** The model picker: absent where there is no model to pick (the sample in a browser). */
   model?: { value: string; suggestions: string[]; onChange: (model: string) => void }
   /** What a request for a change does (Auto or Just answer), beside Send. */
@@ -120,14 +124,21 @@ export function useAielaChat(p: Props): Omit<ChatPaneProps, 'shown' | 'onClose'>
             </label>
           )}
           {/* Buttons, not a list to choose from: a closed list changes its value on an arrow key, and a task here starts paid model work. */}
-          <RowMenu over lazy className="menu-pick" label="Aielia task" summary="Ask or do…" disabled={p.busy}>
+          <RowMenu over lazy className="menu-pick" label="Aielia task" summary={p.tasks.groups.flatMap((g) => g.options).find((o) => o.value === p.tasks?.chosen)?.label ?? 'Ask or do…'} disabled={p.busy}>
             {p.tasks.groups.map((g) => (
               <div key={g.label} role="group" aria-label={g.label}>
                 <span className="menu-pick__heading" aria-hidden="true">{g.label}</span>
-                {g.options.map((o) => <button key={o.value} type="button" onClick={() => p.tasks?.onPick(o.value)}>{o.label}</button>)}
+                {g.options.map((o) => <button key={o.value} type="button" aria-current={o.value === p.tasks?.chosen ? 'true' : undefined} onClick={() => p.tasks?.onPick(o.value)}>{o.label}</button>)}
               </div>
             ))}
           </RowMenu>
+        </div>
+      )}
+      {!p.tasks && p.tasksOff && (
+        <div className="achat__tasks" role="group" aria-label="Tasks">
+          <button type="button" disabled>Ask or do…</button>
+          <p>{p.tasksOff.why}</p>
+          {p.tasksOff.action}
         </div>
       )}
       {p.about && (

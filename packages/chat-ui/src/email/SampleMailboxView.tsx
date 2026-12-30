@@ -574,8 +574,14 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
         undo: async (actionIds: readonly string[]): Promise<FilingUndoReport> => { const r = await resultOf(app.start('undoMoves', { actionIds })); setMoved((n) => n + 1); return r },
       }
     : undefined
+  const [lastTask, setLastTask] = useKept<string | undefined>(scope, 'lastTask', () => undefined)
   const runTask = (value: string): void => {
-    if (!canRun || running) return
+    // A pick is never dropped without a word.
+    if (!canRun) { say('That was not started: there is no model to run it with here. Connect one in Chat’s Settings.'); return }
+    const doing = getKept<string | undefined>(scope, 'running', () => undefined)
+    if (doing || getKept(scope, 'busy', () => false)) { say(`That was not started: Aielia is still ${doing ? `working on ${doing}` : 'answering'}. Stop it, or wait until it is done.`); return }
+    if (value === 'draft' && !open) { say('That was not started: open the message to reply to first.'); return }
+    setLastTask(value)
     const kind = value
     const asked = period
     const downloaded = sample.windowDays
@@ -617,6 +623,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   const tasks: TaskMenu | undefined = canRun
     ? {
         onPick: runTask,
+        ...(lastTask ? { chosen: lastTask } : {}),
         period: { label: 'Period', value: String(period), options: TASK_DAYS.map((d) => ({ value: String(d), label: d === 1 ? '1 day' : `${d} days` })), onChange: (v) => setPeriod(Number(v) as TaskDays) },
         groups: [
           { label: 'Do (uses the period)', options: [
@@ -629,6 +636,10 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
         ],
       }
     : undefined
+
+  const tasksOff = tasks || !sample.live ? undefined
+    : allowRead ? { why: 'To use it, press “Let Aielia read this mail” above.' }
+    : { why: 'To use it, connect a model in Chat’s Settings, then come back to Email.', ...(appSwitch ? { action: <button type="button" className="write__sample-add" onClick={() => appSwitch('chat')}>Open Chat</button> } : {}) }
 
   const folderTitle = folder?.name ?? 'Inbox'
   const summaries = useRef(new Map<string, string>())
@@ -714,7 +725,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   )
   const mailFile = useMailFile()
   const palette = useCommandPalette(commands, { fallback: { label: (t) => `Ask Aielia: ${t}`, run: (t) => void send(t) } })
-  const chat = useAielaChat({ ...(model && sample.live ? { model } : {}), ...(spend && sample.live ? { spend } : {}), onOpenCited: openThread, ...(can.move ? { mode: { ...CHAT_MODES, value: chatMode, onChange: changeMode } } : {}), lines: chatLines({ open: openThread, ...(mover ? { mover } : {}), ...(allowRead ? { allowRead } : {}) }), input: text, onInput: setText, onSend: (t) => void send(t), busy: busy || !!running, onStop: stop, stopping, ...(about ? { about: { label: about.subject || '(no subject)', onRemove: () => setLeftOut(about.id) } } : {}), suggestions: SUGGESTIONS, ...(tasks ? { tasks } : {}), ...(running ? { working: running } : {}), ...(running && progress ? { progress } : {}), subtitle: sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox' })
+  const chat = useAielaChat({ ...(model && sample.live ? { model } : {}), ...(spend && sample.live ? { spend } : {}), onOpenCited: openThread, ...(can.move ? { mode: { ...CHAT_MODES, value: chatMode, onChange: changeMode } } : {}), lines: chatLines({ open: openThread, ...(mover ? { mover } : {}), ...(allowRead ? { allowRead } : {}) }), input: text, onInput: setText, onSend: (t) => void send(t), busy: busy || !!running, onStop: stop, stopping, ...(about ? { about: { label: about.subject || '(no subject)', onRemove: () => setLeftOut(about.id) } } : {}), suggestions: SUGGESTIONS, ...(tasks ? { tasks } : {}), ...(tasksOff ? { tasksOff } : {}), ...(running ? { working: running } : {}), ...(running && progress ? { progress } : {}), subtitle: sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox' })
   return (
     <>
       {mailFile.sheet}

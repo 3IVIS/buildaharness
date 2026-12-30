@@ -68,6 +68,8 @@ export function createErrorClassifier(options: ErrorClassifierOptions): ErrorCla
   return (err, backend) => {
     // The person said no to a confirmation the host asked: not a failure, so their host's words are shown as they are.
     if (hasName(err, 'DeclinedByUserError')) return { message: (err as Error).message, retryable: (err as { retryable?: boolean }).retryable === true }
+    // The host refused to send (no saved key, a keychain that would not open, an address it may not reach): its words name the cause.
+    if (err instanceof Error && err.message.startsWith('The request was not sent:')) return { message: err.message, retryable: true }
     // Browser storage out of room (Dexie reports it in the message of a wrapping error): the parser's "something went wrong" says nothing about what to do.
     if (hasName(err, 'QuotaExceededError') || messageIncludes(err, 'quotaexceedederror')) {
       return { message: "This browser's storage for this page is full, so it could not be saved. Delete some chats or free up disk space, then try again.", retryable: true }

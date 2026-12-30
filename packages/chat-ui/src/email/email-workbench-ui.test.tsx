@@ -116,6 +116,22 @@ describe('Email host: the capabilities on a live mailbox with a model', () => {
     // A draft needs an open message.
     expect(screen.queryByRole('button', { name: 'Draft a reply to the open message' })).toBeNull()
   })
+  it('names the last chosen task on the menu button, and arrow keys start nothing', async () => {
+    await openLive()
+    const opener = screen.getByLabelText('Aielia task')
+    expect(opener.textContent).toBe('Ask or do…')
+    fireEvent.click(opener)
+    const before = seen.length
+    fireEvent.keyDown(opener, { key: 'ArrowDown' })
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+    expect(seen.length).toBe(before)
+    expect(opener.textContent).toBe('Ask or do…')
+    pick('filing')
+    expect(await screen.findByText(/Where should my informative mail go\?/)).toBeTruthy()
+    await waitFor(() => expect(opener.textContent).toBe('Suggest folders for informative mail'))
+    const items = [...opener.closest('details')!.querySelectorAll('button[aria-current="true"]')]
+    expect(items.map((b) => b.textContent)).toEqual(['Suggest folders for informative mail'])
+  })
   it('a catch-up task answers in the chat with what needs a response, and feeds To do', async () => {
     await openLive()
     pick('catchup', 30)

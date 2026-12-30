@@ -184,14 +184,17 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
   const lastFrom = p.lines.at(-1)?.from
   const working = Boolean(p.progress)
   const lastYours = [...p.lines].reverse().find((l) => l.from === 'you' && !l.record)?.id
+  const seenYours = useRef(lastYours)
   const { stage, detail, streamed, finishing } = p.progress ?? {}
   const canSend = p.canSend ?? (!p.busy && Boolean(p.input.trim()))
   useLayoutEffect(() => {
     const el = list.current
     if (shownChat.current !== p.chatId) { shownChat.current = p.chatId; atBottom.current = true }
+    // Something just asked for is brought into view, also where a note about it came after it.
+    if (seenYours.current !== lastYours) { seenYours.current = lastYours; atBottom.current = true }
     // An empty chat stays at its top, where what it shows instead begins.
     if (el && (p.lines.length > 0 || working) && (atBottom.current || lastFrom === 'you')) { el.scrollTop = el.scrollHeight; atBottom.current = true }
-  }, [p.lines.length, lastFrom, working, stage, detail, streamed, finishing, p.followKey, p.chatId])
+  }, [p.lines.length, lastFrom, lastYours, working, stage, detail, streamed, finishing, p.followKey, p.chatId])
   return (
     <section
       className={`${p.className ?? 'write__pane write__pane--chat'} ${p.shown ? 'is-shown' : ''}`}

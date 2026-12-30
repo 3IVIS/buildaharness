@@ -62,7 +62,7 @@
 .outline__menu.menu-pick > div { position: fixed; z-index: 30; min-width: 0; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; font-size: var(--fs-sm); }
 .outline__menu.menu-pick > div [role='group'] { display: flex; flex-direction: column; flex: none; }
 .outline__menu.menu-pick > div button { flex: none; }
-.outline__menu.menu-pick > div button[aria-pressed='true'] { font-weight: 600; background: var(--tint-1); }
+.outline__menu.menu-pick > div button[aria-current='true'], .outline__menu.menu-pick > div button[aria-pressed='true'] { font-weight: 600; background: var(--tint-1); }
 .menu-pick__heading { padding: var(--sp-3) var(--sp-3) var(--sp-1); font-size: var(--fs-xs); color: var(--muted); }
 @media (pointer: coarse) { #root .menu-pick > summary, #root .menu-pick > div button { min-height: var(--control-h); } }
 /* The shared Export button and its list. */

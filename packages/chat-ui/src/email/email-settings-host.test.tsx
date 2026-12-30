@@ -104,6 +104,9 @@ describe('Email host: the settings screen', () => {
     cleanup(); seen.length = 0
     await openHost(); await openLive({ allow: false })
     expect(screen.queryByLabelText('Aielia task')).toBeNull()
+    // The task menu is not left out without a word: it is there, off, and says what turns it on.
+    expect((screen.getByRole('button', { name: 'Ask or do…' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(/press “Let Aielia read this mail” above/)).toBeTruthy()
     // Refused, with the way to turn it on beside it.
     fireEvent.change(screen.getByRole('textbox', { name: /Ask/i }), { target: { value: 'what is new?' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
