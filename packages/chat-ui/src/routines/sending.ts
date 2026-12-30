@@ -48,3 +48,13 @@ export function noteWaiting(runId: string, note: WaitingNote | undefined): void 
 }
 
 export const useWaitingNotes = (): Notes => useDraft<Notes>(NOTES, none).value
+
+// Routines a run or test started from the screen is under way for, kept outside it for the same reason.
+let running: ReadonlySet<string> = new Set()
+const tellRunning = (next: ReadonlySet<string>): void => {
+  running = next
+  listeners.forEach((tell) => tell())
+}
+export const beginRunning = (routineId: string): void => tellRunning(new Set(running).add(routineId))
+export const endRunning = (routineId: string): void => tellRunning(new Set([...running].filter((other) => other !== routineId)))
+export const useRunning = (): ReadonlySet<string> => useSyncExternalStore(subscribe, () => running)

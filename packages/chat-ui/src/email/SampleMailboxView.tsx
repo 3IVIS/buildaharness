@@ -37,6 +37,7 @@ import type { AppId } from '../app-switch'
 import { canSend, sendToApp } from '../handoff'
 import { clearOutgoingError, draftsOf, getKept, nextId, setKept, unfinishedElsewhere, useKept, useOutgoing } from './kept'
 import { safeStorage } from '../shared-ui/safe-storage'
+import { readDraft, writeDraft } from '../shared-ui/drafts'
 
 /** What the drafting model is told for a follow-up; the draft is only put in the composer. */
 const FOLLOW_UP_TOLD = 'My last message in this conversation got no answer. Write a short, polite follow-up to the people I wrote to.'
@@ -111,7 +112,12 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   // again when the mailbox is read again, and taken away when another app is opened.
   const scope = `box:${sample.provider.account.id}`
   if (!sample.sample) setKept(scope, 'address', sample.provider.account.address, () => sample.provider.account.address)
-  const [text, setText] = useKept<string>(scope, 'ask', () => '')
+  const [text, keepText] = useKept<string>(scope, 'ask', () => (sample.sample ? readDraft<string>('email:ask')?.value ?? '' : ''))
+  const setText = (next: string | ((now: string) => string)): void => keepText((now) => {
+    const value = typeof next === 'function' ? next(now) : next
+    if (sample.sample) writeDraft('email:ask', value, '')
+    return value
+  })
   const [busy, setBusy] = useKept<boolean>(scope, 'busy', () => false)
   const [period, setPeriod] = useKept<TaskDays>(scope, 'period', () => 7 as TaskDays)
   const [lines, setLines] = useKept<ViewLine[]>(scope, 'lines', () => [])

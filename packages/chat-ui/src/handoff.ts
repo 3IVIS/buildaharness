@@ -6,6 +6,9 @@ import { availableApps, webSwitchUrl, type AppId } from './app-switch'
 
 let pending: Handoff | undefined
 
+/** Said on the window when something is handed over inside the desktop app: a screen that is kept (Write) is already there to take it. */
+export const HANDOFF_EVENT = 'aielia:handoff'
+
 export interface SendOptions {
   env?: Record<string, unknown>
   navigate?: (url: string) => void
@@ -22,6 +25,7 @@ export function sendToApp(target: AppId, handoff: Handoff, appSwitch: (target: A
   if (desktopApp) {
     pending = handoff
     appSwitch(target)
+    window.dispatchEvent(new Event(HANDOFF_EVENT))
     return
   }
   const url = webSwitchUrl(target, env)
