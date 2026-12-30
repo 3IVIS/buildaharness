@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense, useLayoutEffect } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense, useLayoutEffect } from 'react'
 import { safeStorage, startFailure } from './shared-ui/safe-storage'
 import { readDraft, useDraft, writeDraft } from './shared-ui/drafts'
 import { forgetUnanswered, keepQueued, keepUnanswered, noteRunning, queued, removeUnanswered, unanswered, unqueue } from './unanswered'
@@ -193,6 +193,7 @@ import { DEMO_USER_MESSAGE, DEMO_APPROVAL_REASON, DEMO_NOTE } from './demo-seed'
 import { checkWebSearchReachable, checkClaudeAvailable, checkWorkspaceConfigured, checkDataDirWritable } from './gui-doctor-checks'
 import type { ChatEntry } from './types'
 import { forgetScreen } from './shared-ui/forget-screen'
+import { ScreenVisible } from './shared-ui/screen-visible'
 
 /**
  * Full conversation content (user messages, assistant replies, real tool calls with their
@@ -516,6 +517,8 @@ function ChatApp(): React.JSX.Element {
   // Settings saved while a turn runs wait here and are applied the moment it ends (rebuilding the assistant mid-turn would pull it out from under the turn).
   const queuedSettingsRef = useRef<Partial<AssistantConfig> | null>(null)
   const [view, setView] = useState<'chat' | 'write' | 'email' | 'plan' | 'routines'>('chat')
+  // Once Write is open it is kept, hidden, while another app is shown: what it is writing, its chat and where the person was stay.
+  const [writeKept, setWriteKept] = useState(false)
   // The side panel the frame is asked to show (a new object asks again), and whether its Chats list shows the search instead.
   const [goTo, setGoTo] = useState<{ tab: string; focus?: string; back?: boolean } | undefined>(undefined)
   const [searching, setSearching] = useState(false)
@@ -1670,16 +1673,34 @@ function ChatApp(): React.JSX.Element {
     void runTurn(pendingMessage, false, undefined, undefined, undefined, planApprovalId, 'decline')
   }
 
+  // Settings changed while Write was out of sight: it is built again, with them, on the next visit.
+  useEffect(() => { if (view !== 'write') setWriteKept(false) }, [config]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Before the screens below, which return early: a hook runs on every render.
   const commands = useCommandList(input, (name) => { setInput(`${name} `); composerRef.current?.focus() })
 
+  const writeShown = view === 'write' && !sample && !needsSetup
+  /** Every screen is returned through this, so that the kept Write stays where it is in the tree. After the screen, so it is not found first. */
+  const withWrite = (screen: React.ReactNode): React.JSX.Element => (
+    <>
+      <Fragment key="screen">{screen}</Fragment>
+      {(writeShown || writeKept) && (
+        <div key="write" style={{ display: writeShown ? 'contents' : 'none' }}>
+          <ScreenVisible.Provider value={writeShown}>
+            <Suspense fallback={<p>Opening Write…</p>}><WriteHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} onOpened={() => setWriteKept(true)} /></Suspense>
+          </ScreenVisible.Provider>
+        </div>
+      )}
+    </>
+  )
+
   if (sample) {
     // Closing it keeps it closed for as long as "Set up later" does: until the page is opened anew or reloaded.
-    return <ChatSample onAddKey={keyMissing || needsSetup ? askSetup : undefined} onClose={() => { putOffSetup(); setSample(false) }} />
+    return withWrite(<ChatSample onAddKey={keyMissing || needsSetup ? askSetup : undefined} onClose={() => { putOffSetup(); setSample(false) }} />)
   }
 
   if (needsSetup) {
-    return (
+    return withWrite(
       <SetupWizard
         isDesktop={isTauri()}
         onComplete={(patch) => handleSaveSettings(config.llmBackend === 'local' && patch.llmBackend !== 'local' ? { model: undefined, ...patch } : patch)}
@@ -1688,17 +1709,15 @@ function ChatApp(): React.JSX.Element {
     )
   }
 
-  if (view === 'write') {
-    return <Suspense fallback={<p>Opening Write…</p>}><WriteHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} /></Suspense>
-  }
+  if (view === 'write') return withWrite(null)
 
   if (view === 'email') {
-    return <Suspense fallback={<p>Opening Email…</p>}><EmailHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} onModel={(m) => saveSettingsOrSay({ model: m })} /></Suspense>
+    return withWrite(<Suspense fallback={<p>Opening Email…</p>}><EmailHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} onModel={(m) => saveSettingsOrSay({ model: m })} /></Suspense>)
   }
 
   if (view === 'plan' || view === 'routines') {
     const Screen = NEW_APP_SCREENS[view]
-    if (Screen) return <Suspense fallback={<p>Opening…</p>}><Screen config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} /></Suspense>
+    if (Screen) return withWrite(<Suspense fallback={<p>Opening…</p>}><Screen config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} /></Suspense>)
   }
 
   // The drop-down after "Aielia": on the desktop it opens the other screen inside the app, on the hosted pages it goes to that screen's page.
@@ -1923,7 +1942,7 @@ function ChatApp(): React.JSX.Element {
 
   const inputOff = !goalGraphModeEnabled && busy
 
-  return (
+  return withWrite(
     <AppShell
       app="chat"
       appSwitch={appSwitch}

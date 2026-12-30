@@ -28,6 +28,9 @@ test('a routine made by hand is tested and kept across a reload', async ({ page 
   await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0)
 
   await page.reload()
+  // the part that was open, the runs, is the one it comes back on
+  await expect(runs(page)).toContainText('Test, nothing sent')
+  await page.getByRole('button', { name: /^Steps/ }).click()
   await expect(steps(page)).toContainText(['Water the plants'])
 })
 

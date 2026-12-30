@@ -23,8 +23,8 @@ import { StepList } from './StepList'
 import { watchRoutineChanges } from './changes'
 import { RunsPanel } from './RunsPanel'
 import { WaitingPanel } from './WaitingPanel'
-import { useSending, useWaitingNotes, noteWaiting } from './sending'
-import { KEEP_DRAFT } from '../shared-ui/drafts'
+import { useSending, useWaitingNotes, noteWaiting, beginRunning, endRunning, useRunning } from './sending'
+import { useDraft, KEEP_DRAFT } from '../shared-ui/drafts'
 import { readableRun } from './reasons'
 import { TryOut } from './TryOut'
 import { EmptyState, Starters } from './EmptyState'
@@ -98,11 +98,11 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   const [openId, setOpenId] = useState<string | undefined>(() => safeStorage.getItem(OPEN_KEY) ?? undefined)
   const [error, setError] = useState<string | undefined>()
   const [notice, setNotice] = useState<string | undefined>()
-  const [section, setSection] = useState<'steps' | 'runs'>('steps')
+  const { value: section, set: setSection } = useDraft<'steps' | 'runs'>('routines:section', 'steps')
   // the editor the main button asked to be opened: a step's, or without one the schedule's
   const [wanted, setWanted] = useState<{ routine: string; step?: string } | undefined>()
   // which routines a run or test a button started is under way for
-  const [running, setRunning] = useState<ReadonlySet<string>>(new Set())
+  const running = useRunning()
   // a test goes on as if the watched page had changed, so that the steps after the question are seen
   const [pretendChanged, setPretendChanged] = useState(true)
   // why an Approve, Edit or Discard of a run did not do what was asked: kept outside the screen, which may be gone when it is known
@@ -155,7 +155,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
   useEffect(() => run(reread), [run, reread])
   // a send started before this screen was closed and opened again shows its outcome when it ends
   const sending = useSending()
-  useEffect(() => { refresh().catch(() => {}) }, [sending, refresh])
+  useEffect(() => { refresh().catch(() => {}) }, [sending, running, refresh])
   // a run in the background or a change on the command line shows without reopening the screen
   useEffect(() => watchRoutineChanges(() => { reread().catch(() => {}) }), [reread])
 
@@ -281,7 +281,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     if (focusLost() || document.activeElement?.closest('.routine-actions')) summary.focus()
   })
   const start = (id: string, task: () => Promise<void>): void => run(async () => {
-    setRunning((all) => new Set(all).add(id))
+    beginRunning(id)
     const name = loaded?.routines.find((r) => r.id === id)?.name ?? ''
     try {
       await task()
@@ -298,7 +298,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
       setTimeout(() => { if (focusLost()) document.querySelector<HTMLElement>('.plan-main .routine-actions summary')?.focus() })
       throw e
     } finally {
-      setRunning((all) => new Set([...all].filter((other) => other !== id)))
+      endRunning(id)
       await refresh()
     }
   })
