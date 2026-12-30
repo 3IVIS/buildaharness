@@ -35,7 +35,7 @@
   "dependencies": {
     "@dagrejs/dagre": "^3.0.0",
     "lucide-react": "^0.383.0",
-    "zod": "^3.23.8",
+    "zod": "^4.6.6",
     "zustand": "^4.5.4",
     "@buildaharness/flow-spec": "^1.1.0"
   },
