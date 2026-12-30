@@ -13680,7 +13680,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.fact_memory",
-      "description": "The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone; then a handoff digest of each conversation with a read-only recall tool over the digests, and a reviewer that, after a turn, proposes what held across turns, has it verified and hands it to the app to stage; then consolidation, one bounded model pass that proposes merges, supersessions and tightenings of the stored facts, plus a rule that proposes archiving a fact whose last sign of use is older than a retention window (it reads timestamps, never text). Proposals are only staged for the user; applying one is the app's write, through the one durable writer and its audit log. Also here: the repository over a key-value store with the transaction that lands several lists at once and the one-writer-at-a-time lock, the transition events (built from the audit entries, scrubbed when a fact is forgotten, replayed to check the log), the undo of one audit entry and the application of one accepted proposal as pure list changes, and the structural reading of a fact (tier it lands in, reliability, status label, migration of an old record). The app supplies the store, the clock and what a fact is made of, and reads the flag that turns consolidation on (it ships off).",
+      "description": "The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone; then a handoff digest of each conversation with a read-only recall tool over the digests, and a reviewer that, after a turn, proposes what held across turns, has it verified and hands it to the app to stage; then consolidation, one bounded model pass that proposes merges, supersessions and tightenings of the stored facts, plus a rule that proposes archiving a fact whose last sign of use is older than a retention window (it reads timestamps, never text). Proposals are only staged for the user; applying one is the app's write, through the one durable writer and its audit log. Also here: the repository over a key-value store with the transaction that lands several lists at once and the one-writer-at-a-time lock, the transition events (built from the audit entries, scrubbed when a fact is forgotten, replayed to check the log), the undo of one audit entry and the application of one accepted proposal as pure list changes, and the structural reading of a fact (tier it lands in, reliability, status label, migration of an old record). The app supplies the store, the clock and what a fact is made of, and reads the flag that turns consolidation on (it ships off). And keeping a forgotten fact from coming back: ForgottenFacts scrubs the stored digests and pending guesses and screens later digest, flush and reviewer writes by the model's judgement (no judgement drops the text); a plain forget keeps the fact's text for that screen, an erase keeps none and hides the messages that state it from the writers.",
       "kind": "code",
       "role": "helper",
       "implementation": {
@@ -13768,9 +13768,17 @@
           "FactMemoryService",
           "summarizeMemory",
           "activeRemindersView",
-          "reminderListBlock"
+          "reminderListBlock",
+          "ForgottenFacts",
+          "screenForForgotten",
+          "screenDigests",
+          "MEMORY_FORGOTTEN_KEY",
+          "FORGOTTEN_SCREEN_MARKER"
         ],
         "types": [
+          "ForgottenFactsPorts",
+          "ScreenInput",
+          "Screen",
           "MemoryFactShape",
           "FactStorePort",
           "AdmitDecision",
@@ -45034,7 +45042,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.session_store",
-      "description": "The bookkeeping of a conversation besides its model calls, kept in the memory store under keys by session id (Aielia's layout): the transcript (every message also gets its search entry; a steering note the person sent mid-turn is held and written just before the next assistant message; a message the app names, such as an automatic retry nudge, is not stored; a refused request is written as a settled pair), a fold before a turn (the older messages are told to a flush first; a failing flush never blocks), the rules the person set for the rest of the session (record, lift by position, apply the classifier's judgement), notices already shown (once per session, kept across a restart; a content-free generic notice is held back once any was shown), the session spend against a ceiling (always recorded, serialised so two writers do not drop each other's cost, checked only when a ceiling is set), plan drafting as the exclusive mode of a session or thread, the last-exchange undo, and the leftovers of a run that died (the checkpoint, how many resumes failed, whether any session is still worth resuming). Ending a conversation is two halves around the app's own records.",
+      "description": "The bookkeeping of a conversation besides its model calls, kept in the memory store under keys by session id (Aielia's layout): the transcript (every message also gets its search entry; a steering note the person sent mid-turn is held and written just before the next assistant message; a message the app names, such as an automatic retry nudge, is not stored; a refused request is written as a settled pair), a fold before a turn (the older messages are told to a flush first; a failing flush never blocks), the rules the person set for the rest of the session (record, lift by position, apply the classifier's judgement), notices already shown (once per session, kept across a restart; a content-free generic notice is held back once any was shown), the session spend against a ceiling (always recorded, serialised so two writers do not drop each other's cost, checked only when a ceiling is set), plan drafting as the exclusive mode of a session or thread, the last-exchange undo, and the leftovers of a run that died (the checkpoint, how many resumes failed, whether any session is still worth resuming). Ending a conversation is two halves around the app's own records. Also snapshots of what an app keeps beside a conversation from before each message that changed it, so undoing the exchange undoes that too.",
       "kind": "code",
       "role": "wiring",
       "implementation": {
@@ -45047,9 +45055,13 @@
           "notifiedNoticesKey",
           "spendKey",
           "indexMessage",
-          "removeIndexedMessages"
+          "removeIndexedMessages",
+          "keepSnapshot",
+          "takeSnapshotBefore",
+          "EXCHANGE_SNAPSHOTS_KEPT"
         ],
         "types": [
+          "ExchangeSnapshotStore",
           "PlanModeState",
           "CheckpointLookup",
           "SessionStoreOptions"
