@@ -8,6 +8,8 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-30
+
 ### Changed — zod 4 (breaking for code that imports the schemas)
 
 zod before 4.6.6 can be made to exhaust memory (GHSA-mrhx-c7xc-m3w5). The package now needs `zod ^4.6.6` as its peer, so **the next
