@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { safeStorage } from '../shared-ui/safe-storage'
 import { noteUnsaved, useSaveBeforeLeaving } from './leave-save'
-import { dropDrafts, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
+import { useDraft, dropDrafts, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
 import { nextNumberedId } from '@buildaharness/runtime'
 import { comparePlans, filterPlanTasks, moveUnfinishedOps, NO_PLAN_FILTER, planRefusalText, workplanView, type PlanRecordOp, type PlanRef, type PlanStoreService, type Workplan, type WorkplanSnapshot, type WorkplanTask } from '@buildaharness/aielia'
 import type { AppId } from '../app-switch'
@@ -81,10 +81,13 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   const [model, setModel] = useState(conn.models.chat())
   const [, setSpendTick] = useState(0)
   // Task ids repeat between plans, so the chosen one is kept with its plan.
-  const [chosen, setChosen] = useState<{ plan: string; id: string } | undefined>()
+  // The chosen task and the view are kept like typed text, so they are there after another app and after a restart.
+  const { value: chosenKept, set: keepChosen } = useDraft<{ plan: string; id: string } | null>('plan:chosen', null)
+  const chosen = chosenKept ?? undefined
+  const setChosen = (next: { plan: string; id: string } | undefined): void => keepChosen(next ?? null)
   const [reveal, setReveal] = useState<{ id: string } | undefined>()
 
-  const [view, setView] = useState<'outline' | 'timeline' | 'graph'>('outline')
+  const { value: view, set: setView } = useDraft<'outline' | 'timeline' | 'graph'>('plan:view', 'outline')
   const [filtering, setFiltering] = useState(NO_PLAN_FILTER)
   const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null)
   const [comparing, setComparing] = useState<{ plan: string; version: WorkplanSnapshot } | undefined>()

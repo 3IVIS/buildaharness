@@ -8,6 +8,7 @@ import { WriteApp } from './WriteApp'
 import { answerDialog, declineDialog } from './dialog-test-utils'
 import { returnToConnection } from '../shared-ui/connection-return'
 import { assembleWriteServices } from './write-services'
+import { sendToApp } from '../handoff'
 import { adjust } from '../test-menu'
 
 const MARK = {
@@ -2073,5 +2074,17 @@ describe('a page closed while a job runs', () => {
     await act(() => new Promise((r) => setTimeout(r, 50)))
     expect(Object.keys((await s.store.getSetting('chat-pending')) as object)).toHaveLength(1)
     window.dispatchEvent(new Event('pageshow'))
+  })
+})
+
+describe('Write kept while another app is shown', () => {
+  it('opens an article handed over meanwhile', async () => {
+    const s = await services({}, 'First words.')
+    await s.service.create('Plan task', 'Words for the task.', 'linked-2')
+    await s.port.setActive((await s.service.list()).find((a) => a.id !== 'linked-2')!.id)
+    render(<WriteApp services={s} />)
+    expect(await screen.findByDisplayValue('First words.')).toBeInTheDocument()
+    act(() => sendToApp('write', { action: 'open', ref: { app: 'write', kind: 'article', id: 'linked-2' }, title: 'Plan task' }, () => undefined, { desktopApp: true }))
+    expect(await screen.findByDisplayValue('Words for the task.')).toBeInTheDocument()
   })
 })
