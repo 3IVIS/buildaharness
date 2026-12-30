@@ -40,6 +40,9 @@ import { fileURLToPath } from 'url'
 
 const ROOT = new URL('..', import.meta.url).pathname
 const CHECK = process.argv.includes('--check')
+// Counting tests means running the whole suite, so it is done only when asked (at release time). Without --tests the test rows of
+// docs/stats.md are kept as they are and everything else is computed and checked.
+const TESTS = process.argv.includes('--tests')
 
 function readRel(path) {
   return readFileSync(new URL(path, `file://${ROOT}`), 'utf8')
@@ -274,19 +277,10 @@ function single(pattern, replacer) {
 }
 
 function buildReplacements(stats) {
-  const { nodeTypes, dockerServices, vitest, pytest, pytestLocal } = stats
-  const totalTests = pytest ? vitest.tests + pytest.full : null
+  const { nodeTypes, dockerServices } = stats
 
   return [
     // --- README.md ---------------------------------------------------------
-    {
-      file: 'README.md',
-      pytest: true,
-      apply: single(
-        /(!\[Tests\]\(https:\/\/img\.shields\.io\/badge\/tests-)([^-]+)(-brightgreen\.svg\))/,
-        (_m, pre, _num, post) => `${pre}${formatThousands(totalTests).replace(/,/g, '%2C')}%20passing${post}`,
-      ),
-    },
     {
       // Moved out of README.md into docs/nodes.md when the README was
       // restructured to lead with the assistant (2026-09-02).
@@ -297,30 +291,10 @@ function buildReplacements(stats) {
       ),
     },
 
-    // --- README_CN.md -------------------------------------------------------
-    {
-      file: 'README_CN.md',
-      pytest: true,
-      apply: single(
-        /(!\[Tests\]\(https:\/\/img\.shields\.io\/badge\/测试-)([^-]+)(-brightgreen\.svg\))/,
-        (_m, pre, _num, post) => `${pre}${formatThousands(totalTests).replace(/,/g, '%2C')}%20通过${post}`,
-      ),
-    },
-
     // --- targets contributed by an overlay's extensions (scripts/gen-stats.d/) ---
     // An extension target may set `requires: 'pytestLocal'` to read this actual
     // working tree's full (unsanitized) suite instead of the public-only count.
     ...EXTENSIONS.flatMap((ext) => ext.extraReplacements(stats, { single })),
-
-    // --- docs/getting-started.md --------------------------------------------
-    {
-      file: 'docs/getting-started.md',
-      pytest: true,
-      apply: single(
-        /(# Adapter \()(\d+)( tests\))/,
-        (_m, pre, _num, post) => `${pre}${pytest.full}${post}`,
-      ),
-    },
 
     // --- docs/architecture.md -----------------------------------------------
     {
@@ -333,9 +307,15 @@ function buildReplacements(stats) {
   ]
 }
 
+/** The test rows already in docs/stats.md, for a run that does not count tests. */
+function keptTestRows() {
+  const rows = (existsSync(join(ROOT, 'docs/stats.md')) ? readRel('docs/stats.md') : '').split('\n').filter((l) => /^\| (Frontend tests|Adapter tests|MAF adapter tests|Project-wide tests) /.test(l))
+  return rows.length ? rows.join('\n') : '| Tests | not counted yet (`node scripts/gen-stats.mjs --tests`) | |'
+}
+
 function renderStatsDoc(stats) {
   const { nodeTypes, dockerServices, vitest, pytest } = stats
-  const pytestRow = pytest
+  const pytestRow = !vitest ? '' : pytest
     ? `| Adapter tests (pytest) | ${pytest.full} | \`pytest adapter/tests/ -v\` |\n| MAF adapter tests | ${pytest.maf} | \`pytest adapter/tests/test_maf_adapter.py -v\` |\n| Project-wide tests | ${formatThousands(vitest.tests + pytest.full)} | pytest + vitest combined |`
     : `| Adapter tests (pytest) | _unavailable — adapter/requirements-dev.txt not installed when this was generated_ | \`pytest adapter/tests/ -v\` |`
 
@@ -343,14 +323,14 @@ function renderStatsDoc(stats) {
 
 # Repo stats
 
-Canonical source for the counts quoted elsewhere in the docs (README.md, README_CN.md,
-docs/getting-started.md, docs/architecture.md) — those files are rewritten in place by this same script,
+Canonical source for the counts quoted elsewhere in the docs (docs/nodes.md, docs/architecture.md). Test counts are
+refreshed at release time with \`--tests\`. The files
+above are rewritten in place by this same script,
 not transcluded, since GitHub-rendered markdown has no include mechanism.
 
 | Metric | Count | Source |
 |---|---|---|
-| Frontend tests (vitest) | ${vitest.tests} across ${vitest.files} files | \`npm test\` (root — aggregates src/ and every packages/* workspace) |
-${pytestRow}
+${vitest ? `| Frontend tests (vitest) | ${vitest.tests} across ${vitest.files} files | \`npm test\` (root — aggregates src/ and every packages/* workspace) |\n${pytestRow}` : keptTestRows()}
 | Node types | ${nodeTypes.total} (${nodeTypes.execution} execution + ${nodeTypes.harness} harness) | \`Node\`/\`HarnessNode\` discriminated unions in \`spec/schema.ts\` |
 | Docker Compose services | ${dockerServices} | \`docker-compose.yml\` top-level \`services:\` keys, excluding one-shot \`restart: "no"\` init jobs |
 `
@@ -407,10 +387,12 @@ function main() {
   const overlay = hasPrivateOverlay()
   const nodeTypes = computeNodeTypeCounts()
   const dockerServices = computeDockerServiceCount()
-  const fingerprint = treeFingerprint()
-  const cached = readCache(fingerprint)
+  const fingerprint = TESTS ? treeFingerprint() : null
+  const cached = TESTS ? readCache(fingerprint) : null
   let vitest, pytest, pytestLocal
-  if (cached) {
+  if (!TESTS) {
+    // nothing to count
+  } else if (cached) {
     console.log('ℹ️   No file changed since the last counted run: using its test counts (GEN_STATS_NO_CACHE=1 runs everything again).')
     ;({ vitest, pytest, pytestLocal } = cached)
   } else {
@@ -499,7 +481,7 @@ function main() {
     }
   }
 
-  if (!pytest) {
+  if (TESTS && !pytest) {
     console.warn('⚠️   pytest-derived numbers (test badge, MAF/full suite counts) were not checked/updated this run — adapter/requirements-dev.txt was not importable.')
   }
 
