@@ -1,7 +1,7 @@
 import { reminderLine } from './reminder-tools'
 import { wrapUntrusted } from './untrusted-wrap'
 import type { TokenUsage } from '../llm-client'
-import {
+import { withholdForgotten,
   admitCandidate, excludeInjectedBlock, renderFactsBlock, factLine, mergeFacts, sameFact, factId, isUnconfirmed, sameKeyAs, planSupersession,
   checkUndoable, undoGroupMembers, knownFactKeys, proposalSignature, planUndoEntry, withoutBlankKey, resolveWriteRoute,
   type AuditDraftOf, type AuditEntryOf, type MemoryFactShape, type MemoryWriteMode, type RenderOptions, type FactJudgement,
@@ -473,6 +473,8 @@ export class FactMemoryService<F extends ServiceFact, S, C extends { beliefIds: 
         await this.p.commitDurable(repo, remainingDurable, [{ op: 'remove', factId: factId(fact), before: fact, index: durableFacts.findIndex((f) => sameFact(f, fact)), store: 'durable', writer: 'forget', turn: sessionId }])
       }
       if (remainingSession.length !== sessionFacts.length) repo.put(this.p.sessionKey(sessionId), remainingSession)
+      // A staged proposal about it could carry its words and bring it back when accepted.
+      await this.dropProposalsAbout(repo, factId(fact))
       // `erase`: also drop the fact's text from the audit log, so history and undo can no longer bring it back.
       if (erase) await this.eraseFromAuditLog(fact, repo)
       return fact
@@ -496,7 +498,23 @@ export class FactMemoryService<F extends ServiceFact, S, C extends { beliefIds: 
       const durable = await repo.list<F>(k.durable)
       if (durable.some((f) => f.supersedes === fact.text)) await this.p.commitDurable(repo, durable.map(unlink))
       await this.eraseFromAuditLog(fact, repo)
+      await this.dropProposalsAbout(repo, factId(fact))
       return fact
+    })
+  }
+
+  private async dropProposalsAbout(repo: Tx, id: string): Promise<void> {
+    const proposals = await repo.list<ConsolidationProposal>(this.p.keys.proposals)
+    const kept = proposals.filter((pr) => !pr.factIds.includes(id) && pr.by !== id)
+    if (kept.length !== proposals.length) repo.put(this.p.keys.proposals, kept)
+  }
+
+  /** Removes the pending guesses with these texts (they give away something the user forgot). Not recorded as rejected: that would keep the text. */
+  async dropPendingFacts(texts: readonly string[]): Promise<void> {
+    const gone = new Set(texts)
+    await this.p.transaction(async (repo) => {
+      const pending = await repo.list<ServicePending<F>>(this.p.keys.pending)
+      repo.put(this.p.keys.pending, pending.filter((f) => !gone.has(f.text)))
     })
   }
 
@@ -790,7 +808,8 @@ export class FactMemoryService<F extends ServiceFact, S, C extends { beliefIds: 
       const state = ((await this.p.raw.get(k.consolidationState)) as ConsolidationState | undefined) ?? { lastSeq: 0 }
       const log = await this.p.repo.list<ServiceAuditEntry<F>>(k.audit)
       // Changes made by consolidation itself (and their undos) are not new information to consolidate.
-      const diff = log.filter((e) => e.seq > state.lastSeq && e.op !== 'undo' && !e.writer.startsWith('consolidation'))
+      // Nor is anything about a forgotten or erased fact: its words are not sent to the model again.
+      const diff = withholdForgotten<F, string>(log).filter((e) => e.seq > state.lastSeq && e.op !== 'undo' && !e.writer.startsWith('consolidation') && !('withheld' in e) && !('erased' in e))
       const budget = this.p.budgetChars()
       const usedChars = renderFactsBlock(durable as (F & MemoryFactShape)[], Number.MAX_SAFE_INTEGER, this.p.render as RenderOptions<F & MemoryFactShape>).block.length
       const existing = await this.p.repo.list<ConsolidationProposal>(k.proposals)

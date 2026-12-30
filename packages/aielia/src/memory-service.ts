@@ -1,5 +1,6 @@
 import type { ExperienceStore, StrategyWeightKey, DecompositionEntry, RecoverySequenceEntry, ExperienceStoreData, ExternalContradictionInput } from '@buildaharness/harness'
 import {
+  ForgottenFacts,
   admitCandidate as coreAdmitCandidate, excludeInjectedBlock as coreExcludeInjectedBlock, renderFactsBlock as coreRenderFactsBlock, buildTurnFactsWith,
   candidateFromStatedFact,
   FactMemoryService, FactMemoryFacade, FactMemoryWiring, FactEventTransaction, FactSessionDigests, flagDefaultOn, flagDefaultOff,
@@ -12,6 +13,7 @@ import { migrateFact, tierForFact, isKnowledgeTier, type UserFact } from './fact
 import { checkForContradictions, semanticContradictionEnabled, type Corroboration } from './contradiction-checker.js'
 import { DigestStore, writeDigest, endConversation, type SessionDigest } from './episodic-digest.js'
 import { SUMMARY_HEADER, factId } from '@buildaharness/runtime'
+import type { ChatMessage, TokenUsage } from '@buildaharness/runtime'
 import type { StatedFact, FactCategory, } from './turn-intent-classifier.js'
 import { eventFromAudit, MEMORY_EVENTS_KEY, MEMORY_EVENTS_KEEP, type MemoryEventDraft } from './memory-events.js'
 import { KeyValueFactRepository, type FactRepository } from '@buildaharness/runtime'
@@ -348,10 +350,23 @@ export class MemoryService extends FactMemoryFacade<UserFact, StatedFact, Extern
     const digestWiring = new FactSessionDigests<UserFact, DigestStore>({
       isMemoryOff: () => this.isMemoryOff(),
       makeStore: () => new DigestStore(this.memory),
-      write: (args, onUsage) => writeDigest(this.memory, this.llmClient, args, this.model(), onUsage),
+      write: async (args, onUsage) =>
+        writeDigest(this.memory, this.llmClient, { ...args, messages: await this.forgotten.visible(args.messages) }, this.model(), onUsage, this.forgotten.screen(onUsage)),
       end: (sessionId) => endConversation(this.memory, sessionId),
       queueCandidates: (sessionId, candidates) => this.queueFlushCandidates(sessionId, candidates),
       summaryHeader: SUMMARY_HEADER,
+    })
+    this.forgotten = new ForgottenFacts({
+      raw: memory, lock: withMemoryWriteLock, llm: llmClient, model: () => this.model(),
+      currentFacts: async () => (await this.getDurableFacts()).map((f) => f.text),
+      digests: {
+        exportAll: () => this.digests.exportAll(),
+        put: (d) => this.digests.put(d),
+        forget: (id) => this.digests.forget(id),
+      },
+      conversations: () => this.storedConversations(),
+      pendingTexts: async () => (await this.core.pendingList<PendingFact>()).map((f) => f.text),
+      dropPending: (texts) => this.core.dropPendingFacts(texts),
     })
     this.bindFactMemory({
       core: this.makeCore(), wiring, digests: digestWiring, repo: this.repo,
@@ -361,6 +376,40 @@ export class MemoryService extends FactMemoryFacade<UserFact, StatedFact, Extern
         clock: () => this.clock(), writeMode: () => this.writeMode(), isMemoryOff: () => this.isMemoryOff(),
       },
     })
+  }
+
+  /** What the user asked to have forgotten, kept from coming back (the shared part). */
+  private readonly forgotten: ForgottenFacts
+  /** Every stored conversation, for `erase`; the assistant sets it (the store has no key listing). */
+  storedConversations: () => Promise<ChatMessage[][]> = async () => []
+
+  /** The messages a memory writer may read (an erased fact's are hidden). Call it on stored messages, before any rewriting of them. */
+  visibleToMemory(messages: readonly ChatMessage[]): Promise<ChatMessage[]> {
+    return this.forgotten.visible(messages)
+  }
+
+  /** The reviewer's proposals without the ones that give away something forgotten. */
+  withoutForgotten<T extends { text?: string; evidence?: string }>(ops: readonly T[], onUsage?: (usage: TokenUsage) => void): Promise<T[]> {
+    return this.forgotten.keep(ops, (o) => [o.text ?? '', o.evidence ?? ''], onUsage)
+  }
+
+  override async forgetFact(index: number, sessionId: string, erase = false): Promise<UserFact | undefined> {
+    const fact = await super.forgetFact(index, sessionId, erase)
+    if (fact) await this.forgotten.forget({ id: factId(fact), text: fact.text }, erase)
+    return fact
+  }
+
+  override async forgetArchived(index: number): Promise<UserFact | undefined> {
+    const fact = await super.forgetArchived(index)
+    if (fact) await this.forgotten.forget({ id: factId(fact), text: fact.text }, true)
+    return fact
+  }
+
+  override async undoAudit(seq: number, sessionId = 'undo'): Promise<{ ok: boolean; message: string }> {
+    const entry = (await this.getAuditLog(Number.MAX_SAFE_INTEGER)).find((e) => e.seq === seq)
+    const result = await super.undoAudit(seq, sessionId)
+    if (result.ok && entry?.writer === 'forget' && entry.before) await this.forgotten.restore(factId(entry.before))
+    return result
   }
 
   private makeCore(): FactMemoryService<UserFact, StatedFact, ExternalContradictionInput, Corroboration, MemoryTransaction> {

@@ -200,6 +200,11 @@ function goalGraphStore(memory: MemoryAdapter, fsPersistence?: GoalGraphFsPersis
   })
 }
 
+/** The stored record as it is, with nothing migrated or written (`loadGoalGraphRecord` may do both). */
+export async function peekGoalGraphRecord(memory: MemoryAdapter, sessionId: string): Promise<GoalGraphRecord | null> {
+  return ((await memory.get(goalGraphKey(sessionId))) as GoalGraphRecord | undefined) ?? null
+}
+
 export async function saveGoalGraphRecord(memory: MemoryAdapter, sessionId: string, record: GoalGraphRecord, fsPersistence?: GoalGraphFsPersistence): Promise<void> {
   await goalGraphStore(memory, fsPersistence).save(sessionId, record)
 }

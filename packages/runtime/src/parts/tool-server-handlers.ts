@@ -7,7 +7,7 @@
  * Safety is kept as it was: every staging tool only stages (never applies), the path is validated before anything is staged, the
  * read-only tools return a `GatedOutcome` for the server to run behind the gate (the server's table names the gate at each
  * registration, so it stays visible and pinned there), a fetched page is handed to the parent raw and to the model tagged as untrusted, and the
- * reminder-vs-fact guard refuses a fact-shaped "reminder" (a refusal is not reported: declining is the tool working).
+ * reminder tools report like the read tools do.
  */
 import { checkOutgoingText } from '../mail/outgoing-text'
 import { errorMessage, toolError, toolText, type GatedOutcome, type ToolServerResult } from './tool-server-skeleton'
@@ -56,7 +56,8 @@ export function createToolHandlers(ports: ToolHandlerPorts) {
     const r = ports.reminders
     if (!r) throw new Error('reminders are not configured')
     const store = { create: (text: string, dueAt: string | null) => r.create(r.file, text, dueAt), list: () => r.read(r.file) }
-    return { text: await executeReminderToolWith(store, tool, input, r.clock) }
+    // Reported: the parent records a created reminder (else the reply audit calls a true "reminder set" invented) and marks what was read.
+    return { text: await executeReminderToolWith(store, tool, input, r.clock), report: {} }
   }
   return {
     readFile: async (path: string): Promise<GatedOutcome> => {

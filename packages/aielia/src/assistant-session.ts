@@ -74,6 +74,9 @@ function findContradictionNotice(layerActivity: LayerActivityEvent[]): string | 
  * shell-result-cache clear in clearSession, and the workspace lookup in undo/sweep) — not a
  * duplication, just two collaborators independently needing the same read-only context.
  */
+/** Where the goal tree from before each recent message is kept, for `/undo`. */
+export const goalSnapshotsKey = (sessionId: string): string => `goal-snapshots:${sessionId}`
+
 export class AssistantSession {
   private readonly store: SessionStore
 
@@ -331,6 +334,7 @@ export class AssistantSession {
     if (planAsk) await this.memory.delete(`plan-ask-pending:${planAsk}`)
     for (const key of ['pending-question', 'plan-ask-session', 'turn-reminders']) await this.memory.delete(`${key}:${sessionId}`)
     await this.memory.delete(exchangeVersionsKey(sessionId))
+    await this.memory.delete(goalSnapshotsKey(sessionId))
     const planFs = this.undoWorkspace()
     if (planFs) await deletePlanFiles(planFs, sessionId)
     await deleteGoalGraphRecord(this.memory, sessionId, planFs)
