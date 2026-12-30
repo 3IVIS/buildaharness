@@ -15,7 +15,8 @@ import { defineSchemas } from './define.js'
 const { FlowSpec: PublishedFlowSpec, AdapterName } = defineSchemas({ strict: true })
 
 /** The same flow format as every other flow. Keys inside nested objects that the format does not know are caught by the validator. */
-const Flow = PublishedFlowSpec.strict()
+// zod 4 does not carry a description over to a copy, so it is said again
+const Flow = PublishedFlowSpec.strict().describe(PublishedFlowSpec.description!)
 
 /** A name the generator turns into an identifier and a file name. */
 const Ident = z.string().regex(/^[a-z][a-zA-Z0-9_]*$/, 'must start with a lower-case letter and use only letters, digits and _')
@@ -765,10 +766,10 @@ const JudgeDef = z
     fail_safe: z
       .object({
         mode: z.enum(['open', 'closed']).describe('`open`: work goes on as if the check had passed. `closed`: the verdict blocks or asks a person. Both give `verdict`; the name records the choice.'),
-        verdict: z.unknown().describe('The verdict when there is no usable answer: a JSON value of the verdict\'s shape.'),
+        verdict: z.unknown().optional().describe('The verdict when there is no usable answer: a JSON value of the verdict\'s shape.'),
       })
       .strict(),
-    skip: z.object({ when: z.literal('blank'), verdict: z.unknown() }).strict().optional().describe('`blank`: an empty text input needs no call and gives this verdict. Needs `input: text`.'),
+    skip: z.object({ when: z.literal('blank'), verdict: z.unknown().optional() }).strict().optional().describe('`blank`: an empty text input needs no call and gives this verdict. Needs `input: text`.'),
     max_tokens: z.number().int().positive().optional(),
     temperature: z.number().min(0).max(2).optional(),
     used_by: z.array(z.object({ turn: Ident, stage: Ident }).strict()).min(1).optional().describe('Where a turn calls it: the stage, an `app:<name>` stage of that turn, whose function calls `judges.<name>`. Left out when the judge is called by `claims`.'),

@@ -34,8 +34,8 @@
         "type": "object",
         "properties": {
           "greeting": {
-            "type": "string",
-            "default": "Hello"
+            "default": "Hello",
+            "type": "string"
           }
         },
         "additionalProperties": false

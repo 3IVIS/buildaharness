@@ -17,7 +17,7 @@ function makeFlatWeights(): Record<string, number> {
 export const StrategyStateSchema = z.object({
   current_strategy: StrategyTypeSchema,
   switch_triggers: z.array(z.string()),
-  prior_strategy_weights: z.record(z.number()),
+  prior_strategy_weights: z.record(z.string(), z.number()),
   recovery_strategy_order: z.array(StrategyTypeSchema).default(() => [...DEFAULT_STRATEGY_ORDER]),
   switch_count: z.number().int().nonnegative(),
   stall_reason: z.string(),

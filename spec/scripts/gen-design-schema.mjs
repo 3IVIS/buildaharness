@@ -8,9 +8,9 @@ import { createRequire } from 'module'
 const CHECK = process.argv.includes('--check')
 const require = createRequire(import.meta.url)
 const { AppDesign } = require('../dist/cjs/design.js')
-const { zodToJsonSchema } = require('zod-to-json-schema')
+const { toJsonSchema } = require('../dist/cjs/json-schema.js')
 
-const generated = JSON.stringify(zodToJsonSchema(AppDesign, { name: 'AppDesign', $refStrategy: 'none' }), null, 2) + '\n'
+const generated = JSON.stringify({ $ref: '#/definitions/AppDesign', definitions: { AppDesign: toJsonSchema(AppDesign) }, $schema: 'http://json-schema.org/draft-07/schema#' }, null, 2) + '\n'
 
 if (CHECK) {
   if (generated !== readFileSync('./design.schema.json', 'utf8')) {

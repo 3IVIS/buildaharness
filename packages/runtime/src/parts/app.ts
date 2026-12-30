@@ -2,7 +2,7 @@
 // starts them and answers what they ask. Everything that goes in or comes out is plain data. Approving is a method of the
 // session, which only the surface holds: an action is given `stage`, never `approve`, so nothing it runs can approve.
 import { validateAskQuestion, validateAskResponse, type AskQuestion, type AskResponse } from '@buildaharness/harness'
-import type { ZodType, ZodTypeDef } from 'zod'
+import type { ZodType } from 'zod'
 import { MessageInbox } from '../inbox'
 import type { ProgressEvent } from '../progress'
 import { createApprovals, memoryStore, type Approvals, type Pending } from './approval'
@@ -51,7 +51,7 @@ export interface AppActionContext extends Pick<JobContext, 'signal' | 'shouldSto
 }
 
 export interface ActionSpec<I = any, R = any> {
-  input: ZodType<I, ZodTypeDef, unknown>
+  input: ZodType<I>
   /** Checked when given. */
   result?: ZodType<unknown>
   stop: StopSupport
@@ -138,21 +138,26 @@ function plain<T>(value: T, what: string): T {
   return JSON.parse(text) as T
 }
 
+/**
+ * The short description of an input schema in `describe()`: types, choices, defaults and what is required, without the other limits.
+ * It reads zod 4's definitions; anything it does not know is `{}`.
+ */
 function jsonSchema(schema: unknown): Record<string, unknown> {
-  const def = (schema as { _def?: Record<string, any> } | undefined)?._def
-  switch (def?.typeName) {
-    case 'ZodString': return { type: 'string' }
-    case 'ZodNumber': return { type: 'number' }
-    case 'ZodBoolean': return { type: 'boolean' }
-    case 'ZodLiteral': return { const: def.value }
-    case 'ZodEnum': return { type: 'string', enum: [...def.values] }
-    case 'ZodUnion': return { anyOf: def.options.map(jsonSchema) }
-    case 'ZodArray': return { type: 'array', items: jsonSchema(def.type) }
-    case 'ZodOptional': return jsonSchema(def.innerType)
-    case 'ZodDefault': return { ...jsonSchema(def.innerType), default: def.defaultValue() }
-    case 'ZodEffects': return jsonSchema(def.schema)
-    case 'ZodObject': {
-      const shape = Object.entries(def.shape() as Record<string, any>)
+  const def = (schema as { _zod?: { def?: Record<string, any> } } | undefined)?._zod?.def
+  switch (def?.type) {
+    case 'string': return { type: 'string' }
+    case 'number': return { type: 'number' }
+    case 'boolean': return { type: 'boolean' }
+    case 'literal': return { const: def.values[0] }
+    case 'enum': return { type: 'string', enum: Object.values(def.entries) }
+    case 'union': return { anyOf: def.options.map(jsonSchema) }
+    case 'array': return { type: 'array', items: jsonSchema(def.element) }
+    case 'optional': return jsonSchema(def.innerType)
+    case 'default': return { ...jsonSchema(def.innerType), default: def.defaultValue }
+    // a transform or a pipe: what goes in (a preprocessed value: what it is read as)
+    case 'pipe': return jsonSchema(def.in?._zod?.def?.type === 'transform' ? def.out : def.in)
+    case 'object': {
+      const shape = Object.entries(def.shape as Record<string, any>)
       const required = shape.filter(([, v]) => !v.isOptional()).map(([k]) => k)
       return { type: 'object', properties: Object.fromEntries(shape.map(([k, v]) => [k, jsonSchema(v)])), ...(required.length ? { required } : {}) }
     }

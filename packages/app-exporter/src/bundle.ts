@@ -15,6 +15,12 @@ export function findCheckout(from: string = dirname(fileURLToPath(import.meta.ur
   }
 }
 
+/**
+ * The steps are written for the zod of the checkout. A Mastra export installs zod 3 (Mastra asks for it), and a `node_modules` in the
+ * export folder would otherwise win over `nodePaths`: the bundle carries its own copy, so it must be the checkout's.
+ */
+const checkoutZod = (checkout: string): Record<string, string> => ({ zod: join(checkout, 'node_modules', 'zod') })
+
 /** Mastra: the steps module only, built from host/mastra-steps.ts; no node service is involved. */
 export async function bundleMastraSteps(out: string): Promise<{ steps: string }> {
   const checkout = findCheckout()
@@ -22,7 +28,7 @@ export async function bundleMastraSteps(out: string): Promise<{ steps: string }>
   const { build } = await import('esbuild')
   const root = resolve(out)
   try {
-    await build({ entryPoints: [join(root, 'host', 'mastra-steps.ts')], outfile: join(root, 'host', 'mastra-steps.mjs'), bundle: true, platform: 'node', format: 'esm', target: 'node20', nodePaths: [join(checkout, 'node_modules')], logLevel: 'silent' })
+    await build({ entryPoints: [join(root, 'host', 'mastra-steps.ts')], outfile: join(root, 'host', 'mastra-steps.mjs'), bundle: true, platform: 'node', format: 'esm', target: 'node20', nodePaths: [join(checkout, 'node_modules')], alias: checkoutZod(checkout), logLevel: 'silent' })
   } catch (e) {
     throw new ExportError('The steps cannot be bundled:', [{ path: 'host/mastra-steps.ts', message: e instanceof Error ? e.message : String(e) }])
   }
@@ -47,6 +53,7 @@ export async function bundleHost(out: string): Promise<{ host: string; service: 
       format: 'esm',
       target: 'node20',
       nodePaths: [join(checkout, 'node_modules')],
+      alias: checkoutZod(checkout),
       logLevel: 'silent',
     })
   } catch (e) {

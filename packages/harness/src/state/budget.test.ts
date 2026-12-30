@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { Budget } from './budget.js'
+import { Budget, BudgetSchema } from './budget.js'
 
 describe('Budget', () => {
   it('defaults every dimension to unbounded (Infinity) and zero used', () => {
@@ -70,5 +70,12 @@ describe('Budget', () => {
     })
     const restored = Budget.fromJSON(budget.toJSON())
     expect(restored.toJSON()).toEqual(budget.toJSON())
+  })
+})
+
+describe('BudgetSchema', () => {
+  it('accepts an unlimited budget, whose limits are Infinity', () => {
+    expect(BudgetSchema.safeParse(new Budget().toJSON()).success).toBe(true)
+    expect(BudgetSchema.safeParse({ ...new Budget().toJSON(), maxCalls: -1 }).success).toBe(false)
   })
 })

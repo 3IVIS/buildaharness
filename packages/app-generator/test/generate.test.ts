@@ -85,7 +85,12 @@ describe('what the generator writes', () => {
     // the test runner is not compared: the reference app runs on the repository's own install, a generated project on its own
     const { vitest: _theirs, ...referenceRest } = { ...reference.dependencies, ...reference.devDependencies }
     const { vitest: _ours, ...generatedRest } = { ...pkg.dependencies, ...pkg.devDependencies }
-    expect(referenceRest).toEqual(generatedRest)
+    // `zod` follows the published runtime, not this repository: the published 0.5.x runtime is built on zod 3 and cannot take a zod 4
+    // schema. The release that publishes the runtime on zod 4 moves both ranges; this line fails until it does.
+    expect(LIBRARIES.zod).toBe(LIBRARIES['@buildaharness/runtime'].startsWith('^0.5.') ? '^3.23.8' : '^4.6.6')
+    const { zod: _referenceZod, ...referenceLibraries } = referenceRest as Record<string, string>
+    const { zod: _generatedZod, ...generatedLibraries } = generatedRest as Record<string, string>
+    expect(referenceLibraries).toEqual(generatedLibraries)
     // a test runner without the advisories of 1.x to 4.1.11, and the override that lets npm 10 install it
     expect(pkg.devDependencies.vitest).toBe('^4.1.12')
     expect(pkg.overrides).toEqual({ vite: '^7.3.5' })

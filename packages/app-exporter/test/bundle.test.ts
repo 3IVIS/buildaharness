@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
-import { bundleHost, writeExport } from '../src/index.js'
-import { docTriage, exportDesign } from './designs.js'
+import { bundleHost, bundleMastraSteps, writeExport } from '../src/index.js'
+import { docTriage, exportDesign, notes } from './designs.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const built = existsSync(join(here, '../../node-service/dist/service.mjs')) && existsSync(join(here, '../../app-node/dist/index.js'))
@@ -67,5 +67,20 @@ describe.skipIf(!built)('a bundled export', () => {
     expect(listed.status).toBe('ok')
     expect(listed.output.documents.map((d: { id: string }) => d.id)).toEqual(['a.txt'])
     expect(applied.status).toBe('approval_required')
+  })
+})
+
+describe.skipIf(!built)('a bundled Mastra steps module', () => {
+  it('carries the zod of the checkout, not the zod 3 a Mastra export installs beside it', async () => {
+    const out = join(scratch, 'mastra')
+    await writeExport(exportDesign(notes(), { runtime: 'mastra' }).files, out)
+    // stands for what `npm install` puts there: a zod the steps were not written for
+    const other = join(out, 'node_modules/zod')
+    mkdirSync(other, { recursive: true })
+    writeFileSync(join(other, 'package.json'), JSON.stringify({ name: 'zod', version: '3.0.0', type: 'module', main: 'index.js' }))
+    writeFileSync(join(other, 'index.js'), "throw new Error('the export folder zod was bundled')\nexport const z = {}\n")
+    await bundleMastraSteps(out)
+    expect(readFileSync(join(out, 'host/mastra-steps.mjs'), 'utf8')).not.toContain('the export folder zod was bundled')
+    await import(pathToFileURL(join(out, 'host/mastra-steps.mjs')).href)
   })
 })

@@ -7,6 +7,7 @@ export const GENERATOR_VERSION = '0.2.2'
 export const LIBRARIES = {
   '@buildaharness/runtime': '^0.5.4',
   '@buildaharness/app-node': '^0.3.3',
+  // the zod the published runtime above is built on (zod 3 for 0.5.x): move it with the runtime, not before (a test holds this)
   zod: '^3.23.8',
   '@types/node': '^20.14.0',
   typescript: '^5.4.5',

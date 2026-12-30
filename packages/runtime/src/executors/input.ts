@@ -19,7 +19,7 @@ export async function inputExecutor(
   if (node.output_schema) {
     const schema = z.object(
       Object.fromEntries(
-        Object.entries((node.output_schema as Record<string, unknown>).properties as Record<string, unknown> ?? {}).map(([k]) => [k, z.unknown()])
+        Object.entries((node.output_schema as Record<string, unknown>).properties as Record<string, unknown> ?? {}).map(([k]) => [k, z.unknown().optional()])
       )
     )
     const result = schema.safeParse(triggerData)

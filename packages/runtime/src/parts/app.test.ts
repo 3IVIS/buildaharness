@@ -140,3 +140,34 @@ describe('app session', () => {
     expect(await session.answer(q.id, answer).done).toMatchObject({ status: 'failed' })
   })
 })
+
+describe('describe() of an input schema', () => {
+  it('says types, choices, defaults and what is required', () => {
+    const action = { stop: 'none', takesMessages: false, run: async () => undefined } as const
+    const input = z.object({
+      name: z.string().min(1),
+      count: z.number().int().optional(),
+      kind: z.enum(['a', 'b']),
+      fixed: z.literal('yes'),
+      tags: z.array(z.string()).default([]),
+      either: z.union([z.string(), z.boolean()]),
+      trimmed: z.string().transform((s) => s.trim()),
+      checked: z.string().refine((s) => s !== ''),
+    })
+    const session = createAppSession({ name: 'test', actions: { one: { ...action, input } as unknown as ActionSpec } })
+    expect(session.describe().actions[0]!.input).toEqual({
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        count: { type: 'number' },
+        kind: { type: 'string', enum: ['a', 'b'] },
+        fixed: { const: 'yes' },
+        tags: { type: 'array', items: { type: 'string' }, default: [] },
+        either: { anyOf: [{ type: 'string' }, { type: 'boolean' }] },
+        trimmed: { type: 'string' },
+        checked: { type: 'string' },
+      },
+      required: ['name', 'kind', 'fixed', 'either', 'trimmed', 'checked'],
+    })
+  })
+})

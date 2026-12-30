@@ -61,3 +61,12 @@ describe('InputExecutor', () => {
     expect(events).toEqual(['start', 'complete'])
   })
 })
+
+describe('InputExecutor, a declared property the trigger does not carry', () => {
+  it('is not a failure: the check names the properties and asks for none', async () => {
+    const state = new FlowState()
+    state.set('__triggerData__', { other: 1 })
+    const node = makeInputNode({ output_schema: { type: 'object', properties: { question: { type: 'string' } } } })
+    await expect(inputExecutor(node, state, makeContext())).resolves.toEqual({ stateUpdate: { other: 1 } })
+  })
+})

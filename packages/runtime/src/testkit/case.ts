@@ -18,7 +18,7 @@ const reply = z.union([
     .object({
       content: z.string().optional(),
       json: z.unknown().optional(),
-      toolCalls: z.array(z.object({ id: z.string(), name: z.string(), input: z.record(z.unknown()) }).strict()).optional(),
+      toolCalls: z.array(z.object({ id: z.string(), name: z.string(), input: z.record(z.string(), z.unknown()) }).strict()).optional(),
       fail: z.string().optional(),
       usage: z.object({ inputTokens: z.number(), outputTokens: z.number(), costUsd: z.number().optional() }).strict().optional(),
     })
@@ -74,15 +74,15 @@ export type CaseMailbox = z.infer<typeof mailboxData>
 const expected = z
   .object({
     calls: z.array(z.object({ system: z.string().optional(), user: z.string().optional(), temperature: z.number().optional(), maxTokens: z.number().optional() }).strict()).optional(),
-    records: z.record(z.unknown()).optional(),
-    outcomes: z.array(z.record(z.string())).optional(),
+    records: z.record(z.string(), z.unknown()).optional(),
+    outcomes: z.array(z.record(z.string(), z.string())).optional(),
     files: files.optional(),
     /** Texts that no model request may contain (the privacy gate: excluded mail never reaches a model). */
     notInCalls: z.array(z.string().min(1)).optional(),
     /** Texts the model was given as tool results: each must be inside one tool result of some request (what a tool returned, wrapped and flagged as the loop passed it on). */
     toolResults: z.array(z.string().min(1)).optional(),
     /** The state of the app's texts afterwards, by key (see `CaseTarget.texts`). Only the keys named here are compared. */
-    texts: z.record(z.string()).optional(),
+    texts: z.record(z.string(), z.string()).optional(),
   })
   .strict()
 
@@ -97,7 +97,7 @@ const seed = z
 export type CaseSeed = z.infer<typeof seed>
 
 const appCase = z
-  .object({ case_version: z.literal('0.1'), name: z.string(), files: files.optional(), mailbox: mailboxData.optional(), config: z.record(z.unknown()).optional(), seed: seed.optional(), model: z.array(rule).default([]), steps: z.array(step), expect: expected })
+  .object({ case_version: z.literal('0.1'), name: z.string(), files: files.optional(), mailbox: mailboxData.optional(), config: z.record(z.string(), z.unknown()).optional(), seed: seed.optional(), model: z.array(rule).default([]), steps: z.array(step), expect: expected })
   .strict()
 
 export type CaseStep = { run: string; input?: unknown; fails?: boolean } | { decide: string } | { write?: Record<string, string>; remove?: string[] }

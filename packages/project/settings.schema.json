@@ -4,7 +4,12 @@
   "type": "object",
   "properties": {
     "features": {
+      "description": "Feature values, by feature id.",
       "type": "object",
+      "propertyNames": {
+        "minLength": 1,
+        "maxLength": 100
+      },
       "additionalProperties": {
         "anyOf": [
           {
@@ -18,14 +23,10 @@
             "type": "number"
           }
         ]
-      },
-      "propertyNames": {
-        "minLength": 1,
-        "maxLength": 100
-      },
-      "description": "Feature values, by feature id."
+      }
     },
     "limits": {
+      "description": "Limits a person set. The spending cap is in dollars.",
       "type": "object",
       "properties": {
         "spendCapUsd": {
@@ -34,10 +35,10 @@
           "maximum": 10000
         }
       },
-      "additionalProperties": false,
-      "description": "Limits a person set. The spending cap is in dollars."
+      "additionalProperties": false
     },
     "model": {
+      "description": "Which provider and which model by NAME. Never a key.",
       "type": "object",
       "properties": {
         "backend": {
@@ -51,11 +52,15 @@
           "maxLength": 120
         }
       },
-      "additionalProperties": false,
-      "description": "Which provider and which model by NAME. Never a key."
+      "additionalProperties": false
     },
     "values": {
+      "description": "Values for the design's own settings, by setting name. A setting the design marks secret is refused.",
       "type": "object",
+      "propertyNames": {
+        "minLength": 1,
+        "maxLength": 100
+      },
       "additionalProperties": {
         "anyOf": [
           {
@@ -69,20 +74,15 @@
             "type": "boolean"
           },
           {
+            "maxItems": 200,
             "type": "array",
             "items": {
               "type": "string",
               "maxLength": 500
-            },
-            "maxItems": 200
+            }
           }
         ]
-      },
-      "propertyNames": {
-        "minLength": 1,
-        "maxLength": 100
-      },
-      "description": "Values for the design's own settings, by setting name. A setting the design marks secret is refused."
+      }
     }
   },
   "additionalProperties": false

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { zodToJsonSchema } from 'zod-to-json-schema'
+import { toJsonSchema } from '@buildaharness/flow-spec/json-schema'
 import { openProjectFolder, readProjectFolder, writeProjectFolder } from '../node/index.js'
 import { CURRENT_FORMAT_VERSION, ProjectManifest, ProjectSettings, findSecret, migrateProject, packProject, readProject, unpackProject, validateProject, type ProjectFiles } from '../src/index.js'
 import { catalogue, clone, smallProject, text } from './support.js'
@@ -128,12 +128,12 @@ describe('the closed schema', () => {
   })
 
   it('has JSON Schema files that match the zod schemas', () => {
-    for (const [file, name, schema] of [['project.schema.json', 'ProjectManifest', ProjectManifest], ['settings.schema.json', 'ProjectSettings', ProjectSettings]] as const) {
+    for (const [file, schema] of [['project.schema.json', ProjectManifest], ['settings.schema.json', ProjectSettings]] as const) {
       const written = JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'))
       const { title, $schema, ...rest } = written
       expect($schema).toContain('json-schema.org')
       expect(title).toBeTruthy()
-      expect(rest).toEqual((zodToJsonSchema(schema, { name, $refStrategy: 'none' }) as any).definitions[name])
+      expect(rest).toEqual(toJsonSchema(schema))
       expect(rest.additionalProperties).toBe(false)
     }
   })

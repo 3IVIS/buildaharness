@@ -68,6 +68,10 @@ describe('record_fields', () => {
     ['nested missing', { ...good, inner: {} }],
     ['nested in a list', { ...good, rows: [{ at: 'x' }, { at: 4 }] }],
     ['nested not an object', { ...good, inner: 'x' }],
+    ['not a number', { ...good, n: Number.NaN }],
+    ['infinite', { ...good, ratio: Number.POSITIVE_INFINITY }],
+    ['beyond the safe integers', { ...good, n: 1e20 }],
+    ['missing enum', { id: 'x', n: 2 }],
   ]
   for (const [name, value] of bad) {
     it(`gives zod's first reason for: ${name}`, () => {
@@ -96,8 +100,8 @@ describe('record_fields', () => {
 
   it('works as the schema of a versioned format, with the reason defineFormat words', () => {
     const format = defineFormat({ name: 'metadata file', current: 1, schema: fieldsFormatSchema({ root: 'r', records: { r: { fields: { formatVersion: { type: 'integer' }, id: { type: 'string' } } } } }), keepUnknown: false })
-    expect(format.read({ formatVersion: 1, id: 3 })).toMatchObject({ ok: false, reason: 'The metadata file is damaged at id: Expected string, received number.' })
-    expect(format.read({ formatVersion: 1 })).toMatchObject({ ok: false, reason: 'The metadata file is damaged at id: Required.' })
+    expect(format.read({ formatVersion: 1, id: 3 })).toMatchObject({ ok: false, reason: 'The metadata file is damaged at id: Invalid input: expected string, received number.' })
+    expect(format.read({ formatVersion: 1 })).toMatchObject({ ok: false, reason: 'The metadata file is damaged at id: Invalid input: expected string, received undefined.' })
   })
 
   it('does not share a default between two reads', () => {

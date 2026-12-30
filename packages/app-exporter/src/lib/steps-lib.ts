@@ -269,7 +269,7 @@ const Batch = z.object({ ids: z.array(z.string()), bases: z.array(z.string()), t
 const Written = z.object({ id: z.string(), record: z.record(z.string(), z.unknown()) })
 const Review = z.object({ status: z.enum(['ok', 'error']), outputs: z.record(z.string(), z.unknown()).optional(), error: z.string().optional() })
 
-const scalarSchema = (p: EntryScalar): z.ZodTypeAny => {
+const scalarSchema = (p: EntryScalar): z.ZodType => {
   if (p.enum) return z.enum(p.enum as [string, ...string[]])
   if (p.type === 'integer') return z.number().int()
   if (p.type === 'number') return z.number()
@@ -278,9 +278,9 @@ const scalarSchema = (p: EntryScalar): z.ZodTypeAny => {
 }
 
 const objectShape = (properties: Record<string, EntryProperty>, required: readonly string[]): z.ZodObject<z.ZodRawShape> => {
-  const shape: Record<string, z.ZodTypeAny> = {}
+  const shape: Record<string, z.ZodType> = {}
   for (const [key, p] of Object.entries(properties)) {
-    let base: z.ZodTypeAny
+    let base: z.ZodType
     if (p.type === 'array') {
       const list = z.array(objectShape(p.items.properties, p.items.required ?? []))
       base = p.maxItems !== undefined ? list.max(p.maxItems) : list
@@ -291,8 +291,8 @@ const objectShape = (properties: Record<string, EntryProperty>, required: readon
 }
 
 /** One answer entry, as the design describes it (as the app's own check reads it: lists of flat objects, length and size limits). A bad entry loses only itself. */
-export function entrySchema(entry: StepsJudgement['entry']): z.ZodType<Record<string, unknown>, z.ZodTypeDef, unknown> {
-  return objectShape(entry.properties, entry.required) as unknown as z.ZodType<Record<string, unknown>, z.ZodTypeDef, unknown>
+export function entrySchema(entry: StepsJudgement['entry']): z.ZodType<Record<string, unknown>> {
+  return objectShape(entry.properties, entry.required) as unknown as z.ZodType<Record<string, unknown>>
 }
 
 /** Free text is cut at 500 characters when kept, unless the design limited its length already (as the app keeps it). */
@@ -352,12 +352,12 @@ export interface StepNode {
 /** The function of a custom action as the host supplies it: `(input) => output`, sync or async. */
 export type CustomFunction = (input: Record<string, unknown>) => unknown
 
-const customScalar = (p: StepsCustomProperty): z.ZodTypeAny => {
+const customScalar = (p: StepsCustomProperty): z.ZodType => {
   if (p.enum) return z.enum(p.enum as [string, ...string[]])
   // a whole number is a `number` here: the flow's state has no integer type, and a step whose input type differs from its wiring is refused
   return p.type === 'integer' || p.type === 'number' ? z.number() : p.type === 'boolean' ? z.boolean() : z.string()
 }
-const customObject = (o: StepsCustom['input']): z.ZodObject<Record<string, z.ZodTypeAny>> =>
+const customObject = (o: StepsCustom['input']): z.ZodObject<Record<string, z.ZodType>> =>
   z.object(Object.fromEntries(Object.entries(o.properties).map(([k, p]) => [k, o.required.includes(k) ? customScalar(p) : customScalar(p).optional()])))
 
 /**

@@ -17,9 +17,9 @@ type Rule<T> = [check: (value: T) => boolean, params: { message: string; path?: 
 
 export function defineSchemas({ strict }: { strict: boolean }) {
   /** The cross-field rules of a schema. Typed as the bare schema in both modes. */
-  function refined<S extends z.ZodTypeAny>(schema: S, ...rules: Rule<z.output<S>>[]): S {
+  function refined<S extends z.ZodType>(schema: S, ...rules: Rule<z.output<S>>[]): S {
     if (!strict) return schema
-    return rules.reduce<z.ZodTypeAny>((result, [check, params]) => result.refine(check, params), schema) as S
+    return rules.reduce<z.ZodType>((result, [check, params]) => result.refine(check as (value: unknown) => boolean, params), schema) as S
   }
 
   const SpecVersion = z.union([z.literal('0.2.0'), z.literal('1.0.0')])
@@ -81,9 +81,10 @@ export function defineSchemas({ strict }: { strict: boolean }) {
       ]),
       description:      z.string().optional(),
       items:            z.unknown().optional(),
-      properties:       z.record(z.unknown()).optional(),
+      properties:       z.record(z.string(), z.unknown()).optional(),
       default:          z.unknown().optional(),
-      reducer:          ReducerStrategy.optional(),
+      // without its default: zod 4 applies a default even inside `.optional()`, and a field without a reducer stays without one
+      reducer:          ReducerStrategy.unwrap().optional().meta({ default: 'replace', description: ReducerStrategy.description }),
       reducer_fn_ref:   NpmOrLocalRef.optional(),
     }),
       [(f) => f.reducer !== 'custom' || !!f.reducer_fn_ref, { message: 'reducer_fn_ref is required when reducer is "custom"', path: ['reducer_fn_ref'] }],
@@ -91,7 +92,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
 
   const StateSchema = z.object({
     type:       z.literal('object'),
-    properties: z.record(StateField),
+    properties: z.record(z.string(), StateField),
     required:   z.array(z.string()).optional(),
   })
 
@@ -110,7 +111,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     .object({
       fn_ref:       NpmOrLocalRef,
       on_fail:      z.enum(['raise', 'retry', 'skip']).default('raise'),
-      max_retries:  z.number().int().min(1).max(5).default(1).optional(),
+      max_retries:  z.number().int().min(1).max(5).optional().meta({ default: 1 }),
       retry_prompt: z.string().optional(),
     })
     .describe('Post-execution output validation. Runs after node completes, before state is updated.')
@@ -129,7 +130,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
   })
 
   const StructuredOutput = z
-    .object({ schema: z.record(z.unknown()) })
+    .object({ schema: z.record(z.string(), z.unknown()) })
     .describe('Force typed JSON response from LLM. LG: .with_structured_output(). MA: structuredOutput option. SK: typed return.')
 
   const Condition = refined(z
@@ -143,11 +144,11 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     .describe('Branch condition. expr: JSONPath (no-code). fn_ref: code panel.')
 
   const InputMapping = z
-    .record(z.string())
+    .record(z.string(), z.string())
     .describe('Maps state keys to node input params. Values are JSONPath expressions.')
 
   const OutputMapping = z
-    .record(z.string())
+    .record(z.string(), z.string())
     .describe('Maps node output fields to state keys.')
 
   const ModelParams = z.object({
@@ -178,13 +179,13 @@ export function defineSchemas({ strict }: { strict: boolean }) {
   const InputNode = NodeBase.extend({
     type:          z.literal('input'),
     // optional in the editor: a new input node has none yet
-    output_schema: (strict ? z.record(z.unknown()) : z.record(z.unknown()).optional()) as z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>,
+    output_schema: (strict ? z.record(z.string(), z.unknown()) : z.record(z.string(), z.unknown()).optional()) as z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>,
   })
 
   const OutputNode = NodeBase.extend({
     type:         z.literal('output'),
-    exit_code:    z.string().default('success').optional(),
-    input_schema: z.record(z.unknown()).optional(),
+    exit_code:    z.string().optional().meta({ default: 'success' }),
+    input_schema: z.record(z.string(), z.unknown()).optional(),
   })
 
   const PromptRef = z.object({
@@ -229,13 +230,13 @@ export function defineSchemas({ strict }: { strict: boolean }) {
   const ParallelForkNode = NodeBase.extend({
     type:      z.literal('parallel_fork'),
     targets:   z.array(z.string()).min(2),
-    input_map: z.record(InputMapping).optional(),
+    input_map: z.record(z.string(), InputMapping).optional(),
   })
 
   const ParallelJoinNode = refined(NodeBase.extend({
     type:         z.literal('parallel_join'),
-    wait_for:     z.union([z.enum(['all', 'any']), z.number().int().min(1)]).default('all').optional(),
-    join_reducer: z.enum(['merge', 'append', 'fn_ref']).default('merge').optional(),
+    wait_for:     z.union([z.enum(['all', 'any']), z.number().int().min(1)]).optional().meta({ default: 'all' }),
+    join_reducer: z.enum(['merge', 'append', 'fn_ref']).optional().meta({ default: 'merge' }),
     join_fn_ref:  NpmOrLocalRef.optional(),
     output_key:   z.string().optional(),
   }),
@@ -245,19 +246,19 @@ export function defineSchemas({ strict }: { strict: boolean }) {
   const HitlBreakpointNode = NodeBase.extend({
     type:            z.literal('hitl_breakpoint'),
     prompt:          z.string().optional(),
-    resume_schema:   z.record(z.unknown()).optional(),
+    resume_schema:   z.record(z.string(), z.unknown()).optional(),
     output_key:      z.string().optional(),
     timeout_seconds: z.number().int().nullable().optional(),
-    on_timeout:      z.enum(['raise', 'skip']).default('raise').optional(),
+    on_timeout:      z.enum(['raise', 'skip']).optional().meta({ default: 'raise' }),
   })
 
   const MemoryReadNode = refined(NodeBase.extend({
     type:           z.literal('memory_read'),
     store_id:       z.string(),
-    retrieval_mode: z.enum(['key_value', 'semantic']).default('key_value').optional(),
+    retrieval_mode: z.enum(['key_value', 'semantic']).optional().meta({ default: 'key_value' }),
     key_expr:       z.string().optional(),
     query_expr:     z.string().optional(),
-    top_k:          z.number().int().min(1).default(5).optional(),
+    top_k:          z.number().int().min(1).optional().meta({ default: 5 }),
     min_score:      z.number().min(0).max(1).optional(),
     output_key:     z.string(),
   }),
@@ -270,8 +271,8 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     store_id:   z.string(),
     key_expr:   z.string(),
     value_expr: z.string(),
-    write_mode: z.enum(['upsert', 'overwrite']).default('upsert').optional(),
-    tier:       z.enum(['short', 'long', 'entity', 'user']).default('short').optional()
+    write_mode: z.enum(['upsert', 'overwrite']).optional().meta({ default: 'upsert' }),
+    tier:       z.enum(['short', 'long', 'entity', 'user']).optional().meta({ default: 'short' })
       .describe('CrewAI memory tier. short=ChromaDB, long=SQLite, entity=facts, user=prefs. Other adapters map to nearest equivalent.'),
   })
 
@@ -301,7 +302,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     type:         z.literal('registered_node'),
     node_id:      z.string().min(1),
     node_version: z.number().int().positive(),
-    config:       z.record(z.unknown()).optional(),
+    config:       z.record(z.string(), z.unknown()).optional(),
     input_map:    InputMapping.optional()
       .describe('Maps node input fields to state references ($.state.<key>).'),
     output_map:   OutputMapping.optional()
@@ -314,7 +315,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     id:           z.string().min(1),
     node_id:      z.string().min(1),
     node_version: z.number().int().positive(),
-    config:       z.record(z.unknown()).optional(),
+    config:       z.record(z.string(), z.unknown()).optional(),
     input_map:    InputMapping.optional()
       .describe('Maps node input fields to $.item…, $.steps.<earlier step id>… or $.state.<key>.'),
   })
@@ -348,8 +349,8 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     model:             z.string().optional(),
     tools:             z.array(z.string()).optional(),
     memory_config:     MemoryConfig.optional(),
-    max_iter:          z.number().int().default(10).optional(),
-    allow_delegation:  z.boolean().default(false).optional(),
+    max_iter:          z.number().int().optional().meta({ default: 10 }),
+    allow_delegation:  z.boolean().optional().meta({ default: false }),
   }).describe('Named agent persona. Referenced by agent_role nodes. CrewAI: Agent(). LG: synthesised sub-graph. MA: new Agent(). MS: ChatCompletionAgent.')
 
   // ---------------------------------------------------------------------------
@@ -360,14 +361,13 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     agent_ref:         z.string(),
     task_description:  z.string(),
     expected_output:   z.string().optional(),
-    async_execution:   z.boolean().default(false).optional(),
+    async_execution:   z.boolean().optional().meta({ default: false }),
     output_field:      z.string().optional(),
     structured_output: StructuredOutput.optional(),
     // Q28: agent memory isolation
     memory_access: z
       .enum(['isolated', 'shared'])
-      .default('isolated')
-      .optional()
+      .optional().meta({ default: 'isolated' })
       .describe(
         'isolated (default): agent memory is private; only the structured result written to output_field crosses into parent flow state. ' +
         'shared: agent reads/writes a named store also accessible to the parent flow, declared via memory_store_id. ' +
@@ -380,8 +380,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     // Q29: per-tool human approval gate inside agent loop
     tool_approval: z
       .enum(['auto', 'human'])
-      .default('auto')
-      .optional()
+      .optional().meta({ default: 'auto' })
       .describe(
         'auto (default): agent executes all tool calls without pausing. ' +
         'human: adapter synthesises an approval gate before each tool call, reusing the shared HITL checkpoint/resume mechanism (same as hitl_breakpoint). ' +
@@ -398,11 +397,11 @@ export function defineSchemas({ strict }: { strict: boolean }) {
 
   const AgentDebateNodeConfig = refined(z.object({
     agents:                    z.array(z.string()).min(2),
-    max_rounds:                z.number().int().default(10).optional(),
+    max_rounds:                z.number().int().optional().meta({ default: 10 }),
     termination_condition:     Condition.optional(),
-    speaker_selection:         z.enum(['auto', 'round_robin', 'custom']).default('auto').optional(),
+    speaker_selection:         z.enum(['auto', 'round_robin', 'custom']).optional().meta({ default: 'auto' }),
     speaker_selection_fn_ref:  NpmOrLocalRef.optional(),
-    allow_repeat_speaker:      z.boolean().default(true).optional(),
+    allow_repeat_speaker:      z.boolean().optional().meta({ default: true }),
     output_field:              z.string().optional(),
   }),
       [(c) => c.speaker_selection !== 'custom' || !!c.speaker_selection_fn_ref, { message: 'speaker_selection_fn_ref required when speaker_selection is "custom"', path: ['speaker_selection_fn_ref'] }],
@@ -419,16 +418,16 @@ export function defineSchemas({ strict }: { strict: boolean }) {
   // ---------------------------------------------------------------------------
 
   const HarnessNodeBase = NodeBase.extend({
-    harness_config: z.record(z.unknown()).optional(),
+    harness_config: z.record(z.string(), z.unknown()).optional(),
   })
 
   // Phase 10: full harness_config shapes for all canvas node types
 
   const WorldModelNodeConfig = z.object({
-    display_mode: z.enum(['summary', 'expanded']).default('summary').optional(),
-    show_observations: z.boolean().default(false).optional(),
-    show_contradictions: z.boolean().default(true).optional(),
-    max_beliefs_shown: z.number().int().min(1).default(10).optional(),
+    display_mode: z.enum(['summary', 'expanded']).optional().meta({ default: 'summary' }),
+    show_observations: z.boolean().optional().meta({ default: false }),
+    show_contradictions: z.boolean().optional().meta({ default: true }),
+    max_beliefs_shown: z.number().int().min(1).optional().meta({ default: 10 }),
   })
   const WorldModelNode = NodeBase.extend({
     type: z.literal('world_model'),
@@ -436,8 +435,8 @@ export function defineSchemas({ strict }: { strict: boolean }) {
   })
 
   const HypothesisSetNodeConfig = z.object({
-    show_eliminated: z.boolean().default(false).optional(),
-    max_hypotheses_shown: z.number().int().min(1).default(5).optional(),
+    show_eliminated: z.boolean().optional().meta({ default: false }),
+    max_hypotheses_shown: z.number().int().min(1).optional().meta({ default: 5 }),
   })
   const HypothesisSetNode = NodeBase.extend({
     type: z.literal('hypothesis_set'),
@@ -472,8 +471,8 @@ export function defineSchemas({ strict }: { strict: boolean }) {
   })
 
   const ControlStateNodeConfig = z.object({
-    show_block_mask: z.boolean().default(true).optional(),
-    show_notes: z.boolean().default(false).optional(),
+    show_block_mask: z.boolean().optional().meta({ default: true }),
+    show_notes: z.boolean().optional().meta({ default: false }),
   })
   const ControlStateNode = NodeBase.extend({
     type: z.literal('control_state'),
@@ -481,9 +480,9 @@ export function defineSchemas({ strict }: { strict: boolean }) {
   })
 
   const TaskGraphNodeConfig = z.object({
-    show_write_domains: z.boolean().default(false).optional(),
-    show_abstraction_level: z.boolean().default(false).optional(),
-    max_tasks_shown: z.number().int().min(1).default(20).optional(),
+    show_write_domains: z.boolean().optional().meta({ default: false }),
+    show_abstraction_level: z.boolean().optional().meta({ default: false }),
+    max_tasks_shown: z.number().int().min(1).optional().meta({ default: 20 }),
   })
   const TaskGraphNode = NodeBase.extend({
     type: z.literal('task_graph_node'),
@@ -497,7 +496,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
   const VerificationGateNodeConfig = z.object({
     result_key: z.string().optional(),
     enabled_layers: z.array(z.enum(VERIFICATION_LAYER_NAMES)).optional(),
-    require_adversarial_on_high_risk: z.boolean().default(true).optional(),
+    require_adversarial_on_high_risk: z.boolean().optional().meta({ default: true }),
   })
   const VerificationGateNode = NodeBase.extend({
     type: z.literal('verification_gate'),
@@ -510,7 +509,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
   ] as const
   const RecoveryNodeConfig = z.object({
     strategy_order_override: z.array(z.enum(RECOVERY_STRATEGY_NAMES)).optional(),
-    show_pattern_confidence: z.boolean().default(true).optional(),
+    show_pattern_confidence: z.boolean().optional().meta({ default: true }),
     read_only:                z.boolean().optional()
       .describe('When true, the adapter skips writing this node\'s output back into state (monitor-only node).'),
   })
@@ -520,9 +519,9 @@ export function defineSchemas({ strict }: { strict: boolean }) {
   })
 
   const EvidenceStoreNodeConfig = z.object({
-    show_envelopes: z.boolean().default(true).optional(),
-    show_manifest: z.boolean().default(true).optional(),
-    max_evidence_shown: z.number().int().min(1).default(20).optional(),
+    show_envelopes: z.boolean().optional().meta({ default: true }),
+    show_manifest: z.boolean().optional().meta({ default: true }),
+    max_evidence_shown: z.number().int().min(1).optional().meta({ default: 20 }),
   })
   const EvidenceStoreNode = NodeBase.extend({
     type: z.literal('evidence_store_node'),
@@ -530,8 +529,8 @@ export function defineSchemas({ strict }: { strict: boolean }) {
   })
 
   const ExperienceStoreNodeConfig = z.object({
-    show_weights_heatmap: z.boolean().default(true).optional(),
-    show_run_count: z.boolean().default(true).optional(),
+    show_weights_heatmap: z.boolean().optional().meta({ default: true }),
+    show_run_count: z.boolean().optional().meta({ default: true }),
   })
   const ExperienceStoreNode = NodeBase.extend({
     type: z.literal('experience_store_node'),
@@ -539,9 +538,9 @@ export function defineSchemas({ strict }: { strict: boolean }) {
   })
 
   const ReviewerPassNodeConfig = z.object({
-    show_adversarial_prior: z.boolean().default(true).optional(),
-    show_findings_detail: z.boolean().default(true).optional(),
-    show_reopened_tasks: z.boolean().default(true).optional(),
+    show_adversarial_prior: z.boolean().optional().meta({ default: true }),
+    show_findings_detail: z.boolean().optional().meta({ default: true }),
+    show_reopened_tasks: z.boolean().optional().meta({ default: true }),
   })
   const ReviewerPassNode = NodeBase.extend({
     type: z.literal('reviewer_pass'),
@@ -550,8 +549,8 @@ export function defineSchemas({ strict }: { strict: boolean }) {
 
   const ProcessConceptNodeConfig = z.object({
     concept_id: z.string().min(1),
-    show_steps: z.boolean().default(true).optional(),
-    show_success_criteria: z.boolean().default(false).optional(),
+    show_steps: z.boolean().optional().meta({ default: true }),
+    show_success_criteria: z.boolean().optional().meta({ default: false }),
   })
   const ProcessConceptNode = NodeBase.extend({
     type: z.literal('process_concept'),
@@ -587,7 +586,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
   // A discriminated union gives better errors; the strict members carry rules, which it cannot hold.
   const Node = (strict
     ? z.union(nodeMembers)
-    : z.discriminatedUnion('type', [...nodeMembers])) as unknown as z.ZodDiscriminatedUnion<'type', [...{ -readonly [K in keyof typeof nodeMembers]: (typeof nodeMembers)[K] }]>
+    : z.discriminatedUnion('type', [...nodeMembers])) as unknown as z.ZodDiscriminatedUnion<[...{ -readonly [K in keyof typeof nodeMembers]: (typeof nodeMembers)[K] }], 'type'>
 
   // ---------------------------------------------------------------------------
   // Harness node discriminated union (13 stubs — require harness_meta.enabled: true)
@@ -649,12 +648,12 @@ export function defineSchemas({ strict }: { strict: boolean }) {
   const ToolDef = refined(z
     .object({
       tool_ref:     NpmOrLocalRef,
-      source:       z.enum(['npm', 'local', 'mcp']).default('npm').optional(),
+      source:       z.enum(['npm', 'local', 'mcp']).optional().meta({ default: 'npm' }),
       mcp_server_url: z.string().url().optional()
         .describe('Required when source is "mcp". Must always reference an environment variable — never hardcoded in the spec. MA: native. LG: langchain-mcp-adapters. MS: custom KernelFunction wrapper. CR: BaseTool bridge adapter (RFC open).'),
       description:  z.string().optional(),
-      input_schema: z.record(z.unknown()).optional(),
-      output_schema: z.record(z.unknown()).optional(),
+      input_schema: z.record(z.string(), z.unknown()).optional(),
+      output_schema: z.record(z.string(), z.unknown()).optional(),
     }),
       [(t) => t.source !== 'mcp' || !!t.mcp_server_url, { message: 'mcp_server_url is required when source is "mcp"', path: ['mcp_server_url'] }],
     )
@@ -668,15 +667,13 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     description:     z.string().optional(),
     backend: z
       .enum(['in_memory', 'postgres', 'sqlite', 'redis', 'upstash', 'qdrant', 'pinecone', 'azure_ai_search'])
-      .default('in_memory')
-      .optional(),
+      .optional().meta({ default: 'in_memory' }),
     connection_env:  z.string().optional(),
     embedding_model: z.string().optional(),
     dimensions:      z.number().int().optional(),
     scope: z
       .enum(['thread', 'resource', 'global'])
-      .default('thread')
-      .optional(),
+      .optional().meta({ default: 'thread' }),
     // Q33: optional namespace for vector store partitioning
     namespace: z
       .string()
@@ -706,8 +703,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     enabled: z.boolean().default(false),
     backend: z
       .enum(['in_memory', 'sqlite', 'postgres', 'redis', 'dapr', 'orleans'])
-      .default('in_memory')
-      .optional(),
+      .optional().meta({ default: 'in_memory' }),
     connection_env: z.string().optional(),
     namespace:      z.string().optional(),
   })
@@ -716,8 +712,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     enabled: z.boolean().default(false),
     mode: z
       .enum(['updates', 'tokens', 'debug'])
-      .default('updates')
-      .optional()
+      .optional().meta({ default: 'updates' })
       .describe('updates: all runtimes. tokens: all runtimes. debug: LG only.'),
   })
 
@@ -728,7 +723,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
       .optional(),
     project:        z.string().optional(),
     endpoint_env:   z.string().optional(),
-    trace_all_nodes: z.boolean().default(true).optional(),
+    trace_all_nodes: z.boolean().optional().meta({ default: true }),
   })
 
   // ---------------------------------------------------------------------------
@@ -745,9 +740,9 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     enabled:             z.boolean().default(false),
     agent_name:          z.string().optional(),
     agent_description:   z.string().optional(),
-    version:             z.string().default('1.0.0').optional(),
+    version:             z.string().optional().meta({ default: '1.0.0' }),
     capabilities:        z.array(z.enum(['streaming', 'pushNotifications', 'stateTransitionHistory'])).optional(),
-    authentication:      z.enum(['api_key', 'oauth2', 'none']).default('api_key').optional(),
+    authentication:      z.enum(['api_key', 'oauth2', 'none']).optional().meta({ default: 'api_key' }),
     input_schema_ref:    z.string().optional(),
     output_schema_ref:   z.string().optional(),
     skills:              z.array(A2ASkill).optional(),
@@ -761,7 +756,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     checkpoint:          CheckpointConfig.optional(),
     streaming:           StreamingConfig.optional(),
     telemetry:           TelemetryConfig.optional(),
-    process_type:        z.enum(['sequential', 'hierarchical', 'consensual']).default('sequential').optional()
+    process_type:        z.enum(['sequential', 'hierarchical', 'consensual']).optional().meta({ default: 'sequential' })
       .describe('CrewAI: Crew(process=). Other adapters ignore. hierarchical requires manager_agent_ref.'),
     manager_agent_ref:   z.string().optional()
       .describe('agents[] entry ID for hierarchical process manager. CrewAI only; required when process_type is hierarchical.'),
@@ -800,8 +795,8 @@ export function defineSchemas({ strict }: { strict: boolean }) {
       agents:         z.array(AgentDef).optional(),
       nodes:          z.array(AnyNode).min(strict ? 2 : 1),
       edges:          z.array(Edge),
-      tools:          z.record(ToolDef).optional(),
-      memory_stores:  z.record(MemoryStoreDef).optional(),
+      tools:          z.record(z.string(), ToolDef).optional(),
+      memory_stores:  z.record(z.string(), MemoryStoreDef).optional(),
       model_defaults: ModelDefaults.optional(),
       flow_config:    FlowConfig.optional(),
       harness_meta:   HarnessMeta.optional(),

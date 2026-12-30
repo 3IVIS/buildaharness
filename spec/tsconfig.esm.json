@@ -19,7 +19,8 @@
     "support-matrix.ts",
     "design.ts",
     "design-schema.ts",
-    "design-validate.ts"
+    "design-validate.ts",
+    "json-schema.ts"
   ],
   "exclude": [
     "dist",

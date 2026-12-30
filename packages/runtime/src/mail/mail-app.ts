@@ -63,7 +63,7 @@ export const EMAIL_ACTION_INPUTS = {
   }),
   undoMoves: z.object({ actionIds: z.array(z.string()) }),
   /** One organising change (move, label, archive, mark read, flag, snooze) asked for by a person. Several messages wait for a decision. */
-  organise: z.object({ tool: z.enum(MAIL_ORGANISE_TOOL_NAMES), args: z.record(z.unknown()) }),
+  organise: z.object({ tool: z.enum(MAIL_ORGANISE_TOOL_NAMES), args: z.record(z.string(), z.unknown()) }),
   /** Undo one organising change, or the newest not yet undone. */
   undoChange: z.object({ actionId: z.string().optional() }),
 }

@@ -35,7 +35,7 @@ export type SiblingRelation = NonNullable<Task['relation_to_siblings']>
 
 export const TaskGraphSchema = z.object({
   tasks: z.array(TaskSchema),
-  conflict_probability_cache: z.record(z.number()),
+  conflict_probability_cache: z.record(z.string(), z.number()),
   changed: z.boolean(),
 })
 export type TaskGraphData = z.infer<typeof TaskGraphSchema>

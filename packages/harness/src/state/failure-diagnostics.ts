@@ -15,7 +15,7 @@ export const FailureRecordSchema = z.object({
   timestamp: z.string(),
   failure_class: z.string(),
   description: z.string(),
-  context: z.record(z.unknown()),
+  context: z.record(z.string(), z.unknown()),
 })
 export type FailureRecord = z.infer<typeof FailureRecordSchema>
 
@@ -111,7 +111,7 @@ export const FailureDiagnosticsSchema = z.object({
   failure_history: z.array(FailureRecordSchema),
   failure_mode_library_data: z.object({
     entries: z.array(FailureModeEntrySchema),
-    class_priors: z.record(z.number()),
+    class_priors: z.record(z.string(), z.number()),
   }),
 })
 export type FailureDiagnosticsData = z.infer<typeof FailureDiagnosticsSchema>

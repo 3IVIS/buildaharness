@@ -1007,7 +1007,7 @@ describe.skipIf(problem)('a damaged record is refused when a text is read, with 
     snap.meta.claims[0].kind = 'rumour'
     const files = { ...fixtureFolder(), 'versions/0001.json': JSON.stringify(snap) }
     const a = aLoad(files)
-    expect(a.reason).toBe("versions/0001.json: The metadata file is damaged at claims.0.kind: Invalid enum value. Expected 'factual' | 'opinion' | 'framing', received 'rumour'.")
+    expect(a.reason).toBe("versions/0001.json: The metadata file is damaged at claims.0.kind: Invalid option: expected one of \"factual\"|\"opinion\"|\"framing\".")
     expect(gLoad(files)).toEqual(a)
   })
 
@@ -1061,7 +1061,7 @@ describe.skipIf(problem)('a damaged record is refused when a text is read, with 
     // the words of the refusal are the design's (`texts.unreadable`: "Article {id} could not be read: {reason}"), and the reason of the stored format is equal
     expect(outcomes[1]).toEqual(outcomes[0])
     expect((outcomes[0] as { reason: string }).reason).toMatch(/^Article a-1a2b3c4d could not be read: /)
-    expect(JSON.stringify(outcomes[0])).toContain("damaged at sources.0.trust: Invalid enum value. Expected 'normal' | 'lower', received 'maybe'.")
+    expect(JSON.stringify(outcomes[0])).toContain('damaged at sources.0.trust: Invalid option: expected one of \\"normal\\"|\\"lower\\".')
   })
 })
 

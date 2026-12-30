@@ -181,7 +181,7 @@ export type FlowSpec = z.infer<typeof FlowSpec>
 /**
  * Parse and validate a raw JSON object against the FlowSpec v0.2.0 schema.
  */
-export function parseFlowSpec(raw: unknown): z.SafeParseReturnType<unknown, FlowSpec> {
+export function parseFlowSpec(raw: unknown): z.ZodSafeParseResult<FlowSpec> {
   return FlowSpec.safeParse(raw)
 }
 

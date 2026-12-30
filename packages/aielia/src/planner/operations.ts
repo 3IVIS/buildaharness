@@ -9,7 +9,7 @@ import { DaySchema, DurationSchema, LagSchema, WORKPLAN_DEPENDENCY, WorkplanStat
 import type { Workplan, WorkplanLink, WorkplanStatus, WorkplanTask } from './model.js'
 
 const id = z.string().min(1)
-const clearable = <T extends z.ZodTypeAny>(schema: T) => schema.nullable().optional()
+const clearable = <T extends z.ZodType>(schema: T) => schema.nullable().optional()
 
 const taskFields = {
   title: z.string().optional(),

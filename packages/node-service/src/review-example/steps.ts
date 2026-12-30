@@ -8,7 +8,7 @@ const documents: DocumentsPort = {
   judged: new Map(),
 }
 
-type Context = { config?: object }
+type Context = { config?: Record<string, never> }
 const ports = () => ({ documents }) as never
 
 export const docs_select = (input: object, { config = {} }: Context = {}) => select(input as never, { ports: ports(), config })
