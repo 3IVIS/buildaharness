@@ -3,18 +3,28 @@
  * Flow   : compiler-condition-chains  (compiler-condition-chains)
  * Nodes  : 9  |  Edges: 11
  *
- * Install: npm install @mastra/core@^0.10.0 @ai-sdk/openai zod
+ * Install: npm install @mastra/core@^1.91.0 ai @ai-sdk/openai zod
  * Run    : npx mastra dev
  */
 
 import { createOpenAI } from '@ai-sdk/openai'
-import { generateText, generateObject } from 'ai'
+import { generateText, generateObject, wrapLanguageModel, defaultSettingsMiddleware } from 'ai'
 import { z } from 'zod'
 
 // Routes to Ollama (or any OpenAI-compatible endpoint) when OPENAI_BASE_URL is set.
-const _openaiProvider = createOpenAI({
+const _openai = createOpenAI({
   baseURL: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
   apiKey: process.env.OPENAI_API_KEY || 'ollama',
+})
+// OpenAI's own ids from gpt-5.1 on keep a temperature only with reasoning switched off; another server takes the plain
+// request, whatever its model is called.
+const _isOpenAI = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/').startsWith('https://api.openai.com/')
+const _openaiOptions = (model) => !_isOpenAI ? { forceReasoning: false }
+  : /^gpt-(5\.\d|[6-9])/.test(model) ? { reasoningEffort: 'none' } : {}
+// chat completions, which Ollama and other compatible servers speak; the provider's default is OpenAI's Responses API
+const _openaiProvider = (model) => wrapLanguageModel({
+  model: _openai.chat(model),
+  middleware: defaultSettingsMiddleware({ settings: { providerOptions: { openai: _openaiOptions(model) } } }),
 })
 
 // ─── Steps ──────────────────────────────────────────────────────────────────
@@ -27,7 +37,7 @@ const aStep = createStep({
   answer: z.string().optional(),
   other: z.string().optional(),
 }).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const _state = { ...inputData }
     const { text } = await generateText({
@@ -35,7 +45,7 @@ const aStep = createStep({
       system: "Answer briefly.",
       prompt: `A`,
       temperature: 0.7,
-      maxTokens: 512,
+      maxOutputTokens: 512,
     })
     return { ..._state, answer: text }
   },
@@ -49,7 +59,7 @@ const bStep = createStep({
   answer: z.string().optional(),
   other: z.string().optional(),
 }).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const _state = { ...inputData }
     const { text } = await generateText({
@@ -57,7 +67,7 @@ const bStep = createStep({
       system: "Answer briefly.",
       prompt: `B`,
       temperature: 0.7,
-      maxTokens: 512,
+      maxOutputTokens: 512,
     })
     return { ..._state, answer: text }
   },
@@ -71,7 +81,7 @@ const cStep = createStep({
   answer: z.string().optional(),
   other: z.string().optional(),
 }).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const _state = { ...inputData }
     const { text } = await generateText({
@@ -79,7 +89,7 @@ const cStep = createStep({
       system: "Answer briefly.",
       prompt: `C`,
       temperature: 0.7,
-      maxTokens: 512,
+      maxOutputTokens: 512,
     })
     return { ..._state, answer: text }
   },
@@ -93,7 +103,7 @@ const dStep = createStep({
   answer: z.string().optional(),
   other: z.string().optional(),
 }).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const _state = { ...inputData }
     const { text } = await generateText({
@@ -101,7 +111,7 @@ const dStep = createStep({
       system: "Answer briefly.",
       prompt: `D`,
       temperature: 0.7,
-      maxTokens: 512,
+      maxOutputTokens: 512,
     })
     return { ..._state, answer: text }
   },
@@ -115,7 +125,7 @@ const tailStep = createStep({
   answer: z.string().optional(),
   other: z.string().optional(),
 }).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const _state = { ...inputData }
     const { text } = await generateText({
@@ -123,7 +133,7 @@ const tailStep = createStep({
       system: "Answer briefly.",
       prompt: `TAIL`,
       temperature: 0.7,
-      maxTokens: 512,
+      maxOutputTokens: 512,
     })
     return { ..._state, answer: text }
   },
@@ -143,24 +153,24 @@ const _took = (getStepResult, id, pick, target) => {
 const _passOn = (id) => createStep({
   id,
   description: "Not on the taken path",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => inputData ?? {},
 })
 // .branch() and .parallel() deliver { [step id]: output }
 const _merge = (id) => createStep({
   id,
   description: "Merge the state",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => Object.assign({}, ...Object.values(inputData ?? {})),
 })
 
 const firstStep = createStep({
   id: "first",
   description: "first",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => inputData ?? {},
 })
 // the first branch that holds, else the default
@@ -177,8 +187,8 @@ const _bf_aStep = _merge("_bf_a")
 const secondStep = createStep({
   id: "second",
   description: "second",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => inputData ?? {},
 })
 // the first branch that holds, else the default
@@ -217,12 +227,13 @@ const _bf_tailStep = _merge("_bf_tail")
 // ─── Workflow ─────────────────────────────────────────────────────────────────
 
 export const compilerConditionChainsWorkflow = createWorkflow({
-  name: "compiler-condition-chains",
-  triggerSchema: z.object({
+  id: "compiler-condition-chains",
+  inputSchema: z.object({
   message: z.string(),
   answer: z.string().optional(),
   other: z.string().optional(),
-}),
+}).passthrough(),
+  outputSchema: z.record(z.string(), z.unknown()),
 })
 
 compilerConditionChainsWorkflow

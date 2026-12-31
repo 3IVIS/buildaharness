@@ -3,18 +3,28 @@
  * Flow   : node-tool-invoke  (node-tool-invoke)
  * Nodes  : 3  |  Edges: 2
  *
- * Install: npm install @mastra/core@^0.10.0 @ai-sdk/openai zod
+ * Install: npm install @mastra/core@^1.91.0 ai @ai-sdk/openai zod
  * Run    : npx mastra dev
  */
 
 import { createOpenAI } from '@ai-sdk/openai'
-import { generateText, generateObject } from 'ai'
+import { generateText, generateObject, wrapLanguageModel, defaultSettingsMiddleware } from 'ai'
 import { z } from 'zod'
 
 // Routes to Ollama (or any OpenAI-compatible endpoint) when OPENAI_BASE_URL is set.
-const _openaiProvider = createOpenAI({
+const _openai = createOpenAI({
   baseURL: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
   apiKey: process.env.OPENAI_API_KEY || 'ollama',
+})
+// OpenAI's own ids from gpt-5.1 on keep a temperature only with reasoning switched off; another server takes the plain
+// request, whatever its model is called.
+const _isOpenAI = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/').startsWith('https://api.openai.com/')
+const _openaiOptions = (model) => !_isOpenAI ? { forceReasoning: false }
+  : /^gpt-(5\.\d|[6-9])/.test(model) ? { reasoningEffort: 'none' } : {}
+// chat completions, which Ollama and other compatible servers speak; the provider's default is OpenAI's Responses API
+const _openaiProvider = (model) => wrapLanguageModel({
+  model: _openai.chat(model),
+  middleware: defaultSettingsMiddleware({ settings: { providerOptions: { openai: _openaiOptions(model) } } }),
 })
 
 // ─── Tool stubs ──────────────────────────────────────────────────────────────
@@ -37,7 +47,7 @@ const callToolStep = createStep({
   id: "call_tool",
   description: "call_tool",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // Invoke tool 'echo'
     const _state = { ...inputData }
@@ -50,11 +60,12 @@ const callToolStep = createStep({
 // ─── Workflow ─────────────────────────────────────────────────────────────────
 
 export const nodeToolInvokeWorkflow = createWorkflow({
-  name: "node-tool-invoke",
-  triggerSchema: z.object({
+  id: "node-tool-invoke",
+  inputSchema: z.object({
   message: z.string(),
   tool_result: z.string().optional(),
-}),
+}).passthrough(),
+  outputSchema: z.record(z.string(), z.unknown()),
 })
 
 nodeToolInvokeWorkflow

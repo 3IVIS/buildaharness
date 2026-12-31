@@ -237,7 +237,7 @@ def test_spec_values_are_never_written_as_code(tmp_path: Path) -> None:
         "const createStep = () => ({}); const createWorkflow = () => { const w = new Proxy({}, "
         "{ get: () => () => w }); return w }\n"
         + "\n".join(line for line in code.split("\n") if not line.startswith("import ")).replace(
-            "const _openaiProvider = createOpenAI(", "const _openaiProvider = ("
+            "const _openai = createOpenAI(", "const _openai = ("
         )
         + "\nif (globalThis.__pwned__) process.exit(3)\n"
     )
@@ -250,7 +250,7 @@ def test_spec_values_are_never_written_as_code(tmp_path: Path) -> None:
 def test_a_numeric_setting_that_is_null_uses_the_default(tmp_path: Path) -> None:
     nodes = [{"id": "ask", "type": "llm_call", "model_params": {"temperature": None, "max_tokens": None}}]
     code, _ = compile_mastra(flow(nodes))
-    assert "temperature: 0.7" in code and "maxTokens: 512" in code
+    assert "temperature: 0.7" in code and "maxOutputTokens: 512" in code
     parses(code, tmp_path)
 
 

@@ -3,18 +3,28 @@
  * Flow   : node-transform  (node-transform)
  * Nodes  : 4  |  Edges: 3
  *
- * Install: npm install @mastra/core@^0.10.0 @ai-sdk/openai zod
+ * Install: npm install @mastra/core@^1.91.0 ai @ai-sdk/openai zod
  * Run    : npx mastra dev
  */
 
 import { createOpenAI } from '@ai-sdk/openai'
-import { generateText, generateObject } from 'ai'
+import { generateText, generateObject, wrapLanguageModel, defaultSettingsMiddleware } from 'ai'
 import { z } from 'zod'
 
 // Routes to Ollama (or any OpenAI-compatible endpoint) when OPENAI_BASE_URL is set.
-const _openaiProvider = createOpenAI({
+const _openai = createOpenAI({
   baseURL: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
   apiKey: process.env.OPENAI_API_KEY || 'ollama',
+})
+// OpenAI's own ids from gpt-5.1 on keep a temperature only with reasoning switched off; another server takes the plain
+// request, whatever its model is called.
+const _isOpenAI = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/').startsWith('https://api.openai.com/')
+const _openaiOptions = (model) => !_isOpenAI ? { forceReasoning: false }
+  : /^gpt-(5\.\d|[6-9])/.test(model) ? { reasoningEffort: 'none' } : {}
+// chat completions, which Ollama and other compatible servers speak; the provider's default is OpenAI's Responses API
+const _openaiProvider = (model) => wrapLanguageModel({
+  model: _openai.chat(model),
+  middleware: defaultSettingsMiddleware({ settings: { providerOptions: { openai: _openaiOptions(model) } } }),
 })
 
 // ─── Steps ──────────────────────────────────────────────────────────────────
@@ -23,7 +33,7 @@ const copyStep = createStep({
   id: "copy",
   description: "copy",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const state = inputData ?? {}
     const out = {}
@@ -40,7 +50,7 @@ const askStep = createStep({
   copied: z.string().optional(),
   answer: z.string().optional(),
 }).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const _state = { ...inputData }
     const { text } = await generateText({
@@ -48,7 +58,7 @@ const askStep = createStep({
       system: "Answer briefly.",
       prompt: `COPY=${String(_state?.["copied"] ?? '')}`,
       temperature: 0.7,
-      maxTokens: 512,
+      maxOutputTokens: 512,
     })
     return { ..._state, answer: text }
   },
@@ -58,12 +68,13 @@ const askStep = createStep({
 // ─── Workflow ─────────────────────────────────────────────────────────────────
 
 export const nodeTransformWorkflow = createWorkflow({
-  name: "node-transform",
-  triggerSchema: z.object({
+  id: "node-transform",
+  inputSchema: z.object({
   message: z.string(),
   copied: z.string().optional(),
   answer: z.string().optional(),
-}),
+}).passthrough(),
+  outputSchema: z.record(z.string(), z.unknown()),
 })
 
 nodeTransformWorkflow

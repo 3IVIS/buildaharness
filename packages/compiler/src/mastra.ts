@@ -15,7 +15,7 @@ import type { CompileResult, RawSpec } from './types.js'
 type Node = any
 
 export const ADAPTER_VERSION = '0.1.0'
-export const MASTRA_PKG = '@mastra/core@^0.10.0'
+export const MASTRA_PKG = '@mastra/core@^1.91.0'
 
 /** A node, tool or agent id as a camelCase TypeScript identifier. Different ids can give the same one. */
 export function safeId(id: string): string {
@@ -212,7 +212,7 @@ const ZOD_TYPES: Record<string, string> = {
   number: 'z.number()',
   integer: 'z.number().int()',
   boolean: 'z.boolean()',
-  object: 'z.record(z.unknown())',
+  object: 'z.record(z.string(), z.unknown())',
   array: 'z.array(z.unknown())',
   null: 'z.null()',
 }
@@ -269,8 +269,8 @@ function harnessStep(node: Node, vid: string): string {
 const ${vid}Step = createStep({
   id: ${dumps(nid)},
   description: ${dumps(`Harness: ${desc}`)},
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => {
     // Pass the full state through unchanged — harness state is maintained
     // server-side; the adapter updates it via the harness Python layer.
@@ -298,16 +298,16 @@ const _took = (getStepResult, id, pick, target) => {
 const _passOn = (id) => createStep({
   id,
   description: "Not on the taken path",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => inputData ?? {},
 })
 // .branch() and .parallel() deliver { [step id]: output }
 const _merge = (id) => createStep({
   id,
   description: "Merge the state",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => Object.assign({}, ...Object.values(inputData ?? {})),
 })
 `
@@ -323,8 +323,8 @@ function routeStep(node: Node, vid: string, targets: Map<string, unknown>): stri
   return `const ${vid}Step = createStep({
   id: ${dumps(node.id)},
   description: ${dumps(get(node, 'label', node.id))},
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => inputData ?? {},
 })
 // the first branch that holds, else the default
@@ -344,18 +344,28 @@ function header(spec: RawSpec): string {
  * Flow   : ${note(name)}  (${note(fid)})
  * Nodes  : ${nc}  |  Edges: ${ec}
  *
- * Install: npm install ${MASTRA_PKG} @ai-sdk/openai zod
+ * Install: npm install ${MASTRA_PKG} ai @ai-sdk/openai zod
  * Run    : npx mastra dev
  */
 
 import { createOpenAI } from '@ai-sdk/openai'
-import { generateText, generateObject } from 'ai'
+import { generateText, generateObject, wrapLanguageModel, defaultSettingsMiddleware } from 'ai'
 import { z } from 'zod'
 
 // Routes to Ollama (or any OpenAI-compatible endpoint) when OPENAI_BASE_URL is set.
-const _openaiProvider = createOpenAI({
+const _openai = createOpenAI({
   baseURL: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
   apiKey: process.env.OPENAI_API_KEY || 'ollama',
+})
+// OpenAI's own ids from gpt-5.1 on keep a temperature only with reasoning switched off; another server takes the plain
+// request, whatever its model is called.
+const _isOpenAI = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/').startsWith('https://api.openai.com/')
+const _openaiOptions = (model) => !_isOpenAI ? { forceReasoning: false }
+  : /^gpt-(5\\.\\d|[6-9])/.test(model) ? { reasoningEffort: 'none' } : {}
+// chat completions, which Ollama and other compatible servers speak; the provider's default is OpenAI's Responses API
+const _openaiProvider = (model) => wrapLanguageModel({
+  model: _openai.chat(model),
+  middleware: defaultSettingsMiddleware({ settings: { providerOptions: { openai: _openaiOptions(model) } } }),
 })
 `
 }
@@ -430,7 +440,7 @@ const _checkAction = (state, nodeId) => {
 `
 
 const PASSTHROUGH = 'z.object({}).passthrough()'
-const RECORD = 'z.record(z.unknown())'
+const RECORD = 'z.record(z.string(), z.unknown())'
 
 /** A branch condition as JavaScript over a step's input. */
 function jsCondition(cond: Record<string, any>): string {
@@ -506,7 +516,7 @@ ${gate}${body}
       prompt: ${tsPrompt(prompt, '_state')},
       schema: z.object({ ${propertyName(out_key)}: z.unknown() }),
       temperature: ${temp},
-      maxTokens: ${max_tok},
+      maxOutputTokens: ${max_tok},
     })
     return { ..._state, ${propertyName(out_key)}: ${property('object', out_key)} }`
       : `${state_merge}
@@ -515,7 +525,7 @@ ${gate}${body}
       system: ${dumps(sys_p)},
       prompt: ${tsPrompt(prompt, '_state')},
       temperature: ${temp},
-      maxTokens: ${max_tok},
+      maxOutputTokens: ${max_tok},
     })
     return { ..._state, ${propertyName(out_key)}: text }`
     const indented = core_body.trim().split('\n').map((line) => `        ${line}`).join('\n')
@@ -575,7 +585,7 @@ ${merge}
       `  system: ${dumps(system)},`,
       `  prompt: ${user},`,
       `  temperature: ${temperature},`,
-      `  maxTokens: ${maxTokens},`,
+      `  maxOutputTokens: ${maxTokens},`,
       '})',
     ]))
   }
@@ -646,7 +656,7 @@ ${merge}
     const resume_fields = truthy(resume) ? Object.keys(truthy(resume.properties) ? resume.properties : {}) : []
     return wrap(PASSTHROUGH, RECORD, `    // Suspend workflow and wait for human input
     // timeout_seconds: ${timeout_s}
-    // In Mastra ^0.10.x, suspend() signals a pause; the step is re-invoked on
+    // In Mastra, suspend() signals a pause; the step is re-invoked on
     // resume with resumeData set — so we check resumeData first.
     if (resumeData !== undefined && resumeData !== null) {
       return { ...inputData, [${dumps(out_key)}]: resumeData }
@@ -812,7 +822,7 @@ ${merge}
       model: agentModel,
       system: ${system_expr},
       prompt: ${tsPrompt(task_desc, '_state')},
-      maxTokens: 2048,
+      maxOutputTokens: 2048,
     })
     // expected_output: ${dumps(expected)}
     return { ..._state, ${propertyName(out_field)}: text }`)
@@ -872,7 +882,7 @@ ${speakers}
     // Import the compiled workflow and trigger it:
     // const { ${safeId(flow_ref)}Workflow } = await import('${note(flow_ref)}')
     // const run = ${safeId(flow_ref)}Workflow.createRun()
-    // const result = await run.start({ triggerData: inputData })
+    // const result = await run.start({ inputData })
     throw new Error(${JSON.stringify(`Subgraph ${flow_ref} not yet wired — see comment above`)})`)
   }
 
@@ -923,15 +933,17 @@ ${speakers}
 function workflowHead(spec: RawSpec): string[] {
   const name = get(spec, 'name', get(spec, 'id', 'workflow'))
   const state = get<any>(spec, 'state_schema', undefined)
-  const trigger = truthy(state) ? stateSchemaToZod(state) : 'z.object({ input: z.string() })'
+  // passthrough: the workflow validates its input, and must not drop the keys the schema does not name
+  const trigger = truthy(state) ? `${stateSchemaToZod(state)}.passthrough()` : PASSTHROUGH
   const variable = `${safeId(str(get(spec, 'id', 'workflow')))}Workflow`
   return [
     '',
     "// ─── Workflow ─────────────────────────────────────────────────────────────────",
     '',
     `export const ${variable} = createWorkflow({`,
-    `  name: ${dumps(name)},`,
-    `  triggerSchema: ${trigger},`,
+    `  id: ${dumps(name)},`,
+    `  inputSchema: ${trigger},`,
+    `  outputSchema: ${RECORD},`,
     '})',
     '',
     variable,
@@ -1042,8 +1054,8 @@ const _runs = new Map()
 const _flowStep = createStep({
   id: "_flow",
   description: "Run the next step of the flow",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async (ctx) => {
     const run = _runs.get(ctx.runId) ??
       { state: ctx.inputData ?? {}, due: new Set(_entry), counts: new Map(), results: new Map(), paused: null }

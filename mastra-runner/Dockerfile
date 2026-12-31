@@ -11,7 +11,7 @@
 #   docker run -p 8001:8001 -e OPENAI_API_KEY=sk-... buildaharness-mastra-runner
 
 # ── Stage 1: build ────────────────────────────────────────────────────────────
-FROM node:20-slim AS builder
+FROM node:22-slim AS builder
 
 WORKDIR /build
 
@@ -28,7 +28,7 @@ COPY src/ ./src/
 RUN npm run build
 
 # ── Stage 2: runtime ──────────────────────────────────────────────────────────
-FROM node:20-slim AS runtime
+FROM node:22-slim AS runtime
 
 WORKDIR /app
 

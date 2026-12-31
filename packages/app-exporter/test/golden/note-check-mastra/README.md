@@ -21,7 +21,7 @@ export NOTECHECK_FOLDER=/path/to/the/folder
 export OPENAI_API_KEY=...        # and OPENAI_BASE_URL for another endpoint
 ```
 
-Each `mastra/<flow>.mjs` exports its workflow; register it with a `Mastra` instance and run it with `createRunAsync()`. A step that is missing from the steps module fails the flow.
+Each `mastra/<flow>.mjs` exports its workflow; register it with a `Mastra` instance and run it with `createRun()`. A step that is missing from the steps module fails the flow.
 
 Settings the steps read from the environment:
 

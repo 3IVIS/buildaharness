@@ -3,18 +3,28 @@
  * Flow   : node-condition  (node-condition)
  * Nodes  : 5  |  Edges: 5
  *
- * Install: npm install @mastra/core@^0.10.0 @ai-sdk/openai zod
+ * Install: npm install @mastra/core@^1.91.0 ai @ai-sdk/openai zod
  * Run    : npx mastra dev
  */
 
 import { createOpenAI } from '@ai-sdk/openai'
-import { generateText, generateObject } from 'ai'
+import { generateText, generateObject, wrapLanguageModel, defaultSettingsMiddleware } from 'ai'
 import { z } from 'zod'
 
 // Routes to Ollama (or any OpenAI-compatible endpoint) when OPENAI_BASE_URL is set.
-const _openaiProvider = createOpenAI({
+const _openai = createOpenAI({
   baseURL: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
   apiKey: process.env.OPENAI_API_KEY || 'ollama',
+})
+// OpenAI's own ids from gpt-5.1 on keep a temperature only with reasoning switched off; another server takes the plain
+// request, whatever its model is called.
+const _isOpenAI = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/').startsWith('https://api.openai.com/')
+const _openaiOptions = (model) => !_isOpenAI ? { forceReasoning: false }
+  : /^gpt-(5\.\d|[6-9])/.test(model) ? { reasoningEffort: 'none' } : {}
+// chat completions, which Ollama and other compatible servers speak; the provider's default is OpenAI's Responses API
+const _openaiProvider = (model) => wrapLanguageModel({
+  model: _openai.chat(model),
+  middleware: defaultSettingsMiddleware({ settings: { providerOptions: { openai: _openaiOptions(model) } } }),
 })
 
 // ─── Steps ──────────────────────────────────────────────────────────────────
@@ -26,7 +36,7 @@ const aStep = createStep({
   message: z.string(),
   answer: z.string().optional(),
 }).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const _state = { ...inputData }
     const { text } = await generateText({
@@ -34,7 +44,7 @@ const aStep = createStep({
       system: "Answer briefly.",
       prompt: `BRANCH-A`,
       temperature: 0.7,
-      maxTokens: 512,
+      maxOutputTokens: 512,
     })
     return { ..._state, answer: text }
   },
@@ -47,7 +57,7 @@ const bStep = createStep({
   message: z.string(),
   answer: z.string().optional(),
 }).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const _state = { ...inputData }
     const { text } = await generateText({
@@ -55,7 +65,7 @@ const bStep = createStep({
       system: "Answer briefly.",
       prompt: `BRANCH-B`,
       temperature: 0.7,
-      maxTokens: 512,
+      maxOutputTokens: 512,
     })
     return { ..._state, answer: text }
   },
@@ -75,24 +85,24 @@ const _took = (getStepResult, id, pick, target) => {
 const _passOn = (id) => createStep({
   id,
   description: "Not on the taken path",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => inputData ?? {},
 })
 // .branch() and .parallel() deliver { [step id]: output }
 const _merge = (id) => createStep({
   id,
   description: "Merge the state",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => Object.assign({}, ...Object.values(inputData ?? {})),
 })
 
 const routeStep = createStep({
   id: "route",
   description: "route",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => inputData ?? {},
 })
 // the first branch that holds, else the default
@@ -115,11 +125,12 @@ const _bf_bStep = _merge("_bf_b")
 // ─── Workflow ─────────────────────────────────────────────────────────────────
 
 export const nodeConditionWorkflow = createWorkflow({
-  name: "node-condition",
-  triggerSchema: z.object({
+  id: "node-condition",
+  inputSchema: z.object({
   message: z.string(),
   answer: z.string().optional(),
-}),
+}).passthrough(),
+  outputSchema: z.record(z.string(), z.unknown()),
 })
 
 nodeConditionWorkflow
