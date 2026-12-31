@@ -23,6 +23,7 @@ import { localStorageSettings } from './email-settings-store'
 import { AccountSwitches } from './AccountSwitches'
 import { ConnectChooser, type ConnectRoute } from './ConnectChooser'
 import './email.css'
+import { AppOpening } from '../shared-ui/AppOpening'
 import { ImapSignInForm } from './ImapSignInForm'
 import { LocalMailSetup } from './LocalMailSetup'
 import { monitorLog, startEmailMonitor } from './monitor'
@@ -453,7 +454,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   const appSwitch = appSwitchHandler('email', { desktop: (target) => (target === 'chat' ? onClose() : onSwitch?.(target)), desktopApp: true })
 
   if (error) return <div className="write-host email-host write local-setup-page"><div className="local-setup"><h2>Email could not start</h2><p role="alert">Email could not start: {error}</p><div className="local-setup__actions"><button type="button" onClick={onClose}>← Back to chat</button></div></div></div>
-  if (!mailbox) return <div className="write-host email-host"><div className="write-host__bar"><button type="button" onClick={onClose}>← Back to chat</button></div><p>Opening Email…</p>{session.restoring && <p role="status">Reading your mail…</p>}{notice && <p role="alert">{notice}</p>}</div>
+  if (!mailbox) return <AppOpening status={session.restoring ? 'Reading your mail…' : 'Opening Email…'} onBack={onClose}>{notice && <p role="alert">{notice}</p>}</AppOpening>
   if (setup && connect === 'chooser') {
     return (
       <div className="write-host email-host write local-setup-page">
