@@ -1,0 +1,29 @@
+@layer shared, app;
+
+@layer shared {
+  .app-opening { display: flex; flex-direction: column; height: 100dvh; min-height: 0; background: var(--bg); color: var(--text); }
+  .app-opening__bar { min-height: var(--control-h); padding: var(--sp-2) var(--sp-4); }
+  .app-opening__bar button { padding: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); background: transparent; border-color: transparent; color: var(--muted); }
+  .app-opening__body { display: flex; flex: 1; min-height: 0; overflow: hidden; border-top: 1px solid var(--border); }
+  .app-opening__rail { display: none; flex-direction: column; align-items: center; gap: var(--sp-5); width: 56px; padding-top: var(--sp-5); border-right: 1px solid var(--border); }
+  .app-opening__list { flex: 1; min-width: 0; padding: var(--sp-4) var(--sp-5); }
+  .app-opening__page { display: none; flex: 1; min-width: 0; padding: var(--sp-6); background: var(--surface); border-left: 1px solid var(--border); }
+  .app-opening__status { display: flex; align-items: center; gap: var(--sp-4); margin: 0 0 var(--sp-5); color: var(--muted); font-size: var(--fs-sm); }
+  .app-opening__spinner { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid var(--accent-a18); border-top-color: var(--accent); animation: app-opening-spin 0.9s linear infinite; }
+  .app-opening__dot { width: 24px; height: 24px; border-radius: 50%; background: var(--tint-2); }
+  .app-opening__row { padding: var(--sp-4) 0; border-bottom: 1px solid var(--border); }
+  .app-opening__line { display: block; height: 10px; margin: var(--sp-3) 0; border-radius: var(--r-control); background: var(--tint-2); animation: app-opening-pulse 1.6s ease-in-out infinite; }
+  .app-opening__line:first-child { width: 45%; }
+  .app-opening__line:nth-child(2) { width: 85%; }
+  .app-opening__page .app-opening__line:nth-child(n+3) { width: 70%; }
+  .app-opening__row:nth-child(even) .app-opening__line:first-child { width: 30%; }
+  .app-opening__row:nth-child(3n) .app-opening__line:nth-child(2) { width: 65%; }
+  @media (min-width: 640px) { .app-opening__rail { display: flex; } }
+  @media (min-width: 960px) {
+    .app-opening__list { flex: 0 0 340px; }
+    .app-opening__page { display: block; }
+  }
+  @keyframes app-opening-spin { to { transform: rotate(360deg); } }
+  @keyframes app-opening-pulse { 50% { opacity: 0.45; } }
+  @media (prefers-reduced-motion: reduce) { .app-opening__line, .app-opening__spinner { animation: none; } }
+}

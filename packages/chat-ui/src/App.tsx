@@ -171,6 +171,7 @@ import { KeyNotice } from './components/KeyNotice'
 // Loaded when Write is opened, so the chat does not carry it.
 const WriteHost = lazy(() => import('./write/WriteHost'))
 // Email is a third lazy screen, loaded the same way.
+import { AppOpening } from './shared-ui/AppOpening'
 const EmailHost = lazy(() => import('./email/EmailHost'))
 import { isKeyMissing, requiresOwnKey } from './key-gate'
 import { ChatSample } from './sample/ChatSample'
@@ -1687,7 +1688,7 @@ function ChatApp(): React.JSX.Element {
       {(writeShown || writeKept) && (
         <div key="write" style={{ display: writeShown ? 'contents' : 'none' }}>
           <ScreenVisible.Provider value={writeShown}>
-            <Suspense fallback={<p>Opening Write…</p>}><WriteHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} onOpened={() => setWriteKept(true)} /></Suspense>
+            <Suspense fallback={<AppOpening status="Opening Write…" />}><WriteHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} onOpened={() => setWriteKept(true)} /></Suspense>
           </ScreenVisible.Provider>
         </div>
       )}
@@ -1712,7 +1713,7 @@ function ChatApp(): React.JSX.Element {
   if (view === 'write') return withWrite(null)
 
   if (view === 'email') {
-    return withWrite(<Suspense fallback={<p>Opening Email…</p>}><EmailHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} onModel={(m) => saveSettingsOrSay({ model: m })} /></Suspense>)
+    return withWrite(<Suspense fallback={<AppOpening status="Opening Email…" onBack={() => setView('chat')} />}><EmailHost config={config} onClose={() => setView('chat')} onSwitch={(t) => setView(t)} onModel={(m) => saveSettingsOrSay({ model: m })} /></Suspense>)
   }
 
   if (view === 'plan' || view === 'routines') {
