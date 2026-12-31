@@ -5,6 +5,7 @@ import { mailDocument } from './mail-document'
 import { useMailFile } from './MailFile'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { focusIsAdrift } from '../shared-ui/focus-keeper'
+import type { MailTaskRequest } from '@buildaharness/runtime/mail'
 import { TASK_DAYS, SendCoordinator, daysPhrase, dropCorrection, recordCorrection, resultOf, type TodoCorrection, type EmailAppEvent, type FilingMoveReport, type FilingUndoReport, type Folder, type MailboxEmailActions, type MovePlan, type TaskDays, type Message, type ScoredTodo, type SpamView } from '@buildaharness/aielia'
 import type { SampleMailbox } from './sample-mode'
 import { chatModeBox, type SpendMeter } from '@buildaharness/runtime'
@@ -550,15 +551,19 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     const since = getKept(scope, 'historyFrom', () => 0)
     const history = lines.filter((l) => l.id > since).map((l) => ({ from: l.from, text: l.text }))
     setLines((l) => [...l, mine])
+    let asked: MailTaskRequest | undefined
     const controller = new AbortController()
     work.abort = controller
     try {
-      const r = await sample.ask(t, { history, signal: controller.signal, abilities: sample.actions.abilities((open ?? inFolder[0] ?? sample.inbox[0])?.accountId ?? ''), ...(chatMode === 'answer' ? { propose: false } : {}), ...(about ? { open: { messageId: about.id, threadId: about.threadId } } : {}) })
+      const r = await sample.ask(t, { history, signal: controller.signal, ...(canRun ? { tasks: true } : {}), abilities: sample.actions.abilities((open ?? inFolder[0] ?? sample.inbox[0])?.accountId ?? ''), ...(chatMode === 'answer' ? { propose: false } : {}), ...(about ? { open: { messageId: about.id, threadId: about.threadId } } : {}) })
       if (controller.signal.aborted) say('Stopped.')
+      else if (r.task) asked = r.task
       else say(r.reply, allowRead ? (on) => <><p>{r.reply}</p>{on.allowRead}</> : undefined, r.cited, r.proposal)
     } catch (e) {
       say(controller.signal.aborted ? 'Stopped.' : `That could not be answered: ${e instanceof Error ? e.message : String(e)}`)
     } finally { work.abort = undefined; setStopping(false); setBusy(false); idle() }
+    // The same function as the menu item, with the same result screen.
+    if (asked) runTask(asked.name, asked)
   }
 
   const openThread = (tid: string): void => {
@@ -581,7 +586,8 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
       }
     : undefined
   const [lastTask, setLastTask] = useKept<string | undefined>(scope, 'lastTask', () => undefined)
-  const runTask = (value: string): void => {
+  /** `typed`: the task was asked for in words, which are already on screen, possibly with the period named. */
+  const runTask = (value: string, typed?: { days?: TaskDays }): void => {
     // A pick is never dropped without a word.
     if (!canRun) { say('That was not started: there is no model to run it with here. Connect one in Chat’s Settings.'); return }
     const doing = getKept<string | undefined>(scope, 'running', () => undefined)
@@ -589,13 +595,13 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
     if (value === 'draft' && !open) { say('That was not started: open the message to reply to first.'); return }
     setLastTask(value)
     const kind = value
-    const asked = period
+    const asked = typed?.days ?? period
     const downloaded = sample.windowDays
     // The mailbox holds only what was downloaded. A longer period would silently cover less than it says, so say so and use what is there.
     const days = (downloaded !== undefined && asked > downloaded ? [...TASK_DAYS].reverse().find((d) => d <= downloaded) ?? 1 : asked) as TaskDays
     const cut = days !== asked && ['catchup', 'senders', 'filing', 'spam', 'todo'].includes(kind ?? '')
     const task = (what: string, ask: string, fn: () => Promise<void>): void => {
-      youSay(ask)
+      if (!typed) youSay(ask)
       if (cut) say(`Only the last ${daysPhrase(downloaded!)} of this mailbox are downloaded, so this covers the last ${daysPhrase(days)}. To look further back, connect the account again with a longer "Read the last" period. That downloads more mail.`)
       void runWb(what, fn)
     }

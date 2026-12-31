@@ -124,9 +124,33 @@ export interface MailChatContext {
   signal?: AbortSignal
   /** False for "Just answer": the chat then proposes no change. */
   propose?: boolean
+  /** The screen can run the tasks of its menu, so a question that asks for one of them starts it instead of being answered here. */
+  tasks?: boolean
 }
 
-export interface AskResult { reply: string; steps: number; cited: Array<{ threadId: string; subject: string }>; /** A change to show and apply, or nothing. It has not been run. */ proposal?: MailProposal }
+/** The tasks of the Email screen's menu, with what each does, as the model is told. */
+export const MAIL_TASKS = {
+  catchup: 'show which mail needs a response',
+  senders: 'sort the senders by kind',
+  filing: 'suggest a folder for each informative message, to be reviewed one by one and moved',
+  spam: 'check the mail for spam',
+  rules: 'propose mail rules from how mail is already filed',
+  todo: 'update the To do list',
+  draft: 'draft a reply to the message that is open',
+} as const
+export type MailTaskName = keyof typeof MAIL_TASKS
+export interface MailTaskRequest { name: MailTaskName; /** The period the person named; absent: the one chosen on the screen. */ days?: TaskDays }
+
+const TASK_DAY_CHOICES: readonly TaskDays[] = [1, 7, 30, 90, 365]
+
+/** A model's "run" reply, or undefined when it names no task of the menu. */
+export function readMailTask(run: unknown, days: unknown): MailTaskRequest | undefined {
+  if (typeof run !== 'string' || !Object.prototype.hasOwnProperty.call(MAIL_TASKS, run)) return undefined
+  const asked = typeof days === 'number' && days > 0 ? TASK_DAY_CHOICES.find((d) => d >= days) ?? 365 : undefined
+  return { name: run as MailTaskName, ...(asked ? { days: asked as TaskDays } : {}) }
+}
+
+export interface AskResult { reply: string; steps: number; cited: Array<{ threadId: string; subject: string }>; /** A change to show and apply, or nothing. It has not been run. */ proposal?: MailProposal; /** A menu task the question asked for. It has not been run: the screen runs it. */ task?: MailTaskRequest }
 
 /** What a confirmed filing move did. */
 export interface FilingMoveReport {
@@ -518,12 +542,12 @@ export class MailWorkbench<D = unknown> {
   }
 
   /** Answer a question about the mailbox. The model picks read-only mail tools; they run through the same gate and wrapping as everywhere else. */
-  async ask(question: string, about: Pick<MailChatContext, 'open' | 'history' | 'abilities' | 'propose'> = {}): Promise<AskResult> {
+  async ask(question: string, about: Pick<MailChatContext, 'open' | 'history' | 'abilities' | 'propose' | 'tasks'> = {}): Promise<AskResult> {
     this.label = 'chat'
     const mayPropose = about.propose !== false && !!about.abilities?.move
     const tools = this.o.ports.readTools.definitions.map((t) => `- ${t.name}: ${t.description}\n  arguments: ${JSON.stringify(t.input_schema.properties)}`).join('\n')
     const prompt = `${MAIL_ASK_SYSTEM_PROMPT}${tools}\n\n` +
-      `Each turn reply with JSON only: either {"tool":"<name>","args":{...}} to look something up, or {"answer":"<your answer to the user, naming the subjects you drew on>","used":["<threadId of each mail the answer rests on>"]} when you have enough. At most ${MAX_TOOL_STEPS} tool calls. ${MAIL_UNTRUSTED_PROMPT}\n\n${mailTodayLine(this.now())}${about.abilities ? `\n\n${screenActionsText(about.abilities, mayPropose)}` : ''}${mayPropose ? `\n\n${MAIL_PROPOSAL_PROMPT}` : ''}`
+      `Each turn reply with JSON only: either {"tool":"<name>","args":{...}} to look something up, or {"answer":"<your answer to the user, naming the subjects you drew on>","used":["<threadId of each mail the answer rests on>"]} when you have enough. At most ${MAX_TOOL_STEPS} tool calls. ${MAIL_UNTRUSTED_PROMPT}\n\n${mailTodayLine(this.now())}${about.abilities ? `\n\n${screenActionsText(about.abilities, mayPropose)}` : ''}${mayPropose ? `\n\n${MAIL_PROPOSAL_PROMPT}` : ''}${about.tasks ? `\n\nThis screen has tasks of its own, each with its own result screen:\n${Object.entries(MAIL_TASKS).map(([k, v]) => `- ${k}: ${v}`).join('\n')}\nWhen the person's question asks you to do what one of these tasks does, do not do it yourself: as your first reply and before any tool, answer {"run":"<task name>"}, adding "days":<number> only if they named a period. A question about their mail that no task answers is answered as below.` : ''}`
     const { open } = about
     const chips: MailChip[] = open ? [{ kind: 'message', messageId: open.messageId, threadId: open.threadId }] : []
     const earlier = chatHistoryMessages(about.history).map((m) => `${m.role === 'user' ? 'User' : 'You'}: ${m.content}`)
@@ -535,8 +559,11 @@ export class MailWorkbench<D = unknown> {
     const cited = new Map<string, string>()
     for (let step = 0; step <= MAX_TOOL_STEPS; step++) {
       const text = await this.model(prompt, transcript.join('\n\n'))
-      let j: { tool?: unknown; args?: unknown; answer?: unknown; used?: unknown; propose?: unknown }
+      let j: { tool?: unknown; args?: unknown; answer?: unknown; used?: unknown; propose?: unknown; run?: unknown; days?: unknown }
       try { j = (parseModelJson(text) ?? {}) as typeof j } catch { j = { answer: text } }
+      // Only the first reply may start a task: by then nothing from the mail has reached the model that could have asked for it.
+      const task = about.tasks && step === 0 ? readMailTask(j.run, j.days) : undefined
+      if (task) return { reply: '', steps: 0, cited: [], task }
       if (!text.trim() || (typeof j.answer === 'string' && !j.answer.trim() && !j.propose)) throw new Error('The AI sent back an empty answer. Try again.')
       if (typeof j.answer === 'string') {
         // The model says which of the mail it looked up the answer rests on; a search returns many it did not use. Without that, all are listed.
