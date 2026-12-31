@@ -62,4 +62,4 @@ export function node(cwd: string, script: string, args: string[] = [], env: Reco
 }
 
 export const tsc = (cwd: string, args: string[]): Promise<Ran> => node(cwd, join(cwd, 'node_modules/typescript/bin/tsc'), args)
-export const vitest = (cwd: string): Promise<Ran> => node(cwd, join(cwd, 'node_modules/vitest/vitest.mjs'), ['run'])
+export const vitest = (cwd: string): Promise<Ran> => node(cwd, join(cwd, 'node_modules/vitest/vitest.mjs'), ['run', '--reporter=default'])

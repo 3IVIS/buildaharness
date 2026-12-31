@@ -46,7 +46,9 @@ describe('ChatMessageBubble — untrusted markdown', () => {
 
 describe('copying when the browser refuses', () => {
   it('says so', async () => {
-    const { render, screen } = await import('@testing-library/react')
+    const { cleanup, render, screen } = await import('@testing-library/react')
+    // The tests above import the library lazily, so nothing has unmounted what they rendered.
+    cleanup()
     const userEvent = (await import('@testing-library/user-event')).default
     const { ChatMessageBubble } = await import('./ChatMessageBubble')
     const user = userEvent.setup()

@@ -2096,7 +2096,7 @@ describe('PersonalAssistant send_email (F2 — the flagship "stops before it sen
   const EMAIL_CALL = { id: 'toolu_1', name: 'send_email', input: { to: 'boss@example.com', subject: 'I quit', body: 'Effective today.' } }
 
   const mockSender = (result: Awaited<ReturnType<SendEmail>>) =>
-    vi.fn<Parameters<SendEmail>, ReturnType<SendEmail>>(async () => result)
+    vi.fn<SendEmail>(async () => result)
 
   function emailAssistant(sendEmail: SendEmail, opts: { dangerouslySkipPermissions?: boolean } = {}) {
     const backend = makeFakeBackend()

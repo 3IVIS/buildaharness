@@ -58,7 +58,7 @@ describe('loops', () => {
   })
 
   it.skipIf(problem)('writes a project that typechecks, builds and passes its own tests', async () => {
-    await runProject(await generated('loops', 'loops-demo.app.json'), ['loops.test.ts  (5 tests)'])
+    await runProject(await generated('loops', 'loops-demo.app.json'), ['loops.test.ts (5 tests)'])
   })
 
   it.skipIf(problem)('holds a staged call for approval and carries on after the answer (generated test of the pause)', async () => {
@@ -128,7 +128,7 @@ describe('memory', () => {
   })
 
   it.skipIf(problem)('writes a project that typechecks, builds and passes its own tests', async () => {
-    await runProject(await generated('memory', 'memory-demo.app.json'), ['memory.test.ts  (7 tests)'])
+    await runProject(await generated('memory', 'memory-demo.app.json'), ['memory.test.ts (7 tests)'])
   })
 
   it.skipIf(problem)('with no features at all, the plain defaults also pass their own tests', async () => {
@@ -170,7 +170,7 @@ describe('plans and goals', () => {
   })
 
   it.skipIf(problem)('writes a project that typechecks, builds and passes its own tests', async () => {
-    await runProject(await generated('plans', 'plans-demo.app.json'), ['plans.test.ts  (4 tests)', 'goals.test.ts  (3 tests)'])
+    await runProject(await generated('plans', 'plans-demo.app.json'), ['plans.test.ts (4 tests)', 'goals.test.ts (3 tests)'])
   })
 
   it('refuses what plans and goals cannot do', async () => {
@@ -200,7 +200,7 @@ describe('turn', () => {
   })
 
   it.skipIf(problem)('writes a project of all the sections together that typechecks, builds and passes its own tests', async () => {
-    await runProject(await generated('turn', 'turn-demo.app.json'), ['turn.test.ts  (6 tests)', 'loops.test.ts', 'memory.test.ts', 'plans.test.ts', 'goals.test.ts'])
+    await runProject(await generated('turn', 'turn-demo.app.json'), ['turn.test.ts (6 tests)', 'loops.test.ts', 'memory.test.ts', 'plans.test.ts', 'goals.test.ts'])
   })
 
   it('refuses what a turn cannot do', async () => {
@@ -244,7 +244,7 @@ describe('commands', () => {
   })
 
   it.skipIf(problem)('writes a project that typechecks, builds and passes its own tests', async () => {
-    await runProject(await generated('commands', 'commands-demo.app.json'), ['commands.test.ts  (6 tests)'])
+    await runProject(await generated('commands', 'commands-demo.app.json'), ['commands.test.ts (6 tests)'])
   })
 
   it('refuses what a command table cannot do', async () => {

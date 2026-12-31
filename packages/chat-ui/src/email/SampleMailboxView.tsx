@@ -75,7 +75,7 @@ function showReply(at: HTMLElement): void {
  */
 function keepFocus(...to: string[]): void {
   setTimeout(() => {
-    if (!focusIsAdrift()) return
+    if (typeof document === 'undefined' || !focusIsAdrift()) return
     for (const where of [...to, '.email__list:not([hidden]) [role="listbox"]', '.email__list:not([hidden]) .mailpane']) {
       const all = document.querySelectorAll<HTMLElement>(where)
       const el = all[all.length - 1]

@@ -60,11 +60,11 @@ describe('the reading-list example', () => {
       expect(await tsc(dir, ['-p', 'tsconfig.build.json'])).toEqual({ code: 0, out: '' })
       const ran = await vitest(dir)
       expect(ran.code, ran.out).toBe(0)
-      expect(ran.out).toContain('cases.test.ts  (4 tests)')
-      expect(ran.out).toContain('record-ops.test.ts  (6 tests)')
+      expect(ran.out).toContain('cases.test.ts (4 tests)')
+      expect(ran.out).toContain('record-ops.test.ts (6 tests)')
       // plans and goals are reachable from the generated app: a chat test drives them, and the command line has their commands
-      expect(ran.out).toContain('chat.test.ts  (5 tests)')
-      expect(ran.out).toContain('cli.test.ts  (4 tests)')
+      expect(ran.out).toContain('chat.test.ts (5 tests)')
+      expect(ran.out).toContain('cli.test.ts (4 tests)')
     } finally {
       await rm(dirname(dir), { recursive: true, force: true })
     }

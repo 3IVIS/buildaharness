@@ -6,7 +6,8 @@ import { focusIsAdrift } from '../shared-ui/focus-keeper'
  */
 export function keepFocus(...find: (() => Element | null | undefined)[]): void {
   setTimeout(() => {
-    if (!focusIsAdrift()) return
+    // The page may be gone by now (a test environment torn down).
+    if (typeof document === 'undefined' || !focusIsAdrift()) return
     for (const f of find) {
       const el = f() as HTMLElement | null | undefined
       if (el) return el.focus()

@@ -176,7 +176,7 @@ describe('the chat entry point', () => {
       expect(await tsc(dir, ['--noEmit'])).toEqual({ code: 0, out: '' })
       const ran = await vitest(dir)
       expect(ran.code, ran.out).toBe(0)
-      expect(ran.out).toContain('chat-assembly.test.ts  (3 tests)')
+      expect(ran.out).toContain('chat-assembly.test.ts (3 tests)')
     } finally {
       await rm(dirname(dir), { recursive: true, force: true })
     }
@@ -302,9 +302,9 @@ describe('the chat entry point', () => {
       expect(await tsc(dir, ['-p', 'tsconfig.build.json'])).toEqual({ code: 0, out: '' })
       const ran = await vitest(dir)
       expect(ran.code, ran.out).toBe(0)
-      expect(ran.out).toContain('cases.test.ts  (13 tests)')
+      expect(ran.out).toContain('cases.test.ts (13 tests)')
       expect(ran.out).toContain('chat.test.ts')
-      expect(ran.out).toContain('chat-assembly.test.ts  (1 test)')
+      expect(ran.out).toContain('chat-assembly.test.ts (1 test)')
       const home = join(dirname(dir), 'home')
       const run = (args: string[]) => node(dir, join(dir, 'dist/main.js'), args, { HOME: home, XDG_CONFIG_HOME: join(home, 'c'), XDG_DATA_HOME: join(home, 'd') })
       const help = await run(['help'])

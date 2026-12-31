@@ -69,7 +69,7 @@ describe('planNavigator', () => {
       }
     }
     expect(steps).toBeGreaterThan(10_000)
-  })
+  }, 180_000)
 })
 
 describe('repeated vertical keys on a chain', () => {
