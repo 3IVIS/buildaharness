@@ -31,7 +31,14 @@ describe('AppleMailActions', () => {
   it('reports messages Mail could not find, and a message without a Message-ID', async () => {
     await expect(fake(() => 'ok:0:1').actions.move([ref(1)], ['Archive'])).rejects.toMatchObject({ code: 'not_found' })
     await expect(fake().actions.move([ref(1, { messageIdHeader: undefined })], ['Archive'])).rejects.toMatchObject({ code: 'invalid_argument' })
+    await expect(fake().actions.move([ref(1, { messageIdHeader: '<>' })], ['Archive'])).rejects.toThrow(/no Message-ID/)
     await expect(fake(() => 'garbage').actions.setRead([ref(1)], true)).rejects.toThrow(/does not understand/)
+  })
+  it('a message without a Message-ID does not stop the others: they are moved and the one left out is counted', async () => {
+    const { calls, actions } = fake((_k, a) => `ok:${a.length - 3}:0`)
+    const refs = [ref(1), ref(2, { messageIdHeader: undefined }), ref(3)]
+    await expect(actions.move(refs, ['Archive'])).rejects.toThrow('1 message has no Message-ID')
+    expect(calls.map((c) => c.args.slice(3))).toEqual([['m1@example.net', 'm3@example.net']])
   })
   it('hostile subjects, folder names and bodies travel only as argument values, untouched', async () => {
     const hostile = 'x" & (do shell script "touch /tmp/pwned") & "\n-e tell application "Finder" to quit\\'

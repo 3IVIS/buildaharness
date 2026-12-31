@@ -231,8 +231,22 @@ export class LocalMailProvider implements EmailProvider {
     if (!header || sec === undefined) return undefined
     const box = await this.requireBox(folder)
     const p = await this.src.messages({ mailboxIds: [box.rowid], since: sec, before: sec + 1, limit: 100 })
-    const hits = p.items.filter((r) => r.messageIdHeader?.trim().replace(/^<|>$/g, '') === header)
+    const hits: LocalMessageRow[] = []
+    for (const r of p.items) {
+      const own = r.messageIdHeader?.trim() || (await this.idFromBody(r.rowid))
+      if (own?.replace(/^<|>$/g, '') === header) hits.push(r)
+    }
     return hits.length ? idOf(Math.max(...hits.map((r) => r.rowid))) : undefined
+  }
+
+  /** The Message-ID as the message's own file has it, for a row the program's index holds none for. */
+  private async idFromBody(rowid: number): Promise<string | undefined> {
+    try {
+      return parseMail(base64ToUtf8((await this.src.body(rowid)).rawBase64)).headers['message-id']?.trim() || undefined
+    } catch (e) {
+      if (e instanceof LocalSourceError && (e.code === 'body_not_on_this_computer' || e.code === 'message_not_found')) return undefined
+      throw e
+    }
   }
 
   // ---- changes go through the program's own automation, or are refused ----
@@ -244,7 +258,8 @@ export class LocalMailProvider implements EmailProvider {
       const row = rowid === undefined ? null : await this.src.message(rowid)
       const box = row ? boxes.find((b) => b.rowid === row.mailbox) : undefined
       if (!row || !box || row.deleted) throw new EmailProviderError('not_found', `No message ${id}.`)
-      out.push({ rowid: row.rowid, ...(row.messageIdHeader ? { messageIdHeader: row.messageIdHeader } : {}), accountId: this.acct, mailboxPath: box.path })
+      const header = row.messageIdHeader?.trim() || (await this.idFromBody(row.rowid))
+      out.push({ rowid: row.rowid, ...(header ? { messageIdHeader: header } : {}), accountId: this.acct, mailboxPath: box.path })
     }
     return out
   }

@@ -9,6 +9,7 @@ import { mailTodayLine } from './mail-input'
 import type { Account, FilingRule, Folder, Message, Thread, Triage } from './model'
 import type { EmailCache } from './mail-cache'
 import type { EmailProvider } from './provider'
+import { SkippedMessagesError, skippedMessage } from './provider'
 import { InMemoryTriageStore, triageThreads, type TriageThread } from './mail-triage'
 import { InMemoryJunkStore, classifyJunk, learnJunkSignals, type JunkSignals, type JunkVerdict } from './mail-junk'
 import { catchUpParts, estimateCatchUp, runCatchUp, type CatchUpResult } from './mail-review'
@@ -456,7 +457,7 @@ export class MailWorkbench<D = unknown> {
 
   /**
    * Move what the owner confirmed on the review screen. Only a person's approval reaches this (email/app.ts): it is not a model tool, so mail text cannot trigger it.
-   * Only a thread's messages that are in the inbox move; its sent and already filed messages stay. It is not held to the per-turn ceiling (the owner confirmed it). It stops at the first failure and reports what had moved.
+   * Only a thread's messages that are in the inbox move; its sent and already filed messages stay. It is not held to the per-turn ceiling (the owner confirmed it). A message the mail program cannot be asked about is left and counted; any other failure stops it. Both report what had moved.
    */
   async moveFiled(plan: MovePlan): Promise<FilingMoveReport> {
     const batches = plan.moves.map((m) => ({ ...m, ids: this.inboxIdsOf(m.threadIds) })).filter((b) => b.ids.length > 0)
@@ -469,15 +470,19 @@ export class MailWorkbench<D = unknown> {
       report.moved.push({ folder, messages: action.entries.length })
       report.total += action.entries.length
     }
+    let skipped = 0
     for (const b of batches) {
       try {
         record(b.folder, await applyChange(ctx, { type: 'move', folderId: b.folderId }, b.ids, { confirmed: true }))
       } catch (e) {
         if (e instanceof EmailActionError) record(b.folder, e.action)
+        const cause = e instanceof EmailActionError ? e.cause : e
+        if (cause instanceof SkippedMessagesError) { skipped += cause.count; continue }
         report.error = e instanceof Error ? e.message : String(e)
         break
       }
     }
+    if (skipped > 0) report.error = [report.error, skippedMessage(skipped)].filter(Boolean).join(' ')
     await this.refresh()
     this.emit({ kind: 'result', text: `Filing: ${report.total} message(s) moved${report.error ? ', then stopped on an error' : ''}` })
     return report
