@@ -12,9 +12,9 @@
     "test": "node --experimental-vm-modules node_modules/.bin/jest"
   },
   "dependencies": {
-    "@ai-sdk/openai": "^0.0.66",
+    "@ai-sdk/openai": "^4.0.145",
     "@mastra/core": "^0.10.0",
-    "ai": "^3.3.0",
+    "ai": "^7.1.23",
     "express": "^4.22.3",
     "zod": "^3.23.8"
   },
