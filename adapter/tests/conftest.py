@@ -45,6 +45,18 @@ def pytest_ignore_collect(collection_path, config):
     return None
 
 
+def pytest_collection_modifyitems(config, items):
+    """PYTEST_SHARD=i/n keeps every n-th test, so CI can run a long suite as n jobs that together run each test once."""
+    shard = os.environ.get("PYTEST_SHARD")
+    if not shard:
+        return
+    index, total = (int(part) for part in shard.split("/"))
+    if not 1 <= index <= total:
+        raise ValueError(f"PYTEST_SHARD={shard}: expected i/n with 1 <= i <= n")
+    config.hook.pytest_deselected(items=[item for n, item in enumerate(items) if n % total != index - 1])
+    items[:] = items[index - 1 :: total]
+
+
 @pytest_asyncio.fixture(scope="function")
 async def db_engine():
     """Fresh in-memory SQLite engine + tables per test."""

@@ -9,7 +9,26 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run of the commit it replaces. Runs on a branch are never cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # A pull request runs only the jobs its files can affect (scripts/ci-affected.mjs); a push runs all of them.
+  changes:
+    name: Which jobs this change needs
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.affected.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: affected
+        run: node scripts/ci-affected.mjs
+
   frontend:
     name: Frontend — typecheck, lint, repo checks
     runs-on: ubuntu-latest
@@ -135,6 +154,8 @@ jobs:
       # packages/aielia/src/version.ts's CLI_VERSION must match packages/aielia/package.json.
 
   canvas-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'canvas-package')
     name: '@buildaharness/canvas — typecheck, test, build'
     runs-on: ubuntu-latest
     steps:
@@ -174,8 +195,15 @@ jobs:
           echo "✅  All dist artefacts present"
 
   adapter:
-    name: Adapter — lint (ruff), typecheck (mypy), test
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'adapter')
+    name: Adapter — lint (ruff), typecheck (mypy), test (${{ matrix.shard }} of 2)
     runs-on: ubuntu-latest
+    # The tests are split in two (PYTEST_SHARD, adapter/tests/conftest.py); the other checks are shared out between them.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -214,20 +242,24 @@ jobs:
           npm run build -w packages/node-service
 
       - name: Lint (ruff)
+        if: matrix.shard == 1
         run: ruff check adapter/
 
       - name: Format check (ruff)
+        if: matrix.shard == 1
         run: ruff format --check adapter/
 
       # mypy catches async typing issues, FastAPI dependency injection errors,
       # and SQLAlchemy model mismatches that ruff cannot detect.
       # Run from adapter/ so harness/ resolves as "harness.*" not "adapter.harness.*"
       - name: Type-check (mypy)
+        if: matrix.shard == 1
         run: cd adapter && mypy . --ignore-missing-imports --python-version 3.12
 
       - name: Test (adapter)
         run: cd adapter && pytest tests/ -v
         env:
+          PYTEST_SHARD: ${{ matrix.shard }}/2
           REQUIRE_NODE_SERVICE: '1'
           JWT_SECRET: test-secret-for-ci-only
           DATABASE_URL: "sqlite+aiosqlite:///:memory:"
@@ -235,6 +267,7 @@ jobs:
 
       # Phase 4: MS Agent Framework adapter tests.
       - name: Test (MAF adapter)
+        if: matrix.shard == 1
         run: cd adapter && pytest tests/test_maf_adapter.py -v
         env:
           REQUIRE_NODE_SERVICE: '1'
@@ -246,6 +279,7 @@ jobs:
       # @buildaharness/harness and @buildaharness/runtime from dist, so build them
       # first (the older conformance runners import harness src directly and need no build).
       - name: Build harness + runtime (aielia resolves them from dist)
+        if: matrix.shard == 2
         run: |
           npm run build:harness
           npm run build:runtime
@@ -254,6 +288,7 @@ jobs:
       # fresh and the TS constants, tier rules, write-route table, gate rules and undo
       # messages equal spec/memory-core.json (memory-core-contract.test.ts).
       - name: Check memory core sync (TS vs spec/memory-core.json)
+        if: matrix.shard == 2
         run: node scripts/check-memory-core-sync.mjs
 
       # The memory fixtures (fixtures-memory/) no longer have a live Python side (the
@@ -263,9 +298,12 @@ jobs:
       # Conformance: each TypeScript runner is compared to the committed golden output of the Python harness
       # (scripts/harness-conformance/goldens*/), deleted 2026-12-10, so these goldens are the whole check.
       - name: Harness conformance — frozen goldens
+        if: matrix.shard == 2
         run: node scripts/harness-conformance/check-goldens.mjs
 
   runtime-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'runtime-package')
     name: '@buildaharness/runtime — typecheck, test, build'
     runs-on: ubuntu-latest
     steps:
@@ -293,6 +331,8 @@ jobs:
         run: npm run build
 
   app-node-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'app-node-package')
     name: '@buildaharness/app-node — typecheck, test, build'
     runs-on: ubuntu-latest
     steps:
@@ -320,6 +360,8 @@ jobs:
         run: npm run build
 
   doc-triage-reference-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'doc-triage-reference-package')
     name: '@buildaharness/doc-triage-reference — typecheck, test, build'
     runs-on: ubuntu-latest
     steps:
@@ -359,6 +401,8 @@ jobs:
         run: node dist/main.js --version
 
   app-generator-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'app-generator-package')
     name: '@buildaharness/app-generator — typecheck, test, build, generate the document app'
     runs-on: ubuntu-latest
     steps:
@@ -402,6 +446,8 @@ jobs:
         run: node scripts/gen-part-catalogue.mjs --check
 
   bah-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'bah-package')
     name: '@buildaharness/bah — typecheck, test, build'
     runs-on: ubuntu-latest
     steps:
@@ -440,6 +486,8 @@ jobs:
         run: npm run build
 
   project-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'project-package')
     name: '@buildaharness/project — typecheck, test, build'
     runs-on: ubuntu-latest
     steps:
@@ -478,6 +526,8 @@ jobs:
         run: npm run build
 
   app-exporter-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'app-exporter-package')
     name: '@buildaharness/app-exporter — typecheck, test, build'
     runs-on: ubuntu-latest
     steps:
@@ -513,6 +563,8 @@ jobs:
         run: npm run build:app-exporter
 
   react-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'react-package')
     name: '@buildaharness/react — typecheck, test, build'
     runs-on: ubuntu-latest
     steps:
@@ -540,6 +592,8 @@ jobs:
         run: npm run build
 
   nodes-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'nodes-package')
     name: '@buildaharness/nodes — typecheck, test, build'
     runs-on: ubuntu-latest
     steps:
@@ -578,6 +632,8 @@ jobs:
         run: npm test -w packages/node-service
 
   harness-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'harness-package')
     name: '@buildaharness/harness — typecheck, build'
     runs-on: ubuntu-latest
     steps:
@@ -601,6 +657,8 @@ jobs:
         run: npm run build
 
   aielia-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'aielia-package')
     name: '@buildaharness/aielia — typecheck, test, build'
     runs-on: ubuntu-latest
     steps:
@@ -637,6 +695,8 @@ jobs:
         run: npm run build
 
   chat-ui-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'chat-ui-package')
     name: '@buildaharness/chat-ui — typecheck, test, build'
     runs-on: ubuntu-latest
     steps:
@@ -678,6 +738,8 @@ jobs:
         run: npm run build
 
   proxy-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'proxy-package')
     name: '@buildaharness/proxy — typecheck, test'
     runs-on: ubuntu-latest
     steps:
@@ -701,6 +763,8 @@ jobs:
         run: npm test
 
   spec-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'spec-package')
     name: '@buildaharness/flow-spec — typecheck, schema check'
     runs-on: ubuntu-latest
     steps:
@@ -729,6 +793,8 @@ jobs:
         run: node scripts/gen-design-schema.mjs --check
 
   mastra-runner:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'mastra-runner')
     name: 'mastra-runner — build (tsc)'
     runs-on: ubuntu-latest
     steps:
@@ -765,20 +831,21 @@ jobs:
         run: node scripts/gen-stats.mjs --check
 
   exports:
-    name: 'Exports run in all four frameworks (${{ matrix.group }})'
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'exports')
+    name: 'Exports run in all four frameworks (${{ matrix.group }} ${{ matrix.shard }})'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - group: flows
-            files: tests/test_export_support.py tests/test_export_registered_node.py tests/test_export_review_example.py
-          - group: designs
-            files: tests/test_export_app_design.py tests/test_export_app_design_digest.py
-          - group: decisions
-            files: tests/test_export_app_design_decisions.py
-          - group: mastra designs
-            files: tests/test_export_app_design_mastra.py tests/test_export_app_design_decisions_mastra.py
+          - { group: flows, shard: 1/2, files: tests/test_export_support.py tests/test_export_registered_node.py tests/test_export_review_example.py }
+          - { group: flows, shard: 2/2, files: tests/test_export_support.py tests/test_export_registered_node.py tests/test_export_review_example.py }
+          - { group: designs, shard: 1/2, files: tests/test_export_app_design.py tests/test_export_app_design_digest.py }
+          - { group: designs, shard: 2/2, files: tests/test_export_app_design.py tests/test_export_app_design_digest.py }
+          - { group: decisions, shard: 1/2, files: tests/test_export_app_design_decisions.py }
+          - { group: decisions, shard: 2/2, files: tests/test_export_app_design_decisions.py }
+          - { group: mastra designs, shard: 1/1, files: tests/test_export_app_design_mastra.py tests/test_export_app_design_decisions_mastra.py }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -811,12 +878,15 @@ jobs:
       - name: Run the exports
         run: cd adapter && pytest ${{ matrix.files }} -v
         env:
+          PYTEST_SHARD: ${{ matrix.shard }}
           EXPORT_BASELINE: '1'
           JWT_SECRET: test-secret-for-ci-only
           DATABASE_URL: 'sqlite+aiosqlite:///:memory:'
           TESTING: 'true'
 
   memory-service-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'memory-service-package')
     name: '@buildaharness/memory-service — typecheck, test (incl. Postgres), build'
     runs-on: ubuntu-latest
     # A real Postgres, so the store contract (rollback, 15 racing writers, the golden bytes) and the REST case file run against it too.
@@ -868,6 +938,8 @@ jobs:
   # case file (its expectations were written by the Python store, deleted 2026-12-10) and the harness endpoints on it.
   # docs/service-mode-differences.md, D13.
   node-service-experience-postgres:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'node-service-experience-postgres')
     name: Node service experience store on Postgres
     runs-on: ubuntu-latest
     services:
@@ -922,6 +994,8 @@ jobs:
   # (packages/memory-service/dist/server.mjs in a subprocess). MEMORY_PROXY_REQUIRED turns a missing node or a missing build
   # into a failure instead of a skip.
   memory-proxy:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'memory-proxy')
     name: Memory proxy path (Python app -> TypeScript service)
     runs-on: ubuntu-latest
     steps:
@@ -963,8 +1037,14 @@ jobs:
   # runs the same way; this job keeps the suites on their own, so a failure names the proof. REQUIRE_NODE_SERVICE makes a
   # missing build a failure, not a skip.
   service-mode-proof:
-    name: 'Service mode proof — harness suites against a real node service'
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'service-mode-proof')
+    name: 'Service mode proof — harness suites against a real node service (${{ matrix.shard }} of 2)'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -999,6 +1079,7 @@ jobs:
         working-directory: mastra-runner
         run: npm ci && npm run build
       - name: The switch of the compiler and the adapter
+        if: matrix.shard == 1
         run: cd adapter && pytest tests/test_service_mode_ledger.py tests/test_compiler_bridge.py -v
         env:
           REQUIRE_NODE_SERVICE: '1'
@@ -1017,6 +1098,7 @@ jobs:
             tests/test_run_resume.py tests/test_maf_pause_resume.py tests/test_harness_service_resume.py \
             tests/test_harness_service_process.py tests/test_harness_service_mode.py
         env:
+          PYTEST_SHARD: ${{ matrix.shard }}/2
           REQUIRE_NODE_SERVICE: '1'
           JWT_SECRET: test-secret-for-ci-only
           DATABASE_URL: 'sqlite+aiosqlite:///:memory:'
@@ -1027,8 +1109,14 @@ jobs:
   # the generated code. The files that need the package as a fixture library or test local mode are left out by
   # adapter/tests/service_mode.py (ABSENT_NEEDS_HARNESS, empty since 2026-12-10; docs/service-mode-differences.md D12).
   harness-absent-proof:
-    name: 'Harness absent proof — default mode, `harness` un-importable'
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'harness-absent-proof')
+    name: 'Harness absent proof — default mode, `harness` un-importable (${{ matrix.shard }} of 2)'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -1077,6 +1165,7 @@ jobs:
             tests/test_run_resume.py tests/test_maf_pause_resume.py tests/test_harness_service_resume.py \
             tests/test_harness_service_process.py tests/test_harness_service_mode.py
         env:
+          PYTEST_SHARD: ${{ matrix.shard }}/2
           HARNESS_ABSENT: '1'
           REQUIRE_NODE_SERVICE: '1'
           JWT_SECRET: test-secret-for-ci-only
@@ -1087,6 +1176,8 @@ jobs:
   # a MinIO image that no longer exists and a canvas image without d3). Third-party images are not pulled. The env file is made by
   # scripts/setup-env.sh in a scratch copy, so no secrets are written to the checkout.
   compose-build:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'compose-build')
     name: Compose config and image builds
     runs-on: ubuntu-latest
     steps:
