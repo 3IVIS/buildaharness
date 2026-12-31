@@ -35,7 +35,7 @@ describe('scheduled steps', () => {
       expect(await tsc(dir, ['--noEmit'])).toEqual({ code: 0, out: '' })
       const ran = await vitest(dir)
       expect(ran.code, ran.out).toBe(0)
-      expect(ran.out).toContain('scheduled-steps.test.ts  (3 tests)')
+      expect(ran.out).toContain('scheduled-steps.test.ts (3 tests)')
     } finally {
       await rm(dirname(dir), { recursive: true, force: true })
     }

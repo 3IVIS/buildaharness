@@ -248,7 +248,7 @@ describe('record_ops: declared cases', () => {
       expect(await tsc(dir, ['--noEmit'])).toEqual({ code: 0, out: '' })
       const ran = await vitest(dir)
       expect(ran.code, ran.out).toBe(0)
-      expect(ran.out).toContain('record-ops.test.ts  (10 tests)')
+      expect(ran.out).toContain('record-ops.test.ts (10 tests)')
     } finally {
       await rm(dirname(dir), { recursive: true, force: true })
     }

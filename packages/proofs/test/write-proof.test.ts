@@ -582,7 +582,7 @@ describe('the design and the generated project', () => {
       expect(await tsc(dir, ['-p', 'tsconfig.build.json'])).toEqual({ code: 0, out: '' })
       const ran = await vitest(dir)
       expect(ran.code, ran.out).toBe(0)
-      expect(ran.out).toContain('texts.test.ts  (8 tests)')
+      expect(ran.out).toContain('texts.test.ts (8 tests)')
     } finally {
       await rm(dirname(dir), { recursive: true, force: true })
     }

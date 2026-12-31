@@ -40,7 +40,7 @@
     "@buildaharness/app-node": "*",
     "@types/node": "^20.14.0",
     "typescript": "^5.4.5",
-    "vitest": "^1.6.0",
+    "vitest": "^4.1.12",
     "@buildaharness/compiler": "*",
     "@buildaharness/nodes": "^0.1.0"
   },

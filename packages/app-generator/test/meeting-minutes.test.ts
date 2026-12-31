@@ -86,7 +86,7 @@ describe('the meeting minutes example', () => {
       expect(await tsc(dir, ['-p', 'tsconfig.build.json'])).toEqual({ code: 0, out: '' })
       const ran = await vitest(dir)
       expect(ran.code, ran.out).toBe(0)
-      expect(ran.out).toContain('cases.test.ts  (21 tests)')
+      expect(ran.out).toContain('cases.test.ts (21 tests)')
     } finally {
       await rm(dirname(dir), { recursive: true, force: true })
     }

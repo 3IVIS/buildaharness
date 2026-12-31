@@ -124,7 +124,7 @@ describe.skipIf(!generator)('the example designs as projects', () => {
           }
           const tsc = await run(dir, join(dir, 'node_modules/typescript/bin/tsc'), ['--noEmit'])
           expect(tsc, tsc.out).toMatchObject({ code: 0 })
-          const tests = await run(dir, join(dir, 'node_modules/vitest/vitest.mjs'), ['run'])
+          const tests = await run(dir, join(dir, 'node_modules/vitest/vitest.mjs'), ['run', '--reporter=default'])
           expect(tests.code, tests.out).toBe(0)
           expect(tests.out).toContain('cases.test.ts')
         } finally {

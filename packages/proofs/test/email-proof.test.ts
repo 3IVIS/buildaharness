@@ -263,7 +263,7 @@ describe('the generated project', () => {
     expect(await tsc(dir, ['-p', 'tsconfig.build.json'])).toEqual({ code: 0, out: '' })
     const ran = await vitest(dir)
     expect(ran.code, ran.out).toBe(0)
-    expect(ran.out).toContain('cases.test.ts  (7 tests)')
+    expect(ran.out).toContain('cases.test.ts (7 tests)')
   })
 
   it.skipIf(problem)('says its triage prompt in the words Aielia uses, with the decisions named as Aielia names its approval kinds', () => {

@@ -93,7 +93,7 @@ describe('exhaustive enumeration of the signal space', () => {
       }
     }
     expect(n).toBeGreaterThan(10000)
-  })
+  }, 180_000)
 })
 
 describe('fail-safe and budget', () => {

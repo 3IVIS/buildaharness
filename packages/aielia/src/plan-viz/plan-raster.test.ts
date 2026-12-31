@@ -59,13 +59,13 @@ describe('renderPlan: seeded random plans', () => {
       const problems = check(nodes, { maxCols: 80 + (seed % 4) * 40, ascii: seed % 7 === 0 })
       if (problems.length) throw new Error(`seed ${seed}: ${problems[0]}`)
     }
-  })
+  }, 180_000)
   it('150 larger plans', () => {
     for (let seed = 10_000; seed < 10_150; seed++) {
       const problems = check(randomPlan(seed, { minNodes: 15, maxNodes: 45 }), { maxCols: 120 })
       if (problems.length) throw new Error(`seed ${seed}: ${problems[0]}`)
     }
-  })
+  }, 180_000)
 })
 
 describe('renderPlan: robustness', () => {

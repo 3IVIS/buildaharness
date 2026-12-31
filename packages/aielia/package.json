@@ -72,8 +72,8 @@
     "postject": "^1.0.0-alpha.6",
     "tsx": "^4.16.0",
     "typescript": "^5.4.5",
-    "vite": "^5.3.4",
+    "vite": "^6.4.6",
     "vite-plugin-dts": "^4.5.4",
-    "vitest": "^1.6.0"
+    "vitest": "^4.1.12"
   }
 }
