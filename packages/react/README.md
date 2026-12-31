@@ -7,7 +7,7 @@ A `useHarness()` hook that runs a FlowSpec in a React app, on top of
 npm install @buildaharness/react @buildaharness/runtime react
 ```
 
-Version note: `@buildaharness/react` 0.2.0 depends on `@buildaharness/runtime` ^0.2.0, so the install above gives your app a second, older copy of the runtime unless you ask for the same range. It does not pass `harnessNodes` (see the runtime README); harness canvas nodes are pass-through here.
+Version note: `@buildaharness/react` 0.3.0 depends on `@buildaharness/runtime` ^0.6.1. Version 0.2.0 depended on ^0.2.0, an older runtime. The hook does not pass `harnessNodes` (see the runtime README); harness canvas nodes are pass-through here.
 
 ```tsx
 import { useHarness } from '@buildaharness/react'
