@@ -56,7 +56,7 @@ const ALLOWED_WARNINGS = [/the export runs one item at a time/]
 const STUBS = [/raise NotImplementedError\('Implement /, /is not yet configured in this runtime/, /# stub for unsupported type/, /stub node emitted/, /stub task emitted/]
 
 /** What the compiled Mastra code uses without importing (the repository's runner supplies it; an export imports it). */
-const MASTRA_CORE_IMPORT = "import { createStep, createWorkflow } from '@mastra/core'"
+const MASTRA_CORE_IMPORT = "import { createStep, createWorkflow } from '@mastra/core/workflows'"
 /** The code steps of the manifest: the ones a flow runs as functions. The model node's answer is generated code, not a step. */
 const codeStepIds = (manifest: { nodes: { id: string; kind: string }[] }): string[] => manifest.nodes.filter((n) => n.kind === 'code').map((n) => n.id).sort()
 

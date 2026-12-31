@@ -3,18 +3,28 @@
  * Flow   : LLM Planner (meta-flow)  (toddly-llm-planner-meta)
  * Nodes  : 10  |  Edges: 11
  *
- * Install: npm install @mastra/core@^0.10.0 @ai-sdk/openai zod
+ * Install: npm install @mastra/core@^1.91.0 ai @ai-sdk/openai zod
  * Run    : npx mastra dev
  */
 
 import { createOpenAI } from '@ai-sdk/openai'
-import { generateText, generateObject } from 'ai'
+import { generateText, generateObject, wrapLanguageModel, defaultSettingsMiddleware } from 'ai'
 import { z } from 'zod'
 
 // Routes to Ollama (or any OpenAI-compatible endpoint) when OPENAI_BASE_URL is set.
-const _openaiProvider = createOpenAI({
+const _openai = createOpenAI({
   baseURL: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
   apiKey: process.env.OPENAI_API_KEY || 'ollama',
+})
+// OpenAI's own ids from gpt-5.1 on keep a temperature only with reasoning switched off; another server takes the plain
+// request, whatever its model is called.
+const _isOpenAI = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/').startsWith('https://api.openai.com/')
+const _openaiOptions = (model) => !_isOpenAI ? { forceReasoning: false }
+  : /^gpt-(5\.\d|[6-9])/.test(model) ? { reasoningEffort: 'none' } : {}
+// chat completions, which Ollama and other compatible servers speak; the provider's default is OpenAI's Responses API
+const _openaiProvider = (model) => wrapLanguageModel({
+  model: _openai.chat(model),
+  middleware: defaultSettingsMiddleware({ settings: { providerOptions: { openai: _openaiOptions(model) } } }),
 })
 
 // ─── Steps ──────────────────────────────────────────────────────────────────
@@ -23,11 +33,11 @@ const clarifyGoalStep = createStep({
   id: "clarify_goal",
   description: "Clarify planning scope",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // Suspend workflow and wait for human input
     // timeout_seconds: 86400
-    // In Mastra ^0.10.x, suspend() signals a pause; the step is re-invoked on
+    // In Mastra, suspend() signals a pause; the step is re-invoked on
     // resume with resumeData set — so we check resumeData first.
     if (resumeData !== undefined && resumeData !== null) {
       return { ...inputData, ["clarifications"]: resumeData }
@@ -52,7 +62,7 @@ const generateFlowspecStep = createStep({
   id: "generate_flowspec",
   description: "Generate FlowSpec draft",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='planner', memory_access='isolated'
     const _state = { ...inputData }
@@ -87,7 +97,7 @@ FlowSpec v0.2.0 rules:
 - Positions: space nodes 280px apart horizontally, 260px vertically for branches
 
 Respond with valid FlowSpec JSON only — no explanation, no markdown fences.`,
-      maxTokens: 2048,
+      maxOutputTokens: 2048,
     })
     // expected_output: "A complete, valid FlowSpec v0.2.0 JSON object."
     return { ..._state, draft_flowspec: text }
@@ -98,7 +108,7 @@ const scrutinisePlanStep = createStep({
   id: "scrutinise_plan",
   description: "Scrutinise FlowSpec",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='scrutiniser', memory_access='isolated'
     const _state = { ...inputData }
@@ -122,7 +132,7 @@ Check:
 7. No isolated nodes (every non-input/output node has at least one incoming and one outgoing edge)
 
 Respond with JSON: { "issues": [ { "severity": "error|warning", "node_id": "...", "field": "...", "message": "..." } ], "overall": "pass|fail" }`,
-      maxTokens: 2048,
+      maxOutputTokens: 2048,
     })
     // expected_output: "A JSON scrutiny report listing all issues found, or { \"issues\": [], \"overall\": \"pass\" } if the spec is correct."
     return { ..._state, scrutiny_result: text }
@@ -133,7 +143,7 @@ const refineFlowspecStep = createStep({
   id: "refine_flowspec",
   description: "Refine FlowSpec",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='refiner', memory_access='isolated'
     const _state = { ...inputData }
@@ -150,7 +160,7 @@ Fix each error-severity issue. Address warning-severity issues if they are strai
 Do not restructure the entire flow — make targeted corrections only.
 
 Respond with the corrected FlowSpec JSON only — no explanation.`,
-      maxTokens: 2048,
+      maxOutputTokens: 2048,
     })
     // expected_output: "The corrected FlowSpec v0.2.0 JSON."
     return { ..._state, draft_flowspec: text }
@@ -163,14 +173,14 @@ const validateSchemaStep = createStep({
   inputSchema: z.object({
   goal: z.string(),  // User goal text (maps to toddly goal node description)
   skills_available: z.array(z.unknown()).optional(),  // List of available tool/skill names (maps to LLMPlanner skills_summary)
-  clarifications: z.record(z.unknown()).optional(),  // Clarification answers (maps to clarification node result)
-  draft_flowspec: z.record(z.unknown()).optional(),  // LLM-generated FlowSpec JSON (maps to LLMPlanner EVENT_LIST output → translated to FlowSpec)
-  scrutiny_result: z.record(z.unknown()).optional(),  // Plan scrutiniser verdict (maps to build_plan_scrutinizer_prompt output)
-  refined_flowspec: z.record(z.unknown()).optional(),  // Refined FlowSpec after scrutiny feedback
-  validation_result: z.record(z.unknown()).optional(),  // Schema validation result (maps to LLMOutputValidator)
-  final_flowspec: z.record(z.unknown()).optional(),  // Final validated FlowSpec ready to load into canvas or submit to /compile
+  clarifications: z.record(z.string(), z.unknown()).optional(),  // Clarification answers (maps to clarification node result)
+  draft_flowspec: z.record(z.string(), z.unknown()).optional(),  // LLM-generated FlowSpec JSON (maps to LLMPlanner EVENT_LIST output → translated to FlowSpec)
+  scrutiny_result: z.record(z.string(), z.unknown()).optional(),  // Plan scrutiniser verdict (maps to build_plan_scrutinizer_prompt output)
+  refined_flowspec: z.record(z.string(), z.unknown()).optional(),  // Refined FlowSpec after scrutiny feedback
+  validation_result: z.record(z.string(), z.unknown()).optional(),  // Schema validation result (maps to LLMOutputValidator)
+  final_flowspec: z.record(z.string(), z.unknown()).optional(),  // Final validated FlowSpec ready to load into canvas or submit to /compile
 }).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const _state = { ...inputData }
     const { object } = await generateObject({
@@ -187,7 +197,7 @@ Required per edge: type ("direct"), from, to.
 Respond with JSON: { "valid": true/false, "errors": ["error 1", ...] }`,
       schema: z.object({ validation_result: z.unknown() }),
       temperature: 0.7,
-      maxTokens: 512,
+      maxOutputTokens: 512,
     })
     return { ..._state, validation_result: object.validation_result }
   },
@@ -197,7 +207,7 @@ const finaliseFlowspecStep = createStep({
   id: "finalise_flowspec",
   description: "Emit final FlowSpec",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const state = inputData ?? {}
     const out = {}
@@ -215,8 +225,8 @@ const _holds = (test) => {
 const routeScrutinyStep = createStep({
   id: "route_scrutiny",
   description: "Scrutiny passed?",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => inputData ?? {},
 })
 // the first branch that holds, else the default
@@ -228,8 +238,8 @@ const _pick_routeScrutiny = (inputData) => {
 const routeValidationStep = createStep({
   id: "route_validation",
   description: "Schema valid?",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => inputData ?? {},
 })
 // the first branch that holds, else the default
@@ -258,8 +268,8 @@ const _runs = new Map()
 const _flowStep = createStep({
   id: "_flow",
   description: "Run the next step of the flow",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async (ctx) => {
     const run = _runs.get(ctx.runId) ??
       { state: ctx.inputData ?? {}, due: new Set(_entry), counts: new Map(), results: new Map(), paused: null }
@@ -313,17 +323,18 @@ const _flowStep = createStep({
 // ─── Workflow ─────────────────────────────────────────────────────────────────
 
 export const toddlyLlmPlannerMetaWorkflow = createWorkflow({
-  name: "LLM Planner (meta-flow)",
-  triggerSchema: z.object({
+  id: "LLM Planner (meta-flow)",
+  inputSchema: z.object({
   goal: z.string(),  // User goal text (maps to toddly goal node description)
   skills_available: z.array(z.unknown()).optional(),  // List of available tool/skill names (maps to LLMPlanner skills_summary)
-  clarifications: z.record(z.unknown()).optional(),  // Clarification answers (maps to clarification node result)
-  draft_flowspec: z.record(z.unknown()).optional(),  // LLM-generated FlowSpec JSON (maps to LLMPlanner EVENT_LIST output → translated to FlowSpec)
-  scrutiny_result: z.record(z.unknown()).optional(),  // Plan scrutiniser verdict (maps to build_plan_scrutinizer_prompt output)
-  refined_flowspec: z.record(z.unknown()).optional(),  // Refined FlowSpec after scrutiny feedback
-  validation_result: z.record(z.unknown()).optional(),  // Schema validation result (maps to LLMOutputValidator)
-  final_flowspec: z.record(z.unknown()).optional(),  // Final validated FlowSpec ready to load into canvas or submit to /compile
-}),
+  clarifications: z.record(z.string(), z.unknown()).optional(),  // Clarification answers (maps to clarification node result)
+  draft_flowspec: z.record(z.string(), z.unknown()).optional(),  // LLM-generated FlowSpec JSON (maps to LLMPlanner EVENT_LIST output → translated to FlowSpec)
+  scrutiny_result: z.record(z.string(), z.unknown()).optional(),  // Plan scrutiniser verdict (maps to build_plan_scrutinizer_prompt output)
+  refined_flowspec: z.record(z.string(), z.unknown()).optional(),  // Refined FlowSpec after scrutiny feedback
+  validation_result: z.record(z.string(), z.unknown()).optional(),  // Schema validation result (maps to LLMOutputValidator)
+  final_flowspec: z.record(z.string(), z.unknown()).optional(),  // Final validated FlowSpec ready to load into canvas or submit to /compile
+}).passthrough(),
+  outputSchema: z.record(z.string(), z.unknown()),
 })
 
 toddlyLlmPlannerMetaWorkflow

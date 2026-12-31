@@ -3,18 +3,28 @@
  * Flow   : Content Moderation with HITL Escalation  (content-moderation-hitl-flow)
  * Nodes  : 6  |  Edges: 6
  *
- * Install: npm install @mastra/core@^0.10.0 @ai-sdk/openai zod
+ * Install: npm install @mastra/core@^1.91.0 ai @ai-sdk/openai zod
  * Run    : npx mastra dev
  */
 
 import { createOpenAI } from '@ai-sdk/openai'
-import { generateText, generateObject } from 'ai'
+import { generateText, generateObject, wrapLanguageModel, defaultSettingsMiddleware } from 'ai'
 import { z } from 'zod'
 
 // Routes to Ollama (or any OpenAI-compatible endpoint) when OPENAI_BASE_URL is set.
-const _openaiProvider = createOpenAI({
+const _openai = createOpenAI({
   baseURL: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
   apiKey: process.env.OPENAI_API_KEY || 'ollama',
+})
+// OpenAI's own ids from gpt-5.1 on keep a temperature only with reasoning switched off; another server takes the plain
+// request, whatever its model is called.
+const _isOpenAI = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/').startsWith('https://api.openai.com/')
+const _openaiOptions = (model) => !_isOpenAI ? { forceReasoning: false }
+  : /^gpt-(5\.\d|[6-9])/.test(model) ? { reasoningEffort: 'none' } : {}
+// chat completions, which Ollama and other compatible servers speak; the provider's default is OpenAI's Responses API
+const _openaiProvider = (model) => wrapLanguageModel({
+  model: _openai.chat(model),
+  middleware: defaultSettingsMiddleware({ settings: { providerOptions: { openai: _openaiOptions(model) } } }),
 })
 
 // ─── Steps ──────────────────────────────────────────────────────────────────
@@ -24,11 +34,11 @@ const classifyStep = createStep({
   description: "Classify severity",
   inputSchema: z.object({
   content: z.string(),  // User-submitted content to moderate
-  classification: z.record(z.unknown()).optional(),  // LLM classification result
-  reviewer_outcome: z.record(z.unknown()).optional(),  // Human reviewer decision
+  classification: z.record(z.string(), z.unknown()).optional(),  // LLM classification result
+  reviewer_outcome: z.record(z.string(), z.unknown()).optional(),  // Human reviewer decision
   response: z.string().optional(),  // Final moderation response
 }).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const _state = { ...inputData }
     const { object } = await generateObject({
@@ -39,7 +49,7 @@ const classifyStep = createStep({
 ${String(_state?.["content"] ?? '')}`,
       schema: z.object({ classification: z.unknown() }),
       temperature: 0,
-      maxTokens: 512,
+      maxOutputTokens: 512,
     })
     return { ..._state, classification: object.classification }
   },
@@ -49,11 +59,11 @@ const humanReviewStep = createStep({
   id: "human_review",
   description: "Human review \u2014 high severity",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // Suspend workflow and wait for human input
     // timeout_seconds: 86400
-    // In Mastra ^0.10.x, suspend() signals a pause; the step is re-invoked on
+    // In Mastra, suspend() signals a pause; the step is re-invoked on
     // resume with resumeData set — so we check resumeData first.
     if (resumeData !== undefined && resumeData !== null) {
       return { ...inputData, ["reviewer_outcome"]: resumeData }
@@ -75,11 +85,11 @@ const autoRespondStep = createStep({
   description: "Generate moderation response",
   inputSchema: z.object({
   content: z.string(),  // User-submitted content to moderate
-  classification: z.record(z.unknown()).optional(),  // LLM classification result
-  reviewer_outcome: z.record(z.unknown()).optional(),  // Human reviewer decision
+  classification: z.record(z.string(), z.unknown()).optional(),  // LLM classification result
+  reviewer_outcome: z.record(z.string(), z.unknown()).optional(),  // Human reviewer decision
   response: z.string().optional(),  // Final moderation response
 }).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const _state = { ...inputData }
     const { text } = await generateText({
@@ -91,7 +101,7 @@ Content: ${String(_state?.["content"] ?? '')}
 Severity: ${String(_state?.["classification"]?.["severity"] ?? '')}
 Reason: ${String(_state?.["classification"]?.["reason"] ?? '')}`,
       temperature: 0.3,
-      maxTokens: 300,
+      maxOutputTokens: 300,
     })
     return { ..._state, response: text }
   },
@@ -111,24 +121,24 @@ const _took = (getStepResult, id, pick, target) => {
 const _passOn = (id) => createStep({
   id,
   description: "Not on the taken path",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => inputData ?? {},
 })
 // .branch() and .parallel() deliver { [step id]: output }
 const _merge = (id) => createStep({
   id,
   description: "Merge the state",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => Object.assign({}, ...Object.values(inputData ?? {})),
 })
 
 const routeStep = createStep({
   id: "route",
   description: "Route by severity",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => inputData ?? {},
 })
 // the first branch that holds, else the default
@@ -151,13 +161,14 @@ const _bf_autoRespondStep = _merge("_bf_autoRespond")
 // ─── Workflow ─────────────────────────────────────────────────────────────────
 
 export const contentModerationHitlFlowWorkflow = createWorkflow({
-  name: "Content Moderation with HITL Escalation",
-  triggerSchema: z.object({
+  id: "Content Moderation with HITL Escalation",
+  inputSchema: z.object({
   content: z.string(),  // User-submitted content to moderate
-  classification: z.record(z.unknown()).optional(),  // LLM classification result
-  reviewer_outcome: z.record(z.unknown()).optional(),  // Human reviewer decision
+  classification: z.record(z.string(), z.unknown()).optional(),  // LLM classification result
+  reviewer_outcome: z.record(z.string(), z.unknown()).optional(),  // Human reviewer decision
   response: z.string().optional(),  // Final moderation response
-}),
+}).passthrough(),
+  outputSchema: z.record(z.string(), z.unknown()),
 })
 
 contentModerationHitlFlowWorkflow

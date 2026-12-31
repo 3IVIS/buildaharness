@@ -3,18 +3,28 @@
  * Flow   : compiler-condition-loop  (compiler-condition-loop)
  * Nodes  : 4  |  Edges: 4
  *
- * Install: npm install @mastra/core@^0.10.0 @ai-sdk/openai zod
+ * Install: npm install @mastra/core@^1.91.0 ai @ai-sdk/openai zod
  * Run    : npx mastra dev
  */
 
 import { createOpenAI } from '@ai-sdk/openai'
-import { generateText, generateObject } from 'ai'
+import { generateText, generateObject, wrapLanguageModel, defaultSettingsMiddleware } from 'ai'
 import { z } from 'zod'
 
 // Routes to Ollama (or any OpenAI-compatible endpoint) when OPENAI_BASE_URL is set.
-const _openaiProvider = createOpenAI({
+const _openai = createOpenAI({
   baseURL: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
   apiKey: process.env.OPENAI_API_KEY || 'ollama',
+})
+// OpenAI's own ids from gpt-5.1 on keep a temperature only with reasoning switched off; another server takes the plain
+// request, whatever its model is called.
+const _isOpenAI = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/').startsWith('https://api.openai.com/')
+const _openaiOptions = (model) => !_isOpenAI ? { forceReasoning: false }
+  : /^gpt-(5\.\d|[6-9])/.test(model) ? { reasoningEffort: 'none' } : {}
+// chat completions, which Ollama and other compatible servers speak; the provider's default is OpenAI's Responses API
+const _openaiProvider = (model) => wrapLanguageModel({
+  model: _openai.chat(model),
+  middleware: defaultSettingsMiddleware({ settings: { providerOptions: { openai: _openaiOptions(model) } } }),
 })
 
 // ─── Steps ──────────────────────────────────────────────────────────────────
@@ -27,7 +37,7 @@ const draftStep = createStep({
   answer: z.string().optional(),
   other: z.string().optional(),
 }).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const _state = { ...inputData }
     const { text } = await generateText({
@@ -35,7 +45,7 @@ const draftStep = createStep({
       system: "Answer briefly.",
       prompt: `DRAFT ${String(_state?.["message"] ?? '')}`,
       temperature: 0.7,
-      maxTokens: 512,
+      maxOutputTokens: 512,
     })
     return { ..._state, answer: text }
   },
@@ -51,8 +61,8 @@ const _holds = (test) => {
 const checkStep = createStep({
   id: "check",
   description: "check",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => inputData ?? {},
 })
 // the first branch that holds, else the default
@@ -75,8 +85,8 @@ const _runs = new Map()
 const _flowStep = createStep({
   id: "_flow",
   description: "Run the next step of the flow",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async (ctx) => {
     const run = _runs.get(ctx.runId) ??
       { state: ctx.inputData ?? {}, due: new Set(_entry), counts: new Map(), results: new Map(), paused: null }
@@ -130,12 +140,13 @@ const _flowStep = createStep({
 // ─── Workflow ─────────────────────────────────────────────────────────────────
 
 export const compilerConditionLoopWorkflow = createWorkflow({
-  name: "compiler-condition-loop",
-  triggerSchema: z.object({
+  id: "compiler-condition-loop",
+  inputSchema: z.object({
   message: z.string(),
   answer: z.string().optional(),
   other: z.string().optional(),
-}),
+}).passthrough(),
+  outputSchema: z.record(z.string(), z.unknown()),
 })
 
 compilerConditionLoopWorkflow

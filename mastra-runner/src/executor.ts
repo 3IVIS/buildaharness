@@ -11,9 +11,9 @@
  *      custom __emitNodeEvent__ hook injected into the vm context.
  *   2. Create a vm.SourceTextModule with the intercepted code.
  *   3. Link the module to a minimal set of trusted packages
- *      (@mastra/core, ai, @ai-sdk/openai, zod) — all other imports are blocked.
+ *      (@mastra/core/workflows, ai, @ai-sdk/openai, zod) — all other imports are blocked.
  *   4. Evaluate the module to populate the exported workflow.
- *   5. Call workflow.createRun().start({ triggerData }) and record how it ended
+ *   5. Call workflow.createRun().start({ inputData }) and record how it ended
  *      (done, suspended or error), as resume() does.
  *
  * Note on transpilation:
@@ -52,50 +52,16 @@ export interface RunHandle {
 }
 
 // ── In-memory snapshot storage for HITL suspend/resume ──────────────────────
-import { Mastra, MastraStorage } from "@mastra/core";
+import { Mastra } from "@mastra/core";
+import { InMemoryStore } from "@mastra/core/storage";
 
-class InMemoryStorage extends MastraStorage {
-  #snapshots = new Map<string, any>();
-  constructor() { super({ name: "InMemoryStorage" }); }
-  async init() {}
-  // Snapshot persistence — the only methods we actually need
-  async persistWorkflowSnapshot({ workflowName, runId, snapshot }: any): Promise<void> {
-    this.#snapshots.set(`${workflowName}:${runId}`, snapshot);
-  }
-  async loadWorkflowSnapshot({ workflowName, runId }: any): Promise<any> {
-    return this.#snapshots.get(`${workflowName}:${runId}`) ?? null;
-  }
-  // Required abstract stubs — all no-ops since we only need snapshot support
-  async createTable(_a: any): Promise<void> {}
-  async clearTable(_a: any): Promise<void> {}
-  async alterTable(_a: any): Promise<void> {}
-  async insert(_a: any): Promise<void> {}
-  async batchInsert(_a: any): Promise<void> {}
-  async load<R>(_a: any): Promise<R | null> { return null; }
-  async getThreadById(_a: any): Promise<any> { return null; }
-  async getThreadsByResourceId(_a: any): Promise<any[]> { return []; }
-  async saveThread({ thread }: any): Promise<any> { return thread; }
-  async updateThread(_a: any): Promise<any> { return null; }
-  async deleteThread(_a: any): Promise<void> {}
-  async getMessages(_a: any): Promise<any[]> { return []; }
-  async saveMessages({ messages }: any): Promise<any[]> { return messages; }
-  async updateMessages(_a: any): Promise<any[]> { return []; }
-  async getTraces(_a: any): Promise<any[]> { return []; }
-  async getTracesPaginated(_a: any): Promise<any> { return { traces: [], page: 0, perPage: 0, total: 0 }; }
-  async getEvalsByAgentName(_a: any): Promise<any[]> { return []; }
-  async getWorkflowRuns(_a?: any): Promise<any> { return { runs: [], total: 0 }; }
-  async getWorkflowRunById(_a: any): Promise<any> { return null; }
-  async getThreadsByResourceIdPaginated(_a: any): Promise<any> { return { threads: [], page: 0, perPage: 0, total: 0 }; }
-  async getMessagesPaginated(_a: any): Promise<any> { return { messages: [], page: 0, perPage: 0, total: 0 }; }
-}
-
-const _mastraInstance = new Mastra({ storage: new InMemoryStorage() });
+const _mastraInstance = new Mastra({ storage: new InMemoryStore() });
 
 // External modules the generated Mastra code is allowed to import.
 // Any import not in this map causes a hard error — this prevents the vm
 // code from pulling in fs, child_process, etc.
 const ALLOWED_MODULES: Record<string, () => Promise<unknown>> = {
-  "@mastra/core":  () => import("@mastra/core"),
+  "@mastra/core/workflows":  () => import("@mastra/core/workflows"),
   "@ai-sdk/openai": () => import("@ai-sdk/openai"),
   "ai":            () => import("ai"),
   "zod":           () => import("zod"),
@@ -230,7 +196,7 @@ export async function executeWorkflow(
   //   2. Expose the workflow name so we can call it after evaluation.
   const wrapped = `
 // ── buildaharness runner instrumentation ──────────────────────────────────────
-import { createStep as __origCreateStep, createWorkflow as __origCreateWorkflow } from '@mastra/core'
+import { createStep as __origCreateStep, createWorkflow as __origCreateWorkflow } from '@mastra/core/workflows'
 
 const __allWorkflows__ = new Map()
 
@@ -253,7 +219,7 @@ function createStep(config) {
 
 function createWorkflow(config) {
   const wf = __origCreateWorkflow(config)
-  __allWorkflows__.set(config.name, wf)
+  __allWorkflows__.set(config.id, wf)
   return wf
 }
 
@@ -303,18 +269,15 @@ export { __allWorkflows__ }
   // Use the first registered workflow (single-workflow assumption for now).
   const workflow = workflows.values().next().value as {
     __registerMastra(m: unknown): void;
-    createRunAsync(opts?: { runId?: string }): Promise<Run & {
-      start(opts: { triggerData: Record<string, unknown> }): Promise<RunResult>;
+    createRun(opts?: { runId?: string }): Promise<Run & {
+      start(opts: { inputData: Record<string, unknown> }): Promise<RunResult>;
     }>;
   };
 
   workflow.__registerMastra(_mastraInstance);
-  const run = await workflow.createRunAsync();
+  const run = await workflow.createRun();
 
-  // Pass triggerData as both `triggerData` (for schema validation) AND `inputData`
-  // (so the first step's execute function receives it as inputData, since Mastra 0.10.x
-  // does not automatically forward triggerData to the first step's inputData).
-  const runResult = await withTimeout(run.start({ triggerData, inputData: triggerData } as any));
+  const runResult = await withTimeout(run.start({ inputData: triggerData }));
   settle(job_id, runResult, run, triggerData);
 }
 
@@ -350,11 +313,17 @@ async function withTimeout(running: Promise<RunResult>): Promise<RunResult> {
   }
 }
 
+/** Mastra hands a failed step's error over as an object, not as text. */
+function messageOf(error: unknown): string {
+  const message = (error as { message?: unknown } | null)?.message
+  return typeof message === "string" ? message : String(error)
+}
+
 /** What a failed workflow says went wrong, without the stack frames. */
 function failureOf(runResult: RunResult): string {
   const failed = Object.entries(runResult.steps ?? {}).find(([, step]) => (step as any)?.status === "failed");
   const error = runResult.error ?? (failed?.[1] as any)?.error ?? `Workflow ended with status '${runResult.status}'`;
-  const text = String(error).split("\n").filter((line) => !line.startsWith("    at ")).join("\n");
+  const text = messageOf(error).split("\n").filter((line) => !line.startsWith("    at ")).join("\n");
   // ids that start with "_" are steps the compiler added
   return failed && !failed[0].startsWith("_") ? `Step '${failed[0]}' failed: ${text}` : text;
 }

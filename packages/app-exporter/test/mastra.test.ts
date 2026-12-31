@@ -29,7 +29,7 @@ describe('the Mastra export of the note-check design', () => {
   it('imports the steps from the bundled module and never calls the node service', () => {
     for (const f of result.flows) {
       const code = file(f.file)
-      expect(code.startsWith("import { createStep, createWorkflow } from '@mastra/core'\n")).toBe(true)
+      expect(code.startsWith("import { createStep, createWorkflow } from '@mastra/core/workflows'\n")).toBe(true)
       expect(code).toContain('import * as _codeNodes from "../host/mastra-steps.mjs"')
       expect(code).not.toMatch(/NODE_SERVICE|\/v1\/run|not yet configured|stub/)
     }

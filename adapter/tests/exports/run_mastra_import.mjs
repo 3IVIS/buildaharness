@@ -11,14 +11,15 @@ const report = (r) => process.stdout.write(`RESULT ${JSON.stringify(r)}\n`, () =
 const [file, inputs] = process.argv.slice(2)
 try {
   const triggerData = JSON.parse(inputs ?? '{}')
-  const workflow = Object.values(await import(pathToFileURL(file).href)).find((v) => typeof v?.createRunAsync === 'function')
+  const workflow = Object.values(await import(pathToFileURL(file).href)).find((v) => typeof v?.createRun === 'function')
   if (!workflow) throw new Error('the export holds no workflow')
   workflow.__registerMastra(new Mastra({}))
-  const run = await workflow.createRunAsync()
-  const result = await run.start({ triggerData, inputData: triggerData })
+  const run = await workflow.createRun()
+  const result = await run.start({ inputData: triggerData })
   if (result.status !== 'success') {
     const failed = Object.entries(result.steps ?? {}).find(([, step]) => step?.status === 'failed')
-    report({ status: 'error', error: String(result.error ?? failed?.[1]?.error ?? result.status).slice(0, 600) })
+    const error = result.error ?? failed?.[1]?.error ?? result.status
+    report({ status: 'error', error: String(error?.message ?? error).slice(0, 600) })
   } else {
     const state = { ...triggerData }
     for (const step of Object.values(result.steps ?? {})) {

@@ -3,18 +3,28 @@
  * Flow   : compiler-memory-backends  (compiler-memory-backends)
  * Nodes  : 7  |  Edges: 6
  *
- * Install: npm install @mastra/core@^0.10.0 @ai-sdk/openai zod
+ * Install: npm install @mastra/core@^1.91.0 ai @ai-sdk/openai zod
  * Run    : npx mastra dev
  */
 
 import { createOpenAI } from '@ai-sdk/openai'
-import { generateText, generateObject } from 'ai'
+import { generateText, generateObject, wrapLanguageModel, defaultSettingsMiddleware } from 'ai'
 import { z } from 'zod'
 
 // Routes to Ollama (or any OpenAI-compatible endpoint) when OPENAI_BASE_URL is set.
-const _openaiProvider = createOpenAI({
+const _openai = createOpenAI({
   baseURL: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
   apiKey: process.env.OPENAI_API_KEY || 'ollama',
+})
+// OpenAI's own ids from gpt-5.1 on keep a temperature only with reasoning switched off; another server takes the plain
+// request, whatever its model is called.
+const _isOpenAI = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/').startsWith('https://api.openai.com/')
+const _openaiOptions = (model) => !_isOpenAI ? { forceReasoning: false }
+  : /^gpt-(5\.\d|[6-9])/.test(model) ? { reasoningEffort: 'none' } : {}
+// chat completions, which Ollama and other compatible servers speak; the provider's default is OpenAI's Responses API
+const _openaiProvider = (model) => wrapLanguageModel({
+  model: _openai.chat(model),
+  middleware: defaultSettingsMiddleware({ settings: { providerOptions: { openai: _openaiOptions(model) } } }),
 })
 
 // ─── Steps ──────────────────────────────────────────────────────────────────
@@ -23,7 +33,7 @@ const w1Step = createStep({
   id: "w1",
   description: "w1",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // memory_write: store='pg', backend='postgres' → Python adapter bridge
     const _state = { ...inputData }
@@ -48,7 +58,7 @@ const w2Step = createStep({
   id: "w2",
   description: "w2",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // memory_write: store='rd', backend='redis' → Python adapter bridge
     const _state = { ...inputData }
@@ -73,7 +83,7 @@ const r1Step = createStep({
   id: "r1",
   description: "r1",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // memory_read: store='pg', backend='postgres' → Python adapter bridge
     const _state = { ...inputData }
@@ -99,7 +109,7 @@ const r2Step = createStep({
   id: "r2",
   description: "r2",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // memory_read: store='rd', backend='redis' → Python adapter bridge
     const _state = { ...inputData }
@@ -125,7 +135,7 @@ const r3Step = createStep({
   id: "r3",
   description: "r3",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // memory_read: store='vec', mode='semantic'
     const _state = { ...inputData }
@@ -143,12 +153,13 @@ const r3Step = createStep({
 // ─── Workflow ─────────────────────────────────────────────────────────────────
 
 export const compilerMemoryBackendsWorkflow = createWorkflow({
-  name: "compiler-memory-backends",
-  triggerSchema: z.object({
+  id: "compiler-memory-backends",
+  inputSchema: z.object({
   message: z.string(),
   answer: z.string().optional(),
   other: z.string().optional(),
-}),
+}).passthrough(),
+  outputSchema: z.record(z.string(), z.unknown()),
 })
 
 compilerMemoryBackendsWorkflow

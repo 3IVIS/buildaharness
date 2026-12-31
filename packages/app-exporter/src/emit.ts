@@ -112,7 +112,7 @@ export function readmeFile(o: { design: AppDesign; steps: StepsDesign; runtime: 
     add('npm install')
     add(`export ${steps.ports[Object.keys(steps.ports)[0] ?? '']?.rootEnv ?? 'FOLDER'}=/path/to/the/folder`, 'export OPENAI_API_KEY=...        # and OPENAI_BASE_URL for another endpoint')
     add('```', '')
-    add('Each `mastra/<flow>.mjs` exports its workflow; register it with a `Mastra` instance and run it with `createRunAsync()`. A step that is missing from the steps module fails the flow.', '')
+    add('Each `mastra/<flow>.mjs` exports its workflow; register it with a `Mastra` instance and run it with `createRun()`. A step that is missing from the steps module fails the flow.', '')
     add('Settings the steps read from the environment:', '')
     add('| Variable | What |', '|---|---|')
     for (const [name, p] of Object.entries(steps.ports)) add(`| \`${p.rootEnv}\` | the folder of the port \`${name}\` (required) |`)
@@ -120,7 +120,7 @@ export function readmeFile(o: { design: AppDesign; steps: StepsDesign; runtime: 
     add('## Approving a decision', '')
     if (Object.keys(steps.decisions).length) {
       add('Nothing moves until the host approves. The apply flow suspends before its step, with what is to be approved in the suspension (`approval`: the step, its node and its input). Run the plan flow, which stages the plan and gives `pendingId` and `fingerprint`; start the apply flow with both; when it is suspended, decide. A suspended run is resumed from its snapshot, so the `Mastra` instance needs storage:', '')
-      add('```js', 'const run = await workflow.createRunAsync()', 'const first = await run.start({ triggerData: { pendingId, fingerprint }, inputData: { pendingId, fingerprint } })   // first.status === \'suspended\'', "const done = await run.resume({ step: 'apply', resumeData: { approved: true } })   // or false: the flow then fails and nothing is moved", '```', '')
+      add('```js', 'const run = await workflow.createRun()', 'const first = await run.start({ inputData: { pendingId, fingerprint } })   // first.status === \'suspended\'', "const done = await run.resume({ step: 'apply', resumeData: { approved: true } })   // or false: the flow then fails and nothing is moved", '```', '')
       add('A file that changed since the plan was shown is refused (`status: refused`), and nothing is moved.', '')
     } else add('This design has no decision, so nothing in this export changes a file.', '')
   } else {

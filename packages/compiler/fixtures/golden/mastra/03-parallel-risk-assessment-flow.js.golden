@@ -3,18 +3,28 @@
  * Flow   : Parallel Multi-Agent Risk Assessment  (parallel-risk-assessment-flow)
  * Nodes  : 8  |  Edges: 9
  *
- * Install: npm install @mastra/core@^0.10.0 @ai-sdk/openai zod
+ * Install: npm install @mastra/core@^1.91.0 ai @ai-sdk/openai zod
  * Run    : npx mastra dev
  */
 
 import { createOpenAI } from '@ai-sdk/openai'
-import { generateText, generateObject } from 'ai'
+import { generateText, generateObject, wrapLanguageModel, defaultSettingsMiddleware } from 'ai'
 import { z } from 'zod'
 
 // Routes to Ollama (or any OpenAI-compatible endpoint) when OPENAI_BASE_URL is set.
-const _openaiProvider = createOpenAI({
+const _openai = createOpenAI({
   baseURL: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
   apiKey: process.env.OPENAI_API_KEY || 'ollama',
+})
+// OpenAI's own ids from gpt-5.1 on keep a temperature only with reasoning switched off; another server takes the plain
+// request, whatever its model is called.
+const _isOpenAI = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/').startsWith('https://api.openai.com/')
+const _openaiOptions = (model) => !_isOpenAI ? { forceReasoning: false }
+  : /^gpt-(5\.\d|[6-9])/.test(model) ? { reasoningEffort: 'none' } : {}
+// chat completions, which Ollama and other compatible servers speak; the provider's default is OpenAI's Responses API
+const _openaiProvider = (model) => wrapLanguageModel({
+  model: _openai.chat(model),
+  middleware: defaultSettingsMiddleware({ settings: { providerOptions: { openai: _openaiOptions(model) } } }),
 })
 
 // ─── Steps ──────────────────────────────────────────────────────────────────
@@ -23,7 +33,7 @@ const assessLegalStep = createStep({
   id: "assess_legal",
   description: "Legal risk assessment",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='legal_analyst', memory_access='isolated'
     const _state = { ...inputData }
@@ -34,7 +44,7 @@ const assessLegalStep = createStep({
       prompt: `Analyse the following document for legal risks, compliance issues, and liability exposure:
 
 ${String(_state?.["document"] ?? '')}`,
-      maxTokens: 2048,
+      maxOutputTokens: 2048,
     })
     // expected_output: "A structured JSON object with keys: risk_level (low/medium/high), risks (array of findings), recommendations (array)"
     return { ..._state, legal_risk: text }
@@ -45,7 +55,7 @@ const assessFinancialStep = createStep({
   id: "assess_financial",
   description: "Financial risk assessment",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='financial_analyst', memory_access='isolated'
     const _state = { ...inputData }
@@ -56,7 +66,7 @@ const assessFinancialStep = createStep({
       prompt: `Analyse the following document for financial risks, adverse payment terms, and cash flow concerns:
 
 ${String(_state?.["document"] ?? '')}`,
-      maxTokens: 2048,
+      maxOutputTokens: 2048,
     })
     // expected_output: "A structured JSON object with keys: risk_level (low/medium/high), risks (array of findings), recommendations (array)"
     return { ..._state, financial_risk: text }
@@ -67,7 +77,7 @@ const assessTechnicalStep = createStep({
   id: "assess_technical",
   description: "Technical risk assessment",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='technical_analyst', memory_access='isolated'
     const _state = { ...inputData }
@@ -78,7 +88,7 @@ const assessTechnicalStep = createStep({
       prompt: `Analyse the following document for technical risks, unrealistic SLAs, and implementation concerns:
 
 ${String(_state?.["document"] ?? '')}`,
-      maxTokens: 2048,
+      maxOutputTokens: 2048,
     })
     // expected_output: "A structured JSON object with keys: risk_level (low/medium/high), risks (array of findings), recommendations (array)"
     return { ..._state, technical_risk: text }
@@ -88,8 +98,8 @@ ${String(_state?.["document"] ?? '')}`,
 const joinStep = createStep({
   id: "join",
   description: "Collect all risk assessments",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // parallel_join: Mastra's .parallel() delivers { [stepId]: stepOutput } — flatten all
     // step outputs so downstream steps see a single-level state dict (no step-ID wrapper).
@@ -106,12 +116,12 @@ const synthesiseStep = createStep({
   description: "Synthesise risk report",
   inputSchema: z.object({
   document: z.string(),  // Document text to assess
-  legal_risk: z.record(z.unknown()).optional(),  // Legal risk assessment output
-  financial_risk: z.record(z.unknown()).optional(),  // Financial risk assessment output
-  technical_risk: z.record(z.unknown()).optional(),  // Technical risk assessment output
+  legal_risk: z.record(z.string(), z.unknown()).optional(),  // Legal risk assessment output
+  financial_risk: z.record(z.string(), z.unknown()).optional(),  // Financial risk assessment output
+  technical_risk: z.record(z.string(), z.unknown()).optional(),  // Technical risk assessment output
   risk_report: z.string().optional(),  // Final synthesised risk report
 }).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const _state = { ...inputData }
     const { text } = await generateText({
@@ -125,7 +135,7 @@ Financial: ${String(_state?.["financial_risk"] ?? '')}
 
 Technical: ${String(_state?.["technical_risk"] ?? '')}`,
       temperature: 0.2,
-      maxTokens: 1024,
+      maxOutputTokens: 1024,
     })
     return { ..._state, risk_report: text }
   },
@@ -135,14 +145,15 @@ Technical: ${String(_state?.["technical_risk"] ?? '')}`,
 // ─── Workflow ─────────────────────────────────────────────────────────────────
 
 export const parallelRiskAssessmentFlowWorkflow = createWorkflow({
-  name: "Parallel Multi-Agent Risk Assessment",
-  triggerSchema: z.object({
+  id: "Parallel Multi-Agent Risk Assessment",
+  inputSchema: z.object({
   document: z.string(),  // Document text to assess
-  legal_risk: z.record(z.unknown()).optional(),  // Legal risk assessment output
-  financial_risk: z.record(z.unknown()).optional(),  // Financial risk assessment output
-  technical_risk: z.record(z.unknown()).optional(),  // Technical risk assessment output
+  legal_risk: z.record(z.string(), z.unknown()).optional(),  // Legal risk assessment output
+  financial_risk: z.record(z.string(), z.unknown()).optional(),  // Financial risk assessment output
+  technical_risk: z.record(z.string(), z.unknown()).optional(),  // Technical risk assessment output
   risk_report: z.string().optional(),  // Final synthesised risk report
-}),
+}).passthrough(),
+  outputSchema: z.record(z.string(), z.unknown()),
 })
 
 parallelRiskAssessmentFlowWorkflow

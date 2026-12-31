@@ -221,7 +221,8 @@ def _imported_export(host: Path, tmp_path: Path, base_url: str) -> dict:
     assert reply["ok"], reply
     assert "NODE_SERVICE" not in reply["code"] and "/v1/run" not in reply["code"]
     # the generated code uses createStep and createWorkflow without importing them: the runner supplies them
-    (tmp_path / "flow.mjs").write_text("import { createStep, createWorkflow } from '@mastra/core'\n" + reply["code"])
+    header = "import { createStep, createWorkflow } from '@mastra/core/workflows'\n"
+    (tmp_path / "flow.mjs").write_text(header + reply["code"])
     (tmp_path / "run.mjs").write_text((EXPORTS / "run_mastra_import.mjs").read_text())
     (tmp_path / "node_modules").symlink_to(MASTRA_MODULES)
     env = _environment(str(tmp_path), base_url)  # no NODE_SERVICE_URL, no PYTHONPATH: nothing to call

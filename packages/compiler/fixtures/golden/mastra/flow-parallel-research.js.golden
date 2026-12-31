@@ -3,18 +3,28 @@
  * Flow   : Parallel Research  (toddly-parallel-research)
  * Nodes  : 11  |  Edges: 13
  *
- * Install: npm install @mastra/core@^0.10.0 @ai-sdk/openai zod
+ * Install: npm install @mastra/core@^1.91.0 ai @ai-sdk/openai zod
  * Run    : npx mastra dev
  */
 
 import { createOpenAI } from '@ai-sdk/openai'
-import { generateText, generateObject } from 'ai'
+import { generateText, generateObject, wrapLanguageModel, defaultSettingsMiddleware } from 'ai'
 import { z } from 'zod'
 
 // Routes to Ollama (or any OpenAI-compatible endpoint) when OPENAI_BASE_URL is set.
-const _openaiProvider = createOpenAI({
+const _openai = createOpenAI({
   baseURL: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
   apiKey: process.env.OPENAI_API_KEY || 'ollama',
+})
+// OpenAI's own ids from gpt-5.1 on keep a temperature only with reasoning switched off; another server takes the plain
+// request, whatever its model is called.
+const _isOpenAI = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/').startsWith('https://api.openai.com/')
+const _openaiOptions = (model) => !_isOpenAI ? { forceReasoning: false }
+  : /^gpt-(5\.\d|[6-9])/.test(model) ? { reasoningEffort: 'none' } : {}
+// chat completions, which Ollama and other compatible servers speak; the provider's default is OpenAI's Responses API
+const _openaiProvider = (model) => wrapLanguageModel({
+  model: _openai.chat(model),
+  middleware: defaultSettingsMiddleware({ settings: { providerOptions: { openai: _openaiOptions(model) } } }),
 })
 
 // ─── Tool stubs ──────────────────────────────────────────────────────────────
@@ -54,7 +64,7 @@ const researchAStep = createStep({
   id: "research_a",
   description: "Research topic A",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='researcher_a', memory_access='isolated'
     const _state = { ...inputData }
@@ -71,7 +81,7 @@ For each finding, include:
 - The key insight (1–2 sentences)
 - The source URL
 - Relevance to the context`,
-      maxTokens: 2048,
+      maxOutputTokens: 2048,
     })
     // expected_output: "5+ structured findings, each with insight, source URL, and relevance note. JSON: { \"topic\": \"...\", \"findings\": [ { \"insight\": \"...\", \"source\": \"...\", \"relevance\": \"...\" } ] }"
     return { ..._state, findings_a: text }
@@ -82,7 +92,7 @@ const researchBStep = createStep({
   id: "research_b",
   description: "Research topic B",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='researcher_b', memory_access='isolated'
     const _state = { ...inputData }
@@ -99,7 +109,7 @@ For each finding, include:
 - The key insight (1–2 sentences)
 - The source URL
 - Relevance to the context`,
-      maxTokens: 2048,
+      maxOutputTokens: 2048,
     })
     // expected_output: "5+ structured findings, each with insight, source URL, and relevance note. JSON: { \"topic\": \"...\", \"findings\": [ { \"insight\": \"...\", \"source\": \"...\", \"relevance\": \"...\" } ] }"
     return { ..._state, findings_b: text }
@@ -110,7 +120,7 @@ const researchCStep = createStep({
   id: "research_c",
   description: "Research topic C",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='researcher_c', memory_access='isolated'
     const _state = { ...inputData }
@@ -127,7 +137,7 @@ For each finding, include:
 - The key insight (1–2 sentences)
 - The source URL
 - Relevance to the context`,
-      maxTokens: 2048,
+      maxOutputTokens: 2048,
     })
     // expected_output: "5+ structured findings, each with insight, source URL, and relevance note. JSON: { \"topic\": \"...\", \"findings\": [ { \"insight\": \"...\", \"source\": \"...\", \"relevance\": \"...\" } ] }"
     return { ..._state, findings_c: text }
@@ -137,8 +147,8 @@ For each finding, include:
 const joinStep = createStep({
   id: "join",
   description: "Collect all findings",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // parallel_join: Mastra's .parallel() delivers { [stepId]: stepOutput } — flatten all
     // step outputs so downstream steps see a single-level state dict (no step-ID wrapper).
@@ -154,7 +164,7 @@ const crossAnalyseStep = createStep({
   id: "cross_analyse",
   description: "Cross-topic analysis",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='analyst', memory_access='isolated'
     const _state = { ...inputData }
@@ -171,7 +181,7 @@ Context: ${String(_state?.["context"] ?? '')}
 Findings A: ${String(_state?.["findings_a"] ?? '')}
 Findings B: ${String(_state?.["findings_b"] ?? '')}
 Findings C: ${String(_state?.["findings_c"] ?? '')}`,
-      maxTokens: 2048,
+      maxOutputTokens: 2048,
     })
     // expected_output: "Structured cross-analysis: shared themes (2\u20134), key contrasts (2\u20134), synthesis insights (1\u20133). 400\u2013600 words."
     return { ..._state, cross_analysis: text }
@@ -182,7 +192,7 @@ const writeReportStep = createStep({
   id: "write_report",
   description: "Write comparative report",
   inputSchema: z.object({}).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // tool_approval=human — consider adding a suspend() gate before tool calls
     // agent_role → agent_ref='report_writer', memory_access='shared'
@@ -204,7 +214,7 @@ Cross-analysis: ${String(_state?.["cross_analysis"] ?? '')}
 Findings A: ${String(_state?.["findings_a"] ?? '')}
 Findings B: ${String(_state?.["findings_b"] ?? '')}
 Findings C: ${String(_state?.["findings_c"] ?? '')}`,
-      maxTokens: 2048,
+      maxOutputTokens: 2048,
     })
     // expected_output: "A polished comparative report in the requested format, covering all topics, incorporating cross-analysis insights, and citing sources."
     return { ..._state, final_report: text }
@@ -218,13 +228,13 @@ const qualityCheckStep = createStep({
   topics: z.array(z.unknown()),  // List of research topics to investigate in parallel (2–5 items)
   context: z.string().optional(),  // Background context and framing for all topics
   output_format: z.string().optional(),  // Desired output format (comparative report, individual summaries, etc.)
-  findings_a: z.record(z.unknown()).optional(),  // Findings for topic A
-  findings_b: z.record(z.unknown()).optional(),  // Findings for topic B
-  findings_c: z.record(z.unknown()).optional(),  // Findings for topic C
+  findings_a: z.record(z.string(), z.unknown()).optional(),  // Findings for topic A
+  findings_b: z.record(z.string(), z.unknown()).optional(),  // Findings for topic B
+  findings_c: z.record(z.string(), z.unknown()).optional(),  // Findings for topic C
   cross_analysis: z.string().optional(),  // Cross-topic analysis — patterns, contrasts, connections
   final_report: z.string().optional(),  // Final comparative report
 }).passthrough(),
-  outputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const _state = { ...inputData }
     const { object } = await generateObject({
@@ -241,7 +251,7 @@ Check: (1) all topics covered, (2) cross-analysis present, (3) sources cited, (4
 Respond with JSON: { "passed": true/false, "issues": ["issue 1", ...] }`,
       schema: z.object({ verification_result: z.unknown() }),
       temperature: 0.7,
-      maxTokens: 512,
+      maxOutputTokens: 512,
     })
     return { ..._state, verification_result: object.verification_result }
   },
@@ -257,8 +267,8 @@ const _holds = (test) => {
 const routeQualityStep = createStep({
   id: "route_quality",
   description: "Report passes QC?",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async ({ inputData }) => inputData ?? {},
 })
 // the first branch that holds, else the default
@@ -287,8 +297,8 @@ const _runs = new Map()
 const _flowStep = createStep({
   id: "_flow",
   description: "Run the next step of the flow",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   execute: async (ctx) => {
     const run = _runs.get(ctx.runId) ??
       { state: ctx.inputData ?? {}, due: new Set(_entry), counts: new Map(), results: new Map(), paused: null }
@@ -342,17 +352,18 @@ const _flowStep = createStep({
 // ─── Workflow ─────────────────────────────────────────────────────────────────
 
 export const toddlyParallelResearchWorkflow = createWorkflow({
-  name: "Parallel Research",
-  triggerSchema: z.object({
+  id: "Parallel Research",
+  inputSchema: z.object({
   topics: z.array(z.unknown()),  // List of research topics to investigate in parallel (2–5 items)
   context: z.string().optional(),  // Background context and framing for all topics
   output_format: z.string().optional(),  // Desired output format (comparative report, individual summaries, etc.)
-  findings_a: z.record(z.unknown()).optional(),  // Findings for topic A
-  findings_b: z.record(z.unknown()).optional(),  // Findings for topic B
-  findings_c: z.record(z.unknown()).optional(),  // Findings for topic C
+  findings_a: z.record(z.string(), z.unknown()).optional(),  // Findings for topic A
+  findings_b: z.record(z.string(), z.unknown()).optional(),  // Findings for topic B
+  findings_c: z.record(z.string(), z.unknown()).optional(),  // Findings for topic C
   cross_analysis: z.string().optional(),  // Cross-topic analysis — patterns, contrasts, connections
   final_report: z.string().optional(),  // Final comparative report
-}),
+}).passthrough(),
+  outputSchema: z.record(z.string(), z.unknown()),
 })
 
 toddlyParallelResearchWorkflow
