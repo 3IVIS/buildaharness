@@ -15,7 +15,7 @@
     "@ai-sdk/openai": "^0.0.66",
     "@mastra/core": "^0.10.0",
     "ai": "^3.3.0",
-    "express": "^4.19.2",
+    "express": "^4.22.3",
     "zod": "^3.23.8"
   },
   "devDependencies": {
