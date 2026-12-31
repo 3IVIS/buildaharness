@@ -23,7 +23,7 @@
     "@buildaharness/nodes": "^0.1.0",
     "@buildaharness/project": "^0.1.0",
     "@buildaharness/runtime": "^0.6.0",
-    "esbuild": "^0.21.5",
+    "esbuild": "^0.28.2",
     "fflate": "^0.8.2"
   },
   "devDependencies": {

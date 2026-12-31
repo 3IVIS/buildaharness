@@ -620,6 +620,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       reloadActive: async () => { const id = activeIdRef.current; if (id) await reload(id) },
       showHeld: (lines) => { setChat((c) => [...c, ...lines]); setBannerText(null) },
       attachUsage: (mark, usage) => setChat((c) => attachUsageToLastReply(c, mark, usage)),
+      // The page may be gone when a delayed tidy-up runs (a test environment torn down).
+      later: (fn, ms) => { setTimeout(() => { if (typeof window !== 'undefined') fn() }, ms) },
       // A job that failed part way leaves nothing of its half-written draft in the box.
       end: () => { setBusy(null); setWriting((was) => { if (was) setDraft(draftRef.current); return false }) },
       finishProgress: () => setProgress((p) => (p ? { ...p, finishing: true, detail: undefined, count: undefined, streamed: undefined } : p)),
