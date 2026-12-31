@@ -46,9 +46,9 @@
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "typescript": "^5.4.5",
-    "vite": "^5.3.4",
+    "vite": "^8.4.6",
     "vite-plugin-dts": "^4.5.4",
-    "vitest": "^1.6.0"
+    "vitest": "^5.1.2"
   },
   "keywords": [
     "buildaharness",

@@ -33,14 +33,14 @@
   "dependencies": {
     "@buildaharness/flow-spec": "^2.0.0",
     "@buildaharness/runtime": "^0.6.0",
-    "esbuild": "^0.21.5",
+    "esbuild": "^0.28.2",
     "zod": "^4.6.6"
   },
   "devDependencies": {
     "@buildaharness/app-node": "*",
     "@types/node": "^20.14.0",
     "typescript": "^5.4.5",
-    "vitest": "^1.6.0",
+    "vitest": "^5.1.2",
     "@buildaharness/compiler": "*",
     "@buildaharness/nodes": "^0.1.0"
   },
