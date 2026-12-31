@@ -93,3 +93,24 @@ describe('folderHints', () => {
     expect(h).not.toContain('Junk')
   })
 })
+
+describe('suggestFiling after a failed call', () => {
+  const items = [{ thread: { id: 't1', subject: 'Receipt', lastMessageAt: '2026-11-01T00:00:00.000Z' }, messages: [msg('1', 't1')] }] as never
+  const account = { aieliaMayRead: true, excludedFolders: [], excludedSenders: [], address: 'me@x.com' }
+
+  it('asks once more, and places what the second answer names', async () => {
+    let calls = 0
+    const v = await suggestFiling(items, async () => tri({ threadId: 't1' }), { account, folders, all: [], model: async () => {
+      if (++calls === 1) throw new Error('down')
+      return JSON.stringify({ filing: [{ threadId: 't1', folder: 'Finance', reason: 'receipt' }] })
+    } }, 30)
+    expect(calls).toBe(2)
+    expect(v).toMatchObject({ undecided: 0, failedCalls: 0 })
+    expect(v.groups.map((g) => g.folder)).toEqual(['Finance'])
+  })
+
+  it('counts a thread that was never reviewed instead of leaving it out silently', async () => {
+    const v = await suggestFiling(items, async () => undefined, { account, folders, all: [], model: async () => '' }, 30)
+    expect(v).toMatchObject({ threads: 1, informative: 0, needAction: 0, notReviewed: 1 })
+  })
+})
