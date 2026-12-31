@@ -308,6 +308,8 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 
 ## Release notes
 
+**0.6.1**: what was forgotten or undone no longer comes back through digests, the memory reviewer, consolidation or the goal tree (new parts for this), and a reminder saved under `claude-cli` is recorded. No export was removed.
+
 **0.6.0** (depends on `@buildaharness/flow-spec` ^2.0.0, `@buildaharness/harness` ^0.5.0). Built on `zod` ^4.6.6, which fixes GHSA-mrhx-c7xc-m3w5. **Breaking for code that shares schemas with it:** pass it zod 4 schemas, and use TypeScript 5.5 or newer. Refusal messages are zod 4's wording.
 
 **0.5.4** (same dependencies). On Windows, existing files in a workspace can be read and written (the containment check accepts backslash paths). Writing into a folder that does not exist creates it. No export was removed.
