@@ -15,6 +15,18 @@ export class EmailProviderError extends Error {
   }
 }
 
+export const skippedMessage = (count: number): string =>
+  count === 1
+    ? '1 message has no Message-ID, so Mail cannot be asked to change it. It was left as it is.'
+    : `${count} messages have no Message-ID, so Mail cannot be asked to change them. They were left as they are.`
+
+/** Some messages of a request were left as they were because the mail program cannot be asked about them; the others were changed. */
+export class SkippedMessagesError extends EmailProviderError {
+  constructor(public readonly count: number) {
+    super('invalid_argument', skippedMessage(count))
+  }
+}
+
 export interface PageOptions {
   /** Opaque cursor from a previous page's `nextPageToken`. */
   pageToken?: string

@@ -4,7 +4,7 @@ import type { ActionKind } from '../parts/approval'
 import { adapterLogStore, createChangeLog, type ChangeEntry, type LogRecord, type Subject } from '../parts/change-log'
 import type { EmailCache } from './mail-cache'
 import type { Account, Folder, Message } from './model'
-import { EmailProviderError, type EmailProvider, type MessageLocator } from './provider'
+import { EmailProviderError, SkippedMessagesError, type EmailProvider, type MessageLocator } from './provider'
 
 /**
  * The shared part `mail_change`. Action log, undo and bulk preview for reversible organising (plans/aielia_email_plan.html, sections 6 and 9, decision 5).
@@ -333,7 +333,8 @@ function applySubject(ctx: ActionContext, change: EmailChange, rows: readonly Pr
       const result = (id: string, m: Message | undefined) => ({ id, ...(m && m.id !== id ? { newId: m.id } : {}) })
       try {
         try { await callProvider(ctx.provider, change, ids) } catch (e) { failed.error = e }
-        const found = await find(ctx, targets, failed.error === undefined)
+        // Skipped messages were never asked for; the others moved as usual and are waited for as usual.
+        const found = await find(ctx, targets, failed.error === undefined || failed.error instanceof SkippedMessagesError)
         if (failed.error === undefined) {
           await mirror(ctx, ids, found)
           return ids.map((id, i) => result(id, found[i]))
@@ -400,6 +401,7 @@ export async function applyChange(
   if (failed.error === undefined) return action
   const err = new EmailActionError('partial', `${action.entries.length} of ${ids.length} changed before an error: ${reasonOf(failed.error)}`)
   err.action = action
+  err.cause = failed.error
   throw err
 }
 

@@ -1,4 +1,4 @@
-import { EmailProviderError, type DraftInput } from '../provider'
+import { EmailProviderError, SkippedMessagesError, type DraftInput } from '../provider'
 import type { LocalMailActions, LocalMessageRef } from './local-mail'
 
 /**
@@ -55,11 +55,12 @@ export class AppleMailActions implements LocalMailActions {
     try { return await this.runner.run(kind, args) } catch (e) { throw e instanceof EmailProviderError ? e : explainScriptError(e) }
   }
 
-  /** Group by (account, mailbox) and send in chunks; a message Mail cannot find is reported, not skipped silently. */
+  /** Group by (account, mailbox) and send in chunks. A message Mail cannot find, or cannot be asked about, is reported after the others are done. */
   private async each(refs: LocalMessageRef[], kind: ScriptKind, head: (r: LocalMessageRef) => string[]): Promise<void> {
     const groups = new Map<string, LocalMessageRef[]>()
+    let skipped = 0
     for (const r of refs) {
-      if (!r.messageIdHeader) throw new EmailProviderError('invalid_argument', 'A message has no Message-ID, so Mail cannot be asked to change it.')
+      if (!r.messageIdHeader || !bareMessageId(r.messageIdHeader)) { skipped++; continue }
       const k = JSON.stringify([r.accountId, r.mailboxPath])
       groups.set(k, [...(groups.get(k) ?? []), r])
     }
@@ -71,7 +72,11 @@ export class AppleMailActions implements LocalMailActions {
         missed += res.missed
       }
     }
-    if (missed > 0) throw new EmailProviderError('not_found', `${missed} message${missed === 1 ? ' was' : 's were'} not found in Mail (moved or deleted there since the last sync).`)
+    if (missed > 0) {
+      const also = skipped > 0 ? ` ${new SkippedMessagesError(skipped).message}` : ''
+      throw new EmailProviderError('not_found', `${missed} message${missed === 1 ? ' was' : 's were'} not found in Mail (moved or deleted there since the last sync).${also}`)
+    }
+    if (skipped > 0) throw new SkippedMessagesError(skipped)
   }
 
   move(refs: LocalMessageRef[], destPath: string[]): Promise<void> {
