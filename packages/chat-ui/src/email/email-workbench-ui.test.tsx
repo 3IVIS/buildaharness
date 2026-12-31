@@ -31,6 +31,8 @@ const llm: ILLMClient = {
     if (informative && ids.length > 0) return JSON.stringify({ triage: ids.map((threadId) => ({ threadId, category: 'newsletter', needsReply: false, priority: 'low', urgency: 'none', reason: 'only information' })) })
     if (system.includes('You write an email reply')) return JSON.stringify({ body: 'Thank you, I will look into it.', statesDatePriceOrCommitment: false })
     if (system.includes('profile the senders')) return JSON.stringify({ senders: [...user.matchAll(/^Sender ("(?:[^"\\]|\\.)*")/gm)].map((m) => ({ sender: JSON.parse(m[1]!), kind: 'business_newsletter', reason: 'a company newsletter' })) })
+    // A typed request for what a menu task does: the model says which task, as the prompt asks.
+    if (system.includes('This screen has tasks of its own') && user.includes('sort out my folders')) return '{"run":"filing","days":7}'
     if (system.includes('answer questions about the user')) return ++chatCalls === 1 ? '{"tool":"mail_count","args":{}}' : '{"answer":"Scripted answer about your mail."}'
     if (ids.length > 0 && /spam/i.test(system) && /junk/i.test(system)) return JSON.stringify({ junk: ids.map((threadId) => ({ threadId, verdict: 'not_spam', reason: 'ordinary mail' })) })
     return JSON.stringify({ triage: ids.map((threadId) => ({ threadId, category: 'person', needsReply: true, priority: 'high', urgency: 'soon', reason: 'asks you something' })) })
@@ -90,6 +92,19 @@ describe('Email host: the capabilities on a live mailbox with a model', () => {
     pick('catchup')
     expect(await screen.findByText(/What needs a response\? \(last day\)/)).toBeTruthy()
   })
+  it('a typed request for a menu task runs that task and shows its own result, not a chat answer', async () => {
+    informative = true
+    await openLive()
+    const box = screen.getByRole('textbox', { name: /Ask/i })
+    fireEvent.change(box, { target: { value: 'please sort out my folders for the past week' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    // the filing task's own progress of work: it asked the model which folder each informative message goes to
+    await waitFor(() => expect(seen.some((c) => c.system.includes('which folder informative email'))).toBe(true))
+    expect(await screen.findByRole('button', { name: /Review \d+ move/ })).toBeTruthy()
+    expect(screen.getAllByText('please sort out my folders for the past week')).toHaveLength(1)
+    expect(screen.queryByText(/Where should my informative mail go/)).toBeNull()
+  })
+
   it('a period longer than what was downloaded says so and covers only what is there', async () => {
     await openLive()
     pick('catchup', 365)

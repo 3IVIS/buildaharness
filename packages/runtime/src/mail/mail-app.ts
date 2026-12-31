@@ -44,6 +44,7 @@ export const EMAIL_ACTION_INPUTS = {
   senderRecords: nothing,
   ask: z.object({
     question: z.string(),
+    tasks: z.boolean().optional(),
     open: z.object({ messageId: z.string(), threadId: z.string() }).optional(),
     history: z.array(z.object({ from: z.enum(['you', 'aielia']), text: z.string() })).optional(),
     abilities: z.object({ move: z.boolean(), trash: z.boolean(), saveDraft: z.boolean(), send: z.boolean() }).optional(),
@@ -123,7 +124,7 @@ export function workbenchActions<D>(wb: MailWorkbench<D>, record?: MailActionRec
     spam: action('spam', 'soft', (i, ctx) => model('spam', ctx, () => wb.spam(i.days))),
     rules: action('rules', 'soft', (_i, ctx) => model('rules', ctx, () => wb.ruleProposals())),
     todo: action('todo', 'none', async () => ({ items: await wb.todo(), notWaiting: await wb.notWaiting() })),
-    ask: action('ask', 'hard', (i, ctx) => model('ask', ctx, () => wb.ask(i.question, { ...(i.open ? { open: i.open } : {}), ...(i.history ? { history: i.history } : {}), ...(i.abilities ? { abilities: i.abilities } : {}), ...(i.propose === false ? { propose: false } : {}) })), (i) => i.question),
+    ask: action('ask', 'hard', (i, ctx) => model('ask', ctx, () => wb.ask(i.question, { ...(i.open ? { open: i.open } : {}), ...(i.history ? { history: i.history } : {}), ...(i.abilities ? { abilities: i.abilities } : {}), ...(i.propose === false ? { propose: false } : {}), ...(i.tasks ? { tasks: true } : {}) })), (i) => i.question),
     draft: action('draft', 'hard', (i, ctx) => model('draft', ctx, () => wb.draft(i.threadId, i.told, i.voice)), (i) => i.told),
     learnVoice: action('learnVoice', 'hard', (i, ctx) => model('learnVoice', ctx, () => wb.learnVoice(i.profile))),
     oneLine: action('oneLine', 'hard', (i, ctx) => model('oneLine', ctx, () => wb.summaryLine(i.threadId))),
