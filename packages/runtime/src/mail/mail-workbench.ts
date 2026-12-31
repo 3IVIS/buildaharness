@@ -406,6 +406,10 @@ export class MailWorkbench<D = unknown> {
     this.label = 'review for filing'
     const count = (label: string) => (done: number, total: number): void => this.emit({ kind: 'count', label, done, total })
     if (need.length) { count('Reviewing mail')(0, need.length); await triageThreads(need, { account: this.account, folders: this.folders, model: this.model, store: this.triage, batchSize: 20, concurrency: PARALLEL_CALLS, now: this.now, onProgress: count('Reviewing mail') }) }
+    // A call that failed leaves its threads unreviewed, and they would be left out: those are asked once more, one call at a time.
+    const missed: TriageThread[] = []
+    for (const i of need) if (!(await this.triage.get(i.thread.id))) missed.push(i)
+    if (missed.length) await triageThreads(missed, { account: this.account, folders: this.folders, model: this.model, store: this.triage, batchSize: 20, concurrency: 1, now: this.now, onProgress: count('Reviewing mail again') })
     this.label = 'filing suggestions'
     const view = await suggestFiling(recent, (id) => this.triage.get(id), { account: this.account, folders: this.folders, all: this.all, model: this.model, batchSize: 20, concurrency: PARALLEL_CALLS, onProgress: count('Choosing folders') }, days)
     this.emit({ kind: 'result', text: `Filing (last ${daysPhrase(days)}): ${filingSummary(view)}` })

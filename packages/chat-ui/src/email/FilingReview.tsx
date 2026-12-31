@@ -1,7 +1,7 @@
 import './workbench.css'
 import { useEffect, useMemo, useRef } from 'react'
 import {
-  initialChoices, isNew, movePlan, newDest, plannedCount, reviewGroups, setMany, setThread, type Choices, type FilingMoveReport, type FilingUndoReport, type FilingView, type MovePlan,
+  filingUnreviewedNote, initialChoices, isNew, movePlan, newDest, plannedCount, reviewGroups, setMany, setThread, type Choices, type FilingMoveReport, type FilingUndoReport, type FilingView, type MovePlan,
 } from '@buildaharness/aielia'
 import { getKept, objectId, setKept, useKept } from './kept'
 
@@ -34,9 +34,10 @@ export function FilingReview({ view, onOpen, mover }: { view: FilingView; onOpen
   const plan = useMemo(() => movePlan(view, choices), [view, choices])
   const newNames = useMemo(() => view.groups.filter((g) => g.isNew).map((g) => g.folder), [view])
   if (view.note) return <p role="status" className="wb__note">{view.note}</p>
+  const unreviewed = filingUnreviewedNote(view)
   const left = view.needAction === 0 ? '' : view.needAction === 1 ? '1 needs you and is left alone.' : `${view.needAction} need you and are left alone.`
   // Nothing to file: no list, so no "Select all" and no "Review 0 moves".
-  if (view.informative === 0) return <p role="status" className="wb__note">{view.failedCalls > 0 ? 'Some mail could not be reviewed (the AI gave no usable answer), so there may be more to file. Run it again. ' : ''}No informative mail to file in the last {view.windowDays} days. {left}</p>
+  if (view.informative === 0) return <p role="status" className="wb__note">{view.failedCalls > 0 ? 'Some mail could not be reviewed (the AI gave no usable answer), so there may be more to file. Run it again. ' : ''}No informative mail to file in the last {view.windowDays} days. {left} {unreviewed}</p>
   const picked = plannedCount(plan)
   const all = groups.flatMap((g) => g.rows.map((r) => r.threadId))
 
@@ -62,6 +63,7 @@ export function FilingReview({ view, onOpen, mover }: { view: FilingView; onOpen
 
   return (
     <div className="fr">
+      {unreviewed && <p role="status" className="wb__note">{unreviewed}</p>}
       <p className="wb__lead">
         {view.informative - view.undecided} of {view.informative} informative threads have a suggested folder (last {view.windowDays} days). {left}
       </p>

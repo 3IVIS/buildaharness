@@ -52,6 +52,8 @@ export default defineConfig({
     // that package's *.test.* files too, so it needs the same setup.
     setupFiles: ['./packages/chat-ui/src/test-setup.ts'],
     exclude: [
+      // release conversation runs keep workspaces (copies of the repository) under their results
+      '**/publishing/**',
       '**/node_modules/**',
       // local git worktrees hold copies of every test
       '.claude/**',

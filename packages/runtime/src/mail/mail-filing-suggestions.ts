@@ -66,6 +66,8 @@ export interface FilingView {
   destinations: Array<{ id: string; name: string }>
   groups: FilingGroup[]
   failedCalls: number
+  /** Threads with no review record (the review call failed, or gave none for them), so it is not known whether they could be filed. */
+  notReviewed?: number
   note?: string
 }
 
@@ -167,7 +169,9 @@ export async function suggestFiling(
   for (const item of items) {
     const tr = await triageOf(item.thread.id)
     const v = informativeVerdict(item.messages, tr, [deps.account.address])
-    if (!v.informative) { if (v.reason !== 'not_reviewed') view.needAction++; continue }
+    if (!v.informative) { if (v.reason === 'not_reviewed') view.notReviewed = (view.notReviewed ?? 0) + 1
+      else view.needAction++
+      continue }
     view.informative++
     const text = tr ? render(item, deps, tr) : undefined
     if (!text) { undecide(item, 'Aielia could not read this one.'); continue }
@@ -199,13 +203,17 @@ export async function suggestFiling(
   }
   // Each batch is placed as it finishes, one after another, so the rows keep the order of their batch.
   let placing: Promise<void> = Promise.resolve()
-  const run = await judgeBatch(sendable, spec, {
+  // Threads of a call that failed are asked once more, one call at a time, before they are reported as unanswered.
+  const retry: Sendable[] = []
+  let retrying = false
+  const pass = (list: readonly Sendable[]) => judgeBatch(list, spec, {
     ask: (system, user) => deps.model(system, user),
     store: decisions,
     again: true,
     ...(deps.batchSize !== undefined ? { batchSize: deps.batchSize } : {}),
-    ...(deps.concurrency !== undefined ? { concurrency: deps.concurrency } : {}),
+    ...(retrying ? { concurrency: 1 } : deps.concurrency !== undefined ? { concurrency: deps.concurrency } : {}),
     onBatch: (batch, p) => {
+      if (batch.failed && !retrying) { retry.push(...batch.items); return }
       if (batch.answered.length === 0) view.failedCalls++
       placing = placing.then(async () => {
         for (const b of batch.items) {
@@ -216,6 +224,15 @@ export async function suggestFiling(
       })
     },
   })
+  let run = await pass(sendable)
+  if (retry.length > 0) {
+    retrying = true
+    if (run.status === 'spend_cap') for (const b of retry) undecide(b.item, 'The model did not answer for this one.')
+    else {
+      await placing
+      run = await pass(retry)
+    }
+  }
   await placing
   if (run.status === 'spend_cap') {
     view.failedCalls++
@@ -229,5 +246,12 @@ export async function suggestFiling(
 export function filingSummary(v: FilingView): string {
   if (v.note) return v.note
   const placed = v.groups.reduce((n, g) => n + g.rows.length, 0)
-  return `${placed} of ${v.informative} informative thread(s) have a suggested folder; ${v.needAction} need you and stay where they are. Nothing was moved.`
+  const unreviewed = filingUnreviewedNote(v)
+  return `Looked at ${v.threads} conversation(s): ${placed} of ${v.informative} informative have a suggested folder; ${v.needAction} need you and stay where they are. ${unreviewed ? `${unreviewed} ` : ''}Nothing was moved.`
+}
+
+/** What is said when some conversations were left out because their review did not come back; empty when all were reviewed. */
+export function filingUnreviewedNote(v: Pick<FilingView, 'notReviewed' | 'threads'>): string {
+  const n = v.notReviewed ?? 0
+  return n === 0 ? '' : `${n} of ${v.threads} could not be reviewed (the AI call failed or gave no answer for them), so they are not included. Run it again to retry just those.`
 }
