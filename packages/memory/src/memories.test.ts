@@ -152,6 +152,26 @@ describe.each(stores)('memories (%s)', (_name, open) => {
     expect((await memory.getAll({ filters, status: ['rejected'] })).results).toEqual([])
   })
 
+  it('never keeps the old value alone when a later plain statement contradicts it', async () => {
+    const { model } = scripted()
+    const unsure: Model = {
+      complete: async (s, input, schema) => {
+        const answer = (await model.complete(s, input, schema)) as { verdicts?: Verdict[] }
+        return { ...answer, ...(answer.verdicts && { verdicts: answer.verdicts.map((v) => (v.relation === 'replaces' ? { ...v, relation: 'contradicts' } : v)) }) }
+      },
+    }
+    const memory = createMemory({ store: open(), model: unsure })
+    await memory.add('city=Gdansk', { userId: 'alice', runId: 'a', extract: 'now' })
+    await memory.add('city=Oslo', { userId: 'alice', runId: 'b', extract: 'now' })
+    const states = (await memory.getAll({ filters: { userId: 'alice' } })).results.map((m) => [m.memory, m.status]).sort()
+    expect(states).toEqual([['user city is Gdansk', 'disputed'], ['user city is Oslo', 'disputed']])
+    // A guess does not unsettle what was stated.
+    await memory.add('job=nurse', { userId: 'alice', runId: 'a', extract: 'now' })
+    await memory.add('job=pilot?', { userId: 'alice', runId: 'b', extract: 'now' })
+    const jobs = (await memory.getAll({ filters: { userId: 'alice' } })).results.filter((m) => m.memory.includes('job')).map((m) => [m.memory, m.status]).sort()
+    expect(jobs).toEqual([['user job is nurse', 'active'], ['user job is pilot', 'waiting']])
+  })
+
   it('reads in batches, at the end of a conversation, and never twice', async () => {
     const { memory, calls, held } = setup({ policy: { batchSize: 3 } })
     const scope = { userId: 'alice', runId: 'c1' }
