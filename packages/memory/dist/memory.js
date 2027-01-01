@@ -158,9 +158,22 @@ export function createMemory(options) {
                     at: time(m.timestamp ?? o.timestamp),
                 });
             }
+            const until = o.expirationDate === undefined ? undefined : time(o.expirationDate).slice(0, 10);
             const stored = await store.append(entries);
             await embed(scope.userId, stored);
             const conversation = { ...scope, runId: scope.runId ?? NO_CONVERSATION };
+            const asIs = o.infer === false;
+            // Noted before anything reads the messages, so that a later batch still applies it.
+            await memories.noteOptions(scope.userId, stored, { asIs, metadata: o.metadata, until });
+            if (asIs) {
+                const results = [];
+                for (const entry of stored) {
+                    if (entry.kind !== 'message' || entry.role !== 'user')
+                        continue;
+                    results.push(...(await memories.stated(conversation, [{ claim: entry.text }], entry)));
+                }
+                return { results };
+            }
             if (o.facts) {
                 const said = stored.filter((e) => e.kind === 'message' && e.role === 'user').at(-1);
                 if (!said)
@@ -188,7 +201,13 @@ export function createMemory(options) {
         },
         /** Reads what is left of a conversation into memories. */
         async endConversation(runId, o) {
-            return { results: await memories.process({ ...ownScope(o), runId }, { force: true, project: o.project }) };
+            const conversation = { ...ownScope(o), runId };
+            const results = await memories.process(conversation, { force: true, project: o.project });
+            // What was read is stored either way: a failure here is reported, and it is tried again next time.
+            await memories.settle(conversation).catch((error) => options.onError?.(error));
+            // What settling withdrew is not reported as a result of this conversation.
+            const now = await Promise.all(results.map((m) => memories.get(m.scope.userId, m.id)));
+            return { results: now.filter((m) => !!m && m.status !== 'rejected') };
         },
         /** Waits for extraction running in the background. */
         async idle() {

@@ -25,6 +25,11 @@ export interface MemoriesPorts {
     /** Another framework used as one more way of searching (governed mode). */
     index?: Indexed;
 }
+interface EntryOptions {
+    asIs?: boolean;
+    metadata?: Record<string, unknown>;
+    until?: string;
+}
 export declare class Memories {
     private readonly p;
     private readonly queue;
@@ -65,6 +70,11 @@ export declare class Memories {
     importForeign(userId: string, items: ForeignMemory[], from: string, dryRun: boolean): Promise<Omit<ImportReport, 'truncated'>>;
     /** Every memory that came from one import source, whatever its status now. */
     imported(userId: string, from: string): Promise<Memory[]>;
+    /** What the host asked for about particular messages, kept until they are read. */
+    noteOptions(userId: string, entries: readonly TimelineEntry[], o: EntryOptions): Promise<void>;
+    private optionsOf;
+    /** The options of the messages a claim rests on, together. */
+    private asked;
     /** The memories resting on a record entry. */
     restingOn(userId: string, entryId: Id): Promise<Memory[]>;
     history(userId: string, memoryId: Id): Promise<Change[]>;
@@ -87,6 +97,13 @@ export declare class Memories {
         force?: boolean;
         project?: string;
     }): Promise<Memory[]>;
+    /**
+     * At the end of a conversation read in several pieces, the whole of it is looked at once: what only made sense without
+     * the rest is withdrawn. Only memories that rest on this conversation alone and that the person has not confirmed.
+     */
+    settle(scope: Scope & {
+        runId: string;
+    }): Promise<void>;
     /** Takes out of the record what the model found that the fixed formats missed. */
     private redactEntries;
     private statement;
@@ -151,3 +168,4 @@ export declare class Memories {
     /** A waiting memory that is used does not expire. */
     touch(userId: string, used: Memory[]): Promise<void>;
 }
+export {};

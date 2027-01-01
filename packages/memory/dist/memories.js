@@ -1,12 +1,15 @@
 import { at } from './entry.js';
 import { applies, FACETS, mayBothApply, situation, written } from './conditions.js';
-import { aboutTopic, compare, extract, readAnswer } from './judge.js';
+import { aboutTopic, compare, extract, readAnswer, settle } from './judge.js';
 import { leastTrusted, sensitiveHeld, statusFor, strengthOf, usableWhileWaiting } from './rules.js';
 import { REDACTED, screenText } from './screen.js';
 import { words } from './text.js';
 import { MemoryError } from './errors.js';
 const ALL = 1_000_000;
 const CONTEXT_ENTRIES = 6;
+/** How much of a conversation is looked at when it ends. */
+const SETTLE_ENTRIES = 200;
+const SETTLE_CHARS = 600;
 const FORGOTTEN_PER_CALL = 200;
 const CANDIDATES = 10;
 const SHOWN_STATEMENTS = 5;
@@ -14,6 +17,8 @@ const SHOWN_STATEMENTS = 5;
 export function shownTo(m, scope) {
     return scope.agentId === undefined || m.scope.agentId === undefined || m.scope.agentId === scope.agentId;
 }
+/** Metadata the library itself writes: a host cannot set these. */
+const OWN_METADATA = ['importedFrom', 'importedAt', 'importedId', 'replacedBy', 'disputes', 'disputedBy', 'asked'];
 // The subject and attribute are searched with the claim, so that asking about a person or thing finds all about it.
 const memoryDoc = (m) => ({ collection: 'memory', id: m.id, a: m.pinned ? `${m.status}!` : m.status, b: m.about?.subject, text: [m.memory, m.about?.subject === 'user' ? '' : m.about?.subject, m.about?.attribute].filter(Boolean).join(' '), data: m });
 const statementDoc = (s) => ({ collection: 'statement', id: s.id, a: s.memoryId, b: s.ref.entryId, data: s });
@@ -199,6 +204,24 @@ export class Memories {
         } while (cursor);
         return found;
     }
+    /** What the host asked for about particular messages, kept until they are read. */
+    async noteOptions(userId, entries, o) {
+        const metadata = o.metadata && Object.fromEntries(Object.entries(o.metadata).filter(([k]) => !OWN_METADATA.includes(k)));
+        const data = { ...(o.asIs && { asIs: true }), ...(metadata && { metadata }), ...(o.until !== undefined && { until: o.until }) };
+        if (Object.keys(data).length === 0 || entries.length === 0)
+            return;
+        await this.p.store.commit(userId, entries.map((e) => ({ collection: 'state', id: `opts:${e.id}`, data })));
+    }
+    async optionsOf(userId, entryId) {
+        return (await this.p.store.doc(userId, 'state', `opts:${entryId}`))?.data ?? {};
+    }
+    /** The options of the messages a claim rests on, together. */
+    async asked(userId, evidence) {
+        const all = await Promise.all(evidence.map((e) => this.optionsOf(userId, e.id)));
+        const metadata = all.some((o) => o.metadata) ? Object.assign({}, ...all.map((o) => o.metadata)) : undefined;
+        const until = all.flatMap((o) => (o.until !== undefined ? [o.until] : [])).sort()[0];
+        return { ...(metadata && { metadata }), ...(until !== undefined && { until }) };
+    }
     /** The memories resting on a record entry. */
     async restingOn(userId, entryId) {
         const docs = await this.p.store.docs(userId, 'statement', { b: entryId, limit: ALL });
@@ -292,8 +315,13 @@ export class Memories {
             const after = { at: '', conversationId: runId, seq: Math.max(0, read - CONTEXT_ENTRIES) };
             const entries = await this.p.store.query({ userId, conversationId: runId, after, limit: ALL });
             const fresh = entries.filter((e) => e.seq > read);
-            const messages = fresh.filter((e) => e.kind === 'message').length;
-            if (fresh.length === 0 || (!o.force && messages < (this.p.policy.batchSize ?? 10)))
+            // Messages kept word for word are already memories: they are context here, never read for claims again.
+            const asIs = new Set((await Promise.all(fresh.map(async (e) => ((await this.optionsOf(userId, e.id)).asIs ? e.id : undefined)))).filter(Boolean));
+            const unread = fresh.filter((e) => !asIs.has(e.id));
+            const messages = unread.filter((e) => e.kind === 'message').length;
+            if (fresh.length > 0 && unread.length === 0)
+                await this.p.store.commit(userId, [{ collection: 'state', id: key, data: { read: fresh.at(-1).seq } }]);
+            if (unread.length === 0 || (!o.force && messages < (this.p.policy.batchSize ?? 10)))
                 return [];
             // Over the day's limit the messages stay unread until it allows.
             if (this.p.modelCallsPerDay !== undefined && (await this.modelCalls(userId)) >= this.p.modelCallsPerDay)
@@ -306,7 +334,7 @@ export class Memories {
                 knownConditions: await this.knownConditions(userId),
                 entries: shown.map((e) => ({
                     number: e.seq,
-                    new: e.seq > read,
+                    new: e.seq > read && !asIs.has(e.id),
                     who: e.kind === 'action' ? `action (${e.outcome}, ${e.observedBy})` : e.role,
                     text: e.kind === 'action' ? `${e.summary} ${e.result ?? ''}` : e.text,
                 })),
@@ -324,13 +352,58 @@ export class Memories {
                 const text = clean(screenText(claim.claim, this.p.redact));
                 const kept = !['hypothetical', 'question', 'quoting'].includes(claim.stance);
                 const never = claim.sensitive && this.p.policy.sensitive === 'never';
-                return text && kept && !never && evidence.length > 0 && evidence.some((e) => e.seq > read) ? [{ claim: { ...claim, claim: text, ...(claim.quote && { quote: clean(claim.quote) }) }, evidence }] : [];
+                return text && kept && !never && evidence.length > 0 && evidence.some((e) => e.seq > read && !asIs.has(e.id)) ? [{ claim: { ...claim, claim: text, ...(claim.quote && { quote: clean(claim.quote) }) }, evidence }] : [];
             });
             const result = await this.absorb(scope, claims, o.project);
             // Replies and other messages that repeat something forgotten are kept out of search too.
             await this.p.store.hide(userId, await this.stating(fresh, await this.forgottenClaims(userId)), true);
-            await this.p.store.commit(userId, [{ collection: 'state', id: key, data: { read: fresh.at(-1).seq } }]);
+            const batches = (await this.state(userId, key)).batches ?? 0;
+            await this.p.store.commit(userId, [{ collection: 'state', id: key, data: { read: fresh.at(-1).seq, batches: batches + 1 } }]);
             return result;
+        });
+    }
+    /**
+     * At the end of a conversation read in several pieces, the whole of it is looked at once: what only made sense without
+     * the rest is withdrawn. Only memories that rest on this conversation alone and that the person has not confirmed.
+     */
+    settle(scope) {
+        const { userId, runId } = scope;
+        const model = this.p.model;
+        if (!model)
+            return Promise.resolve();
+        return this.locked(userId, async () => {
+            const key = `read:${runId}`;
+            const state = await this.state(userId, key);
+            if ((state.batches ?? 0) < 2 || (state.settled ?? 0) >= (state.read ?? 0))
+                return;
+            if (this.p.modelCallsPerDay !== undefined && (await this.modelCalls(userId)) >= this.p.modelCallsPerDay)
+                return;
+            const entries = (await this.p.store.query({ userId, conversationId: runId, limit: ALL })).slice(-SETTLE_ENTRIES);
+            const resting = new Map();
+            for (const e of entries)
+                for (const m of await this.restingOn(userId, e.id))
+                    resting.set(m.id, m);
+            const open = [];
+            for (const m of resting.values()) {
+                if (!['active', 'waiting', 'disputed'].includes(m.status))
+                    continue;
+                if ((await this.statements(userId, m.id)).some((s) => s.ref.conversationId !== runId))
+                    continue;
+                if ((await this.history(userId, m.id)).some((c) => c.reason === 'confirmed' || c.reason === 'updated'))
+                    continue;
+                open.push(m);
+            }
+            if (open.length > 0) {
+                await this.countCall(userId);
+                const said = entries.map((e) => ({ who: e.kind === 'action' ? 'action' : e.role, text: (e.kind === 'action' ? e.summary : e.text).slice(0, SETTLE_CHARS) }));
+                const withdraw = new Set(await settle(model, said, open.map((m) => ({ id: m.id, text: m.memory }))));
+                const batch = new Batch();
+                for (const m of open)
+                    if (withdraw.has(m.id))
+                        batch.set(m, { ...m, status: 'rejected', updatedAt: this.iso() }, 'retracted');
+                await this.write(userId, batch, 'model');
+            }
+            await this.p.store.commit(userId, [{ collection: 'state', id: key, data: { ...state, settled: state.read } }]);
         });
     }
     /** Takes out of the record what the model found that the fixed formats missed. */
@@ -522,7 +595,8 @@ export class Memories {
                     const now = batch.current(partner);
                     batch.set(now, { ...now, status: 'replaced', updatedAt: this.iso(), metadata: { ...now.metadata, replacedBy: target.id } }, 'replaced');
                 }
-                batch.set(target, { ...target, strength, status, updatedAt: this.iso() }, 'supported');
+                const { metadata } = await this.asked(userId, evidence);
+                batch.set(target, { ...target, strength, status, updatedAt: this.iso(), ...(metadata && { metadata: { ...target.metadata, ...metadata } }) }, 'supported');
                 touched.add(target.id);
                 continue;
             }
@@ -572,6 +646,12 @@ export class Memories {
                     memory = { ...memory, status: 'disputed', metadata: { disputes: target.id } };
                 }
             }
+            const asked = await this.asked(userId, evidence);
+            if (asked.metadata)
+                memory = { ...memory, metadata: { ...asked.metadata, ...memory.metadata } };
+            // A date the host set ends it, unless what was said ends it sooner.
+            if (asked.until !== undefined && !(memory.valid?.to && memory.valid.to.slice(0, 10) < asked.until))
+                memory = { ...memory, valid: { ...memory.valid, to: asked.until } };
             batch.set(undefined, memory, 'added');
             remembered.set(id, memory);
             touched.add(id);

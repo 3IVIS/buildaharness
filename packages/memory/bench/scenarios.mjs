@@ -103,5 +103,12 @@ S.orders_and_actions = async () => { const w=world()
   const b=await w.memory.buildContext('did you send the March invoice?', {filters:{userId:'u',runId:'c3'}}); console.log(b.text)
   check(/invoice/i.test(b.text) && /Dana/.test(b.text),'past action recalled')
 }
+S.settle = async () => { const w=world()
+  await w.say('c1', ['I keep a parrot and sail out of Tortuga.'])
+  await w.say('c1', ['Right, that was me in character: end of the role play. Back to real life.'])
+  await w.memory.endConversation('c1', { userId:'u', runId:'c1' })
+  await w.show()
+  check(!(await w.find(/parrot|Tortuga/i)).some(m=>m.status!=='rejected'), 'role play is withdrawn when the conversation ends')
+}
 for (const [name,run] of Object.entries(S)) { if (process.argv[2] && !process.argv.slice(2).includes(name)) continue; console.log(`\n== ${name}`); try { await run() } catch(e) { check(false, `${name} threw ${e.message}`) } }
 console.log(`\nmodel=${MODEL} calls=${calls} fails=${fails.length}`, fails)

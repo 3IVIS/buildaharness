@@ -47,6 +47,12 @@ export declare function createMemory(options: MemoryOptions): {
         extract?: "now";
         facts?: StatedFact[];
         project?: string;
+        /** `false`: each user message is kept word for word as a memory; no model reads it for claims. */
+        infer?: boolean;
+        /** Carried on the memories that come from these messages. */
+        metadata?: Record<string, unknown>;
+        /** The day after which those memories are no longer used (YYYY-MM-DD or a time). */
+        expirationDate?: Iso;
     }): Promise<{
         results: Memory[];
     }>;

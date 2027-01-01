@@ -260,7 +260,13 @@ export function createMemory(options: MemoryOptions) {
 
     /** Reads what is left of a conversation into memories. */
     async endConversation(runId: string, o: Scope & { project?: string }): Promise<{ results: Memory[] }> {
-      return { results: await memories.process({ ...ownScope(o), runId }, { force: true, project: o.project }) }
+      const conversation = { ...ownScope(o), runId }
+      const results = await memories.process(conversation, { force: true, project: o.project })
+      // What was read is stored either way: a failure here is reported, and it is tried again next time.
+      await memories.settle(conversation).catch((error) => options.onError?.(error))
+      // What settling withdrew is not reported as a result of this conversation.
+      const now = await Promise.all(results.map((m) => memories.get(m.scope.userId, m.id)))
+      return { results: now.filter((m): m is Memory => !!m && m.status !== 'rejected') }
     },
 
     /** Waits for extraction running in the background. */

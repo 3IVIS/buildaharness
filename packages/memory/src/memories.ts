@@ -3,7 +3,7 @@ import type { ForeignMemory, ImportReport } from './imports.js'
 import type { Indexed } from './index-sync.js'
 import { at } from './entry.js'
 import { applies, FACETS, mayBothApply, situation, written } from './conditions.js'
-import { aboutTopic, compare, extract, readAnswer, type Claim } from './judge.js'
+import { aboutTopic, compare, extract, readAnswer, settle, type Claim } from './judge.js'
 import { leastTrusted, sensitiveHeld, statusFor, strengthOf, usableWhileWaiting } from './rules.js'
 import { REDACTED, screenText, type Redact } from './screen.js'
 import type { Doc, RecordStore } from './store.js'
@@ -13,6 +13,9 @@ import type { Change, ChangeReason, Condition, Embedder, Id, Iso, Memory, Memory
 
 const ALL = 1_000_000
 const CONTEXT_ENTRIES = 6
+/** How much of a conversation is looked at when it ends. */
+const SETTLE_ENTRIES = 200
+const SETTLE_CHARS = 600
 const FORGOTTEN_PER_CALL = 200
 const CANDIDATES = 10
 const SHOWN_STATEMENTS = 5
@@ -62,6 +65,9 @@ interface Forgotten {
 interface State {
   /** The last entry of the conversation the model has read. */
   read?: number
+  /** How many pieces it was read in, and how far it had been read when it was last settled. */
+  batches?: number
+  settled?: number
   /** Numbers changes. */
   changes?: number
 }
@@ -411,8 +417,44 @@ export class Memories {
       const result = await this.absorb(scope, claims, o.project)
       // Replies and other messages that repeat something forgotten are kept out of search too.
       await this.p.store.hide(userId, await this.stating(fresh, await this.forgottenClaims(userId)), true)
-      await this.p.store.commit(userId, [{ collection: 'state', id: key, data: { read: fresh.at(-1)!.seq } }])
+      const batches = (await this.state(userId, key)).batches ?? 0
+      await this.p.store.commit(userId, [{ collection: 'state', id: key, data: { read: fresh.at(-1)!.seq, batches: batches + 1 } }])
       return result
+    })
+  }
+
+  /**
+   * At the end of a conversation read in several pieces, the whole of it is looked at once: what only made sense without
+   * the rest is withdrawn. Only memories that rest on this conversation alone and that the person has not confirmed.
+   */
+  settle(scope: Scope & { runId: string }): Promise<void> {
+    const { userId, runId } = scope
+    const model = this.p.model
+    if (!model) return Promise.resolve()
+    return this.locked(userId, async () => {
+      const key = `read:${runId}`
+      const state = await this.state(userId, key)
+      if ((state.batches ?? 0) < 2 || (state.settled ?? 0) >= (state.read ?? 0)) return
+      if (this.p.modelCallsPerDay !== undefined && (await this.modelCalls(userId)) >= this.p.modelCallsPerDay) return
+      const entries = (await this.p.store.query({ userId, conversationId: runId, limit: ALL })).slice(-SETTLE_ENTRIES)
+      const resting = new Map<Id, Memory>()
+      for (const e of entries) for (const m of await this.restingOn(userId, e.id)) resting.set(m.id, m)
+      const open: Memory[] = []
+      for (const m of resting.values()) {
+        if (!['active', 'waiting', 'disputed'].includes(m.status)) continue
+        if ((await this.statements(userId, m.id)).some((s) => s.ref.conversationId !== runId)) continue
+        if ((await this.history(userId, m.id)).some((c) => c.reason === 'confirmed' || c.reason === 'updated')) continue
+        open.push(m)
+      }
+      if (open.length > 0) {
+        await this.countCall(userId)
+        const said = entries.map((e) => ({ who: e.kind === 'action' ? 'action' : e.role, text: (e.kind === 'action' ? e.summary : e.text).slice(0, SETTLE_CHARS) }))
+        const withdraw = new Set(await settle(model, said, open.map((m) => ({ id: m.id, text: m.memory }))))
+        const batch = new Batch()
+        for (const m of open) if (withdraw.has(m.id)) batch.set(m, { ...m, status: 'rejected', updatedAt: this.iso() }, 'retracted')
+        await this.write(userId, batch, 'model')
+      }
+      await this.p.store.commit(userId, [{ collection: 'state', id: key, data: { ...state, settled: state.read } }])
     })
   }
 
