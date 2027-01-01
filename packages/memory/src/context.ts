@@ -1,5 +1,6 @@
 // The block put into a prompt: the usage instruction, then dated notes within the budget, marked as untrusted text.
 import { at } from './entry.js'
+import { read } from './conditions.js'
 import { MEMORY_BLOCK_TAG } from './screen.js'
 import type { Memory, SearchHit, TimelineEntry } from './types.js'
 
@@ -27,12 +28,17 @@ export interface Context {
   ask: Memory[]
 }
 
+function described(condition: string): string {
+  const { facet, name } = read(condition)
+  return facet === 'project' ? `in ${name}` : `for ${facet} "${name}"`
+}
+
 /** Never more certain than it was said. */
 function memoryLine({ memory, confirmed, conflictsWith }: { memory: Memory; confirmed: boolean; conflictsWith?: string }): string {
   const notes = [
     confirmed ? '' : 'unconfirmed',
     memory.how === 'inferred' ? 'worked out, not said' : '',
-    memory.appliesWhen.length ? `only in ${memory.appliesWhen.map(inert).join(', ')}` : '',
+    memory.appliesWhen.length ? `only ${memory.appliesWhen.map((a) => described(inert(a))).join(', ')}` : '',
     memory.origin === 'user' ? '' : `from ${memory.origin} results`,
     conflictsWith ? `conflicts with: ${inert(conflictsWith)}` : '',
   ].filter(Boolean)

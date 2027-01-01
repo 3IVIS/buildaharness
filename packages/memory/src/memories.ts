@@ -1,12 +1,13 @@
 // Memories: claims worked out from the record, each with its evidence and history.
 import { at } from './entry.js'
+import { applies, FACETS, mayBothApply, situation, written } from './conditions.js'
 import { aboutTopic, compare, extract, readAnswer, type Claim } from './judge.js'
 import { leastTrusted, sensitiveHeld, statusFor, strengthOf, usableWhileWaiting } from './rules.js'
 import { REDACTED, screenText, type Redact } from './screen.js'
 import type { Doc, RecordStore } from './store.js'
 import { words } from './text.js'
 import { MemoryError } from './errors.js'
-import type { Change, ChangeReason, Embedder, Id, Iso, Memory, MemoryPolicy, Model, SaidBy, Scope, StatedFact, Statement, TimelineEntry } from './types.js'
+import type { Change, ChangeReason, Condition, Embedder, Id, Iso, Memory, MemoryPolicy, Model, SaidBy, Scope, StatedFact, Statement, TimelineEntry } from './types.js'
 
 const ALL = 1_000_000
 const CONTEXT_ENTRIES = 6
@@ -79,9 +80,8 @@ class Batch {
   }
 }
 
-function canOverlap(m: Memory, claim: Claim, project?: string): boolean {
-  const here = claim.projectOnly && project ? [project] : []
-  if (m.appliesWhen.length > 0 && here.length > 0 && !here.some((p) => m.appliesWhen.includes(p))) return false
+function canOverlap(m: Memory, claim: Claim, conditions: string[]): boolean {
+  if (!mayBothApply(m.appliesWhen, conditions)) return false
   const day = (d?: string): string | undefined => d?.slice(0, 10)
   const ends = day(m.valid?.to)
   const starts = day(m.valid?.from)
@@ -276,6 +276,7 @@ export class Memories {
       const answer = await extract(model, {
         today: this.iso().slice(0, 10),
         project: o.project ?? null,
+        knownConditions: await this.knownConditions(userId),
         entries: shown.map((e) => ({
           number: e.seq,
           new: e.seq > read,
@@ -399,6 +400,15 @@ export class Memories {
     }
   }
 
+  private async knownConditions(userId: string): Promise<string[]> {
+    return ((await this.p.store.doc(userId, 'state', 'conditions'))?.data as { names: string[] } | undefined)?.names ?? []
+  }
+
+  private conditionsOf(claim: Claim, project?: string): string[] {
+    const stated = (claim.conditions ?? []).filter((c) => (FACETS as readonly string[]).includes(c?.facet) && c.name?.trim())
+    return [...(claim.projectOnly && project ? [project] : []), ...stated.map((c) => written({ facet: c.facet, name: screenText(c.name, this.p.redact) }))]
+  }
+
   /** Compares claims with what is remembered and applies the outcome, all in one commit. */
   private async absorb(scope: Scope, claims: { claim: Claim; evidence: TimelineEntry[] }[], project?: string): Promise<Memory[]> {
     const { userId } = scope
@@ -428,7 +438,7 @@ export class Memories {
               index,
               text: c.claim.claim,
               saidAt: at(c.evidence.at(-1)!),
-              ...(c.claim.projectOnly && project && { onlyIn: [project] }),
+              ...(this.conditionsOf(c.claim, project).length > 0 && { onlyIn: this.conditionsOf(c.claim, project) }),
               ...(c.claim.validFrom && { validFrom: c.claim.validFrom }),
               ...(c.claim.validTo && { validTo: c.claim.validTo }),
             })),
@@ -454,7 +464,7 @@ export class Memories {
       }
       const named = verdict?.id ? remembered.get(verdict.id) : undefined
       // Whatever the model says, claims that cannot both apply anywhere or at any time do not unseat each other.
-      const apart = (verdict?.relation === 'replaces' || verdict?.relation === 'contradicts') && named && !canOverlap(named, claim, project)
+      const apart = (verdict?.relation === 'replaces' || verdict?.relation === 'contradicts') && named && !canOverlap(named, claim, this.conditionsOf(claim, project))
       const other = apart ? undefined : named
       // What an agent says on its own never changes another memory: at most it waits beside it.
       const fromAgent = evidence.every((e) => e.kind === 'message' && e.role === 'assistant')
@@ -500,7 +510,7 @@ export class Memories {
         id,
         memory: claim.claim,
         about: { subject: claim.subject, attribute: claim.attribute },
-        appliesWhen: claim.projectOnly && project ? [project] : [],
+        appliesWhen: this.conditionsOf(claim, project),
         ...((claim.validFrom || claim.validTo) && { valid: { ...(claim.validFrom && { from: claim.validFrom }), ...(claim.validTo && { to: claim.validTo }) } }),
         status: statusFor(strength, claim.how, held, this.p.policy),
         strength,
@@ -536,6 +546,8 @@ export class Memories {
       remembered.set(id, memory)
       touched.add(id)
     }
+    const names = [...new Set([...(await this.knownConditions(userId)), ...batch.changed.flatMap(([, c]) => c.after?.appliesWhen ?? [])])]
+    if (names.length > 0) batch.puts.push({ collection: 'state', id: 'conditions', data: { names: names.slice(-200) } })
     await this.write(userId, batch, 'model')
     const after = await Promise.all([...touched].map((id) => this.get(userId, id)))
     return after.filter((m): m is Memory => !!m)
@@ -714,7 +726,7 @@ export class Memories {
    * The memories that bear on the query and may be used now: pinned ones whatever their rank, then matches by words and by
    * meaning. Never everything the user has.
    */
-  async recall(scope: Scope, query: string, o: { project?: string; limit: number; threshold?: number; since?: Iso; until?: Iso }): Promise<Recalled[]> {
+  async recall(scope: Scope, query: string, o: { project?: string; context?: Condition[]; limit: number; threshold?: number; since?: Iso; until?: Iso }): Promise<Recalled[]> {
     const { userId } = scope
     const now = this.p.now()
     const ranked = new Map<Id, { memory: Memory; score: number }>()
@@ -741,9 +753,11 @@ export class Memories {
         if (!ranked.has(doc.id)) ranked.set(doc.id, { memory: doc.data as Memory, score: 0 })
       }
     }
-    const found = [...ranked.values()]
+    const here = situation(o.project, o.context)
+    const holding = (await Promise.all([...ranked.values()].map(async (r) => ((await applies(r.memory.appliesWhen, here, this.p.embedder)) ? [r] : [])))).flat()
+    const found = holding
       .flatMap(({ memory, score }) => {
-        const confirmed = this.mayUse(memory, scope, now, o.project)
+        const confirmed = this.mayUse(memory, scope, now)
         return confirmed === undefined || !holdsBetween(memory, o.since, o.until) ? [] : [{ memory, confirmed, score }]
       })
       .sort((a, b) => Number(!!b.memory.pinned) - Number(!!a.memory.pinned) || b.score - a.score)
@@ -760,14 +774,12 @@ export class Memories {
   }
 
   /** Whether the memory may be used here: confirmed or not, or undefined when it may not. */
-  private mayUse(memory: Memory, scope: Scope, now: Date, project?: string): boolean | undefined {
+  private mayUse(memory: Memory, scope: Scope, now: Date): boolean | undefined {
     // A disputed claim is shown as unsettled rather than silently dropped, if it is ordinary and the person's own.
     const disputed = memory.status === 'disputed' && memory.origin === 'user' && !memory.sensitive && !memory.instructionLike && (this.p.policy.useWaiting ?? 'ordinary') === 'ordinary'
     if (memory.status !== 'active' && memory.status !== 'waiting' && !disputed) return undefined
     if (!shownTo(memory, scope)) return undefined
     if (memory.valid?.to && memory.valid.to.slice(0, 10) < now.toISOString().slice(0, 10)) return undefined
-    // With no project given the memory is kept and shows its condition.
-    if (project !== undefined && memory.appliesWhen.length > 0 && !memory.appliesWhen.includes(project)) return undefined
     const here = scope.runId !== undefined && memory.scope.runId === scope.runId
     if (memory.lifetime === 'conversation' && !here) return undefined
     if (memory.status === 'active') return memory.strength === 'established'
