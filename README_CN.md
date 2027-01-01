@@ -79,7 +79,7 @@ const result = await approvals.approve(pending.id, pending.fingerprint) // 只�
 console.log(result.status)
 ```
 
-指纹覆盖操作的类型、内容（payload）、`basis` 以及展示给用户的内容（摘要、详情、警告、是否可撤销、条目）。不能变化的状态请放进 `basis`；预览的文字必须稳定：含有时钟或随机 id 的预览永远无法被批准。（已发布的 0.5.x 只覆盖类型、payload 和 `basis`。）
+指纹覆盖操作的类型、内容（payload）、`basis` 以及展示给用户的内容（摘要、详情、警告、是否可撤销、条目）。不能变化的状态请放进 `basis`；预览的文字必须稳定：含有时钟或随机 id 的预览永远无法被批准。
 
 | 包 | 内容 |
 |:--|:--|

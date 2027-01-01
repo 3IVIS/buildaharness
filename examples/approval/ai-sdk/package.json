@@ -5,7 +5,7 @@
   "scripts": { "start": "node index.mjs" },
   "engines": { "node": ">=22" },
   "dependencies": {
-    "@buildaharness/runtime": "0.5.1",
+    "@buildaharness/runtime": "0.6.1",
     "ai": "7.1.21",
     "zod": "4.6.7"
   }

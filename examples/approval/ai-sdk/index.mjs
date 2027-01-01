@@ -20,7 +20,7 @@ const approvals = createApprovals({
         if (!order) throw new Error(`no order ${orderId}`)
         return {
           shown: { summary: `Refund ${amount} on ${orderId} (already refunded: ${order.refunded})`, reversible: false },
-          basis: { order }, // the fingerprint covers kind, payload and basis, not the summary
+          basis: { order }, // the order as it was when the person was asked
         }
       },
       apply: async ({ orderId, amount }) => {

@@ -10,9 +10,7 @@ held for a person, applied once on approval, and refused when the state behind i
 | Mastra | [mastra](mastra/) |
 | An MCP server tool | [mcp-server](mcp-server/) |
 
-The fingerprint covers the action's kind, its payload and `basis`, so anything outside that could change between the
-question and the answer must go into `basis`. From the runtime release after 0.5.x (these examples pin 0.5.1) it also
-covers what was shown, so a changed preview is refused too.
+[built-in](built-in/) shows the same situations with the frameworks' own approval and no library.
 
-`npm install` currently reports a high-severity advisory for `zod` 3, which `@buildaharness/runtime` depends on
-([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)).
+The fingerprint covers the action's kind, its payload, `basis` and what was shown, so anything else that could change between
+the question and the answer must go into `basis`.

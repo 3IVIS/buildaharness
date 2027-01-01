@@ -36,7 +36,7 @@ From a clean install (Node 22.16.0):
 - **The host is trusted to ask a real person.** A host that auto-accepts elicitation, or is controlled by an attacker, approves everything. If you cannot trust the host, approve through a channel of your own instead.
 - A host without elicitation support gets an error and nothing changes. A 2025-era client on stateless HTTP also gets that error. A 2025-era client on a persistent connection was asked and worked in a test with `InMemoryTransport`; a stdio process was not tested.
 - The signing key is random per process. With several instances, use a shared key and a shared approval store.
-- The fingerprint covers `kind`, `payload` and `basis` only, **not** the preview text. Any outside state that must not change belongs in `basis`. State you leave out can change without the approval being refused. (This describes 0.5.1, which the example pins; the next runtime release also covers the preview text.)
+- The fingerprint covers `kind`, `payload`, `basis` and what was shown. Any outside state that must not change belongs in `basis`. State you leave out of both can change without the approval being refused.
 - There is a gap between the last check and the write. If other writers exist, make the write itself conditional (a version column, `If-Match`) and throw `NotAppliedError` when it fails.
 - Everything here is in memory. After a restart, held actions are gone. `fileStore` keeps them on disk.
 - Nothing checks who is approving. Authentication and authorisation are yours.
