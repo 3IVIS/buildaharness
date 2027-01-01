@@ -121,6 +121,17 @@ describe.each(stores)('search over the record (%s)', (_name, open) => {
   })
 })
 
+describe('a large SQLite record', () => {
+  it('compares meaning with the newest entries only, and still finds older ones by their words', async () => {
+    const memory = createMemory({ store: new SqliteStore(join(tempDir(), 'memory.db'), { vectorScan: 2 }), embedder: topics })
+    for (const text of ['peanut allergy', 'a trip', 'another trip']) await memory.add(text, alice)
+    const by = async (q: string) => (await memory.search(q, { filters: alice })).results.map((h) => ('text' in h ? h.text : ''))
+    expect(await by('dinner')).toEqual([])
+    expect(await by('peanut')).toEqual(['peanut allergy'])
+    await memory.close()
+  })
+})
+
 describe('the SQLite word index', () => {
   it('holds none of the words after erase', async () => {
     const dir = tempDir()

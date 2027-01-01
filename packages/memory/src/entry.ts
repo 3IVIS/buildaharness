@@ -10,7 +10,7 @@ export function searchable(entry: TimelineEntry): string {
   return entry.kind === 'message' ? entry.text : [entry.summary, entry.tool, entry.result ?? ''].join(' ')
 }
 
-export function cosine(a: readonly number[], b: readonly number[]): number {
+export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
   if (a.length !== b.length) return 0
   let dot = 0
   let x = 0

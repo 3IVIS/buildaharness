@@ -19,6 +19,7 @@ export interface MemoriesPorts {
   embedder?: Embedder
   redact?: Redact
   policy: MemoryPolicy
+  modelCallsPerDay?: number
   now(): Date
   newId(): Id
   onError?: (error: unknown) => void
@@ -81,6 +82,16 @@ export class Memories {
   private readonly queue = new Map<string, Promise<unknown>>()
 
   constructor(private readonly p: MemoriesPorts) {}
+
+  /** Model calls made for this user today. */
+  async modelCalls(userId: string): Promise<number> {
+    return ((await this.p.store.doc(userId, 'state', `calls:${this.iso().slice(0, 10)}`))?.data as { calls: number } | undefined)?.calls ?? 0
+  }
+
+  private async countCall(userId: string): Promise<void> {
+    const calls = (await this.modelCalls(userId)) + 1
+    await this.p.store.commit(userId, [{ collection: 'state', id: `calls:${this.iso().slice(0, 10)}`, data: { calls } }])
+  }
 
   /** One writer per user at a time, in this process. */
   locked<T>(userId: string, task: () => Promise<T>): Promise<T> {
@@ -214,6 +225,9 @@ export class Memories {
       const fresh = entries.filter((e) => e.seq > read)
       const messages = fresh.filter((e) => e.kind === 'message').length
       if (fresh.length === 0 || (!o.force && messages < (this.p.policy.batchSize ?? 10))) return []
+      // Over the day's limit the messages stay unread until it allows.
+      if (this.p.modelCallsPerDay !== undefined && (await this.modelCalls(userId)) >= this.p.modelCallsPerDay) return []
+      await this.countCall(userId)
 
       const shown = entries
       const answer = await extract(model, {
@@ -340,6 +354,7 @@ export class Memories {
     const verdicts = new Map<number, { forgotten: boolean; id?: string; relation: string }>()
     if (remembered.size > 0 || forgotten.length > 0) {
       for (let from = 0; from === 0 || from < forgotten.length; from += FORGOTTEN_PER_CALL) {
+        await this.countCall(userId)
         const answer = await compare(
           this.p.model!,
           {

@@ -209,3 +209,10 @@ export interface MemoryPolicy {
   /** Messages in a conversation before the model reads them. Default 10. */
   batchSize?: number
 }
+
+export interface MemoryLimits {
+  /** `buildContext` gives up after this and returns nothing. Default 1000. */
+  contextTimeoutMs?: number
+  /** Model calls per user and day. Over it the record is still kept and reading it into memories waits. Default: none. */
+  modelCallsPerDay?: number
+}

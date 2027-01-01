@@ -4,7 +4,7 @@ import type { NewEntry, Position, Query, RecordStore } from './store.js'
 import { screenText, screenValue, type Redact } from './screen.js'
 import type {
   Action, ActionInput, Capabilities, Embedder, Id, Iso, MemoryExport, Message, Outcome, Page, PageOptions, RecordMessage, Reranker, Scope,
-  SearchHit, SearchOptions, TimelineEntry, Change, Memory, MemoryPolicy, Model, StatedFact, Statement, Status,
+  SearchHit, SearchOptions, TimelineEntry, Change, Memory, MemoryPolicy, Model, StatedFact, Statement, Status, MemoryLimits,
 } from './types.js'
 import { at, searchable } from './entry.js'
 import { wrapNotes, type Context } from './context.js'
@@ -22,6 +22,7 @@ export interface MemoryOptions {
   /** Reads conversations into memories. Without one, only facts the host states become memories. */
   model?: Model
   policy?: MemoryPolicy
+  limits?: MemoryLimits
   /** Without one, search finds by words only. */
   embedder?: Embedder
   reranker?: Reranker
@@ -50,7 +51,7 @@ export function createMemory(options: MemoryOptions) {
   const newId = options.newId ?? (() => globalThis.crypto.randomUUID())
 
   const memories = new Memories({
-    store, model: options.model, embedder: options.embedder, redact, policy: options.policy ?? {}, now, newId, onError: options.onError,
+    store, modelCallsPerDay: options.limits?.modelCallsPerDay, model: options.model, embedder: options.embedder, redact, policy: options.policy ?? {}, now, newId, onError: options.onError,
   })
   /** Extraction running in the background; `idle` waits for it. */
   const running = new Set<Promise<unknown>>()
@@ -250,7 +251,8 @@ export function createMemory(options: MemoryOptions) {
      */
     async buildContext(query: string, o: SearchOptions & { budgetChars?: number; project?: string }): Promise<Context> {
       const narrowed = searchOptions(o)
-      try {
+      const nothing: Context = { text: '', memories: [], entries: [], ask: [] }
+      const build = async (): Promise<Context> => {
         const current = narrowed.filters.runId
         const found = await memories.recall(narrowed.filters, query, { project: o.project, limit: o.topK ?? 10, threshold: o.threshold })
         const hits = await searchRecord(options, query, { ...narrowed, filters: { ...narrowed.filters, runId: undefined } }, current)
@@ -267,10 +269,28 @@ export function createMemory(options: MemoryOptions) {
         const context = wrapNotes({ memories: found, hits, replaced, ask }, o.budgetChars ?? 4000)
         await memories.touch(narrowed.filters.userId, context.memories)
         return context
+      }
+      // Recall never holds up or breaks the turn.
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const tooSlow = new Promise<Context>((resolve) => {
+        timer = setTimeout(() => {
+          options.onError?.(new MemoryError('Invalid', 'recall took too long'))
+          resolve(nothing)
+        }, options.limits?.contextTimeoutMs ?? 1000)
+      })
+      try {
+        return await Promise.race([build(), tooSlow])
       } catch (error) {
         options.onError?.(error)
-        return { text: '', memories: [], entries: [], ask: [] }
+        return nothing
+      } finally {
+        clearTimeout(timer)
       }
+    },
+
+    /** Model calls made for this user today. */
+    async usage(o: { filters: Scope }): Promise<{ modelCallsToday: number }> {
+      return { modelCallsToday: await memories.modelCalls(user(o.filters)) }
     },
 
     /** Makes the vectors that are missing, for instance after the embedder changed. Returns how many were made. */

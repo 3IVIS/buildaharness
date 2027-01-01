@@ -3,8 +3,37 @@
 Memory for agents. Not published; being built in stages.
 
 **Built so far: the record, search over it, and memories.** Every message and action in order, and claims worked out
-from them, each with its evidence and history. Not yet run against a real language model: the model is a port you
-supply, and no ready-made connector ships yet.
+from them, each with its evidence and history. Not yet run against a real language model.
+
+## Quickstart (Vercel AI SDK, Claude)
+
+The package is not published yet, so this works from a checkout of the repository. Node 22.13 or later.
+
+```ts
+import { generateText, stepCountIs, wrapLanguageModel } from 'ai'
+import { createMemory } from '@buildaharness/memory'
+import { SqliteStore } from '@buildaharness/memory/sqlite'
+import { anthropic } from '@buildaharness/memory/anthropic'          // or openaiCompatible from '@buildaharness/memory'
+import { memoryMiddleware } from '@buildaharness/memory/vercel-ai'
+
+const memory = createMemory({ store: new SqliteStore('memory.db'), model: anthropic({ model: 'claude-opus-5-6' }) })
+const scope = { userId: 'alice', runId: 'conversation-1' }            // set by your code, never by the model
+
+const { text } = await generateText({
+  model: wrapLanguageModel({ model: yourModel, middleware: memoryMiddleware(memory, scope) }),
+  prompt: 'Remember that I live in Gdansk.',
+  tools: memory.trackTools(yourTools, scope),                         // records what the agent did
+  stopWhen: stepCountIs(5),
+})
+await memory.endConversation(scope.runId, scope)                      // reads the conversation into memories
+
+await memory.getAll({ filters: { userId: 'alice' } })                 // what is remembered
+```
+
+A new conversation (another `runId`) now recalls it. `memory.why(id, …)` shows the message it came from. Anthropic
+credentials: `ant auth login`, or set `ANTHROPIC_API_KEY`. The extraction model is yours to choose; a smaller one costs less.
+
+## By hand
 
 ```ts
 import { createMemory } from '@buildaharness/memory'
@@ -36,6 +65,12 @@ await memory.delete(id, { filters })                              // forgotten: 
 What the person states plainly is used at once. Inferences wait, and an ordinary one from their own words is still
 used, marked unconfirmed. Sensitive claims wait until confirmed or asked to be remembered; one that matters for safety
 is put to the agent as something to ask about.
+
+## Limits and size
+
+Recall gives up after one second and returns nothing (`limits.contextTimeoutMs`). `limits.modelCallsPerDay` caps the
+extraction calls per user; over it, messages are kept and read later. `memory.usage({ filters })` counts today's.
+`node bench/size.mjs` measures recall and adding as a user's memory grows.
 
 ## Search
 

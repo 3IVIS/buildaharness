@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS record_vector (
   vector BLOB NOT NULL,
   PRIMARY KEY (rid, model)
 );
+-- By user, in the order stored: lets a scan of the newest entries stop early.
+CREATE INDEX IF NOT EXISTS record_newest ON record (user_id);
 CREATE UNIQUE INDEX IF NOT EXISTS record_conversation ON record (user_id, conversation_id, seq);
 CREATE INDEX IF NOT EXISTS record_time ON record (user_id, at, conversation_id, seq);
 CREATE INDEX IF NOT EXISTS record_actions ON record (user_id, tool, at) WHERE kind = 'action';
@@ -59,14 +61,30 @@ CREATE TABLE IF NOT EXISTS conversation (
 );
 `
 
+/** Meaning search over the record compares with this many of the newest entries; older ones are found by their words. */
+export const VECTOR_SCAN = 20_000
+/** A query word in more than this share of entries says too little to be worth ranking them all. */
+const COMMON = 0.05
+const COMMON_AT_LEAST = 5_000
+
+const floats = (blob: unknown): Float32Array => {
+  const bytes = blob as Uint8Array
+  // A view needs an aligned start; copy only when it is not.
+  return bytes.byteOffset % 4 === 0 ? new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4) : new Float32Array(bytes.slice().buffer)
+}
+
 export class SqliteStore implements RecordStore {
   private readonly db: DatabaseSync
 
-  constructor(path: string) {
+  constructor(
+    path: string,
+    private readonly options: { vectorScan?: number } = {},
+  ) {
     this.db = new DatabaseSync(path)
     // secure_delete overwrites removed rows, so erased text does not stay in the file.
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;')
     this.db.exec(SCHEMA)
+    this.db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS record_words USING fts5vocab(record_text, 'row')")
     // The same for the word index, which otherwise keeps removed words until it next merges.
     this.db.exec("INSERT INTO record_text (record_text, rank) VALUES ('secure-delete', 1)")
     this.db.exec("INSERT INTO doc_text (doc_text, rank) VALUES ('secure-delete', 1)")
@@ -182,10 +200,19 @@ export class SqliteStore implements RecordStore {
     return rows.map((row) => JSON.parse(row.data as string) as TimelineEntry)
   }
 
+  /** The query words worth ranking by: without the very common ones, unless nothing else is left. */
+  private telling(query: string[]): string[] {
+    const total = Number(this.db.prepare('SELECT count(*) AS n FROM record').get()!.n)
+    const limit = Math.max(COMMON_AT_LEAST, total * COMMON)
+    const count = this.db.prepare('SELECT doc FROM record_words WHERE term = ?')
+    const rare = query.filter((w) => Number(count.get(w)?.doc ?? 0) <= limit)
+    return rare.length > 0 ? rare : query
+  }
+
   async matchWords(narrow: Narrow, query: readonly string[], limit: number): Promise<Ranked[]> {
     if (query.length === 0) return []
     // Each word as a quoted string, so that nothing in it is read as search syntax.
-    const match = [...new Set(query)].map((w) => `"${w.replaceAll('"', '""')}"`).join(' OR ')
+    const match = this.telling([...new Set(query)]).map((w) => `"${w.replaceAll('"', '""')}"`).join(' OR ')
     const { where, values } = this.narrowed(narrow)
     const rows = this.db
       .prepare(`SELECT r.data, bm25(record_text) AS rank FROM record_text JOIN record r ON r.rid = record_text.rowid WHERE record_text MATCH ? AND ${where.join(' AND ')} ORDER BY rank LIMIT ?`)
@@ -204,14 +231,14 @@ export class SqliteStore implements RecordStore {
     })
   }
 
-  /** Compares with every vector of the narrowed set. Exact; whether large users need an index is decided by measuring. */
+  /** Exact comparison with the newest entries that fit, up to the scan limit. */
   async nearest(narrow: Narrow, model: string, vector: readonly number[], limit: number): Promise<Ranked[]> {
     const { where, values } = this.narrowed(narrow)
-    const statement = this.db.prepare(`SELECT r.rid, v.vector FROM record r JOIN record_vector v ON v.rid = r.rid AND v.model = ? WHERE ${where.join(' AND ')}`)
+    const statement = this.db.prepare(`SELECT r.rid AS rid, v.vector AS vector FROM record r ${narrow.conversationId === undefined ? 'INDEXED BY record_newest' : ''} CROSS JOIN record_vector v ON v.rid = r.rid AND v.model = ? WHERE ${where.join(' AND ')} ORDER BY r.rid DESC LIMIT ?`)
+    const wanted = Float32Array.from(vector)
     const best: { rid: number; score: number }[] = []
-    for (const row of statement.iterate(model, ...values)) {
-      const bytes = row.vector as Uint8Array
-      const score = cosine(vector, [...new Float32Array(bytes.slice().buffer)])
+    for (const row of statement.all(model, ...values, this.options.vectorScan ?? VECTOR_SCAN)) {
+      const score = cosine(wanted, floats(row.vector))
       if (best.length === limit && score <= best[limit - 1]!.score) continue
       best.push({ rid: Number(row.rid), score })
       best.sort((a, b) => b.score - a.score)
@@ -328,14 +355,18 @@ export class SqliteStore implements RecordStore {
     if (row) this.db.prepare('INSERT OR REPLACE INTO doc_vector (did, model, vector) VALUES (?, ?, ?)').run(Number(row.did), model, new Uint8Array(Float32Array.from(vector).buffer))
   }
 
+  /** Exact comparison with every record of the collection; only the best are read in full. */
   async nearestDocs(userId: string, collection: Doc['collection'], model: string, vector: readonly number[], limit: number): Promise<{ doc: Doc; score: number }[]> {
+    const wanted = Float32Array.from(vector)
     const rows = this.db
-      .prepare('SELECT d.*, v.vector AS vector FROM doc d JOIN doc_vector v ON v.did = d.did AND v.model = ? WHERE d.user_id = ? AND d.collection = ?')
+      .prepare('SELECT d.did AS did, v.vector AS vector FROM doc d JOIN doc_vector v ON v.did = d.did AND v.model = ? WHERE d.user_id = ? AND d.collection = ?')
       .all(model, userId, collection)
+    const full = this.db.prepare('SELECT * FROM doc WHERE did = ?')
     return rows
-      .map((row) => ({ doc: this.toDoc(row), score: cosine(vector, [...new Float32Array((row.vector as Uint8Array).slice().buffer)]) }))
+      .map((row) => ({ did: Number(row.did), score: cosine(wanted, floats(row.vector)) }))
       .sort((a, b) => b.score - a.score)
       .slice(0, limit)
+      .map(({ did, score }) => ({ doc: this.toDoc(full.get(did)!), score }))
   }
 
   async hide(userId: string, ids: readonly string[], hidden: boolean): Promise<void> {
