@@ -163,6 +163,25 @@ without waiting for that automatic cap, and without the collateral damage of
 facts, and plan — previously the only in-product recovery option, short of
 moving `checkpointStore`'s whole backing directory aside by hand.
 
+### The new memory (`memoryEngine: package`, off by default)
+
+Facts can be kept and judged by [`@buildaharness/memory`](../memory/README.md) instead of Aielia's own lists:
+
+```
+/config set memoryEngine package        # or ASSISTANT_MEMORY_ENGINE=package
+```
+
+- On first use, today's facts, pending guesses, replaced and rejected facts and the forgotten list are copied across.
+  The old lists are left in place, so `classic` still works; what you learn afterwards is only in the new store, and what
+  you forget or reject is removed from both.
+- The store is `memory.db` (SQLite, in the data folder) for the CLI, which then needs Node 22.13 or later, and an
+  IndexedDB database in the browser and desktop apps.
+- After each turn the model reads what you said, in the background: one or two extra calls per turn, counted in `/cost`
+  and stopped by a spend limit.
+- A later statement replaces an earlier one, and a guess waits for `/memory confirm`, as before. The contradiction
+  notice, consolidation, the post-turn reviewer and digest fact proposals are not used: the new memory does that work.
+- Reminders, session digests, `/memory off` and the facts block in the prompt are unchanged.
+
 ### Memory tiers
 
 `fact-extraction.ts`'s `MemoryTier` type (`'episodic' | 'semantic' |
@@ -898,6 +917,7 @@ mode flags take `enabled`/`disabled`):
 | `enableEmail`, `emailProvider` (`resend`/`smtp`), `emailFrom`, `resendApiKey`, `smtpHost`/`smtpPort`/`smtpUser`/`smtpPass` (`ASSISTANT_ENABLE_EMAIL`, `ASSISTANT_EMAIL_*`, `ASSISTANT_RESEND_API_KEY`, `ASSISTANT_SMTP_*`) | off | Registers the staged `send_email` tool; `enableEmail` needs `emailFrom` and the provider's credentials |
 | `sessionCostLimitUsd`, `sessionCallLimit` (`ASSISTANT_SESSION_COST_LIMIT_USD`, `ASSISTANT_SESSION_CALL_LIMIT`) | unbounded | Refuses a new turn once the cross-session estimated spend or completed-turn count reaches the ceiling; shown in `/status` and `/cost` |
 | `memoryBudgetChars` (`ASSISTANT_MEMORY_BUDGET_CHARS`) | 4000 | Character budget for the facts block in the prompt |
+| `memoryEngine` (`ASSISTANT_MEMORY_ENGINE`) | `classic` | `classic` or `package`; see "The new memory" |
 | `memoryWriteMode` (`ASSISTANT_MEMORY_WRITE_MODE`) | `staged` | `auto`, `staged` or `user_only`; see "Memory tiers" |
 | `oneLoopMode` (`ASSISTANT_ONE_LOOP`) | `enabled` | See "Design" |
 | `askMode` (`ASSISTANT_ASK_MODE`) | `disabled` | See "Clarifying questions" |

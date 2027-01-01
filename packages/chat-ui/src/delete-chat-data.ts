@@ -8,6 +8,7 @@ export const CHAT_DATABASES = [
   'buildaharness-memory-personal-assistant-checkpoints',
   'buildaharness-experience-personal-assistant',
   'buildaharness-memory-personal-assistant-reminders',
+  'personal-assistant-memory',
   'buildaharness-memory-personal-assistant-images',
   'buildaharness-memory-personal-assistant-projects',
   'buildaharness-memory-personal-assistant-external',

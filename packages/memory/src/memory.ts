@@ -243,6 +243,10 @@ export function createMemory(options: MemoryOptions) {
     delete: async (id: Id, o: { filters: Scope; erase?: boolean }): Promise<void> => memories.forget(user(o.filters), id, !!o.erase),
     history: async (id: Id, o: { filters: Scope }): Promise<Change[]> => memories.history(user(o.filters), id),
     undo: async (seq: number, o: { filters: Scope }): Promise<void> => memories.undo(user(o.filters), seq),
+    /** The newest changes to any memory, for a history view; `undo` takes the `seq` of one. */
+    changes: async (o: { filters: Scope; limit?: number }): Promise<Change[]> => memories.changes(user(o.filters), Math.min(Math.max(1, Math.floor(o.limit ?? 50)), 1000)),
+    /** Claims to treat as forgotten although they were never memories here, for instance when moving from another store. */
+    neverLearn: async (claims: string[], o: { filters: Scope }): Promise<void> => memories.neverLearn(user(o.filters), claims),
 
     /** Where a memory came from: its evidence and the messages or actions it rests on. */
     async why(id: Id, o: { filters: Scope }): Promise<{ statements: Statement[]; entries: TimelineEntry[] }> {

@@ -379,7 +379,7 @@ export class MemoryService extends FactMemoryFacade<UserFact, StatedFact, Extern
   }
 
   /** What the user asked to have forgotten, kept from coming back (the shared part). */
-  private readonly forgotten: ForgottenFacts
+  protected readonly forgotten!: ForgottenFacts
   /** Every stored conversation, for `erase`; the assistant sets it (the store has no key listing). */
   storedConversations: () => Promise<ChatMessage[][]> = async () => []
 
@@ -586,7 +586,7 @@ export class MemoryService extends FactMemoryFacade<UserFact, StatedFact, Extern
   }
 
   /** Judges flush candidates and queues the survivors through the one cross-turn entry point (the rule is the shared part's). */
-  private async queueFlushCandidates(sessionId: string, candidates: UserFact[]): Promise<number> {
+  protected async queueFlushCandidates(sessionId: string, candidates: UserFact[]): Promise<number> {
     return this.core.queueFlushCandidates(sessionId, candidates)
   }
 }

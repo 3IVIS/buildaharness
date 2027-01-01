@@ -27,7 +27,7 @@ const REVIEW = 'The person approves it with: buildaharness-memory review'
 export function createMcpServer(memory: MemoryClient, o: McpOptions): Server {
   const filters = { userId: o.userId, agentId: o.agentId ?? 'mcp' }
   const scope = { ...filters, runId: o.runId ?? `mcp-${Date.now()}` }
-  const server = new Server({ name: 'buildaharness-memory', version: '0.1.0' }, { capabilities: { tools: {} } })
+  const server = new Server({ name: 'buildaharness-memory', version: '0.2.0' }, { capabilities: { tools: {} } })
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }))
 
   async function call(name: string, args: Record<string, unknown>): Promise<string> {

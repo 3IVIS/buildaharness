@@ -503,7 +503,8 @@ These primitives are what Aielia's one-loop design drives: `AgentLoop`'s propose
 ### `@buildaharness/memory`
 
 A memory for agents that depends on nothing else in this repository. It is **not** the memory Aielia uses today (above),
-nor the `/memory/*` service; moving Aielia onto it is planned, not done.
+nor the `/memory/*` service. Aielia can use it instead of its own fact lists (`memoryEngine: 'package'`, off by default;
+`packages/aielia/src/package-memory.ts`).
 
 - **Two layers.** The record holds every message and action, numbered per conversation. Memories are claims worked out from
   it, each with statements pointing back to the messages. Strength and status are computed by rule, not by the model.

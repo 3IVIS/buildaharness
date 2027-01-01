@@ -167,6 +167,18 @@
         "from_env"
       ]
     },
+    "memoryEngine": {
+      "type": "enum",
+      "choices": [
+        "classic",
+        "package"
+      ],
+      "env": "ASSISTANT_MEMORY_ENGINE",
+      "build_env": "VITE_ASSISTANT_MEMORY_ENGINE",
+      "hooks": [
+        "from_env"
+      ]
+    },
     "oneLoopMode": {
       "type": "enum",
       "choices": [
