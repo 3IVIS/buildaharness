@@ -307,6 +307,31 @@ export function createMemory(options: MemoryOptions) {
       }
     },
 
+    /**
+     * Forgets everything about a topic. By default only lists what that would be: pass `dryRun: false` to do it. With
+     * `erase`, removes it for good. Messages that no memory rests on are not removed.
+     */
+    async forgetMatching(topic: string, o: { filters: Scope; dryRun?: boolean; erase?: boolean }): Promise<{ matches: Memory[] }> {
+      const userId = user(o.filters)
+      const matches = await memories.about(userId, topic)
+      if (o.dryRun === false) for (const m of matches) await memories.forget(userId, m.id, !!o.erase)
+      return { matches }
+    },
+
+    /**
+     * Something worth asking the person, if anything: at most one per conversation by default. The host words the
+     * question and passes the reply to `answer`. Silence is not a yes.
+     */
+    async openQuestions(o: { filters: Scope; topic: string; perConversation?: number }): Promise<{ results: Memory[] }> {
+      const scope = ownScope(o.filters)
+      const found = await memories.question({ ...scope, runId: scope.runId ?? NO_CONVERSATION }, o.topic, o.perConversation ?? 1)
+      return { results: found ? [found] : [] }
+    },
+
+    /** The person's reply to a question, in their own words. For the host, never a tool the model can call. */
+    answer: async (id: Id, reply: string, o: { filters: Scope }): Promise<'yes' | 'no' | 'unclear'> =>
+      memories.answer(user(o.filters), id, reply),
+
     /** Model calls made for this user today. */
     async usage(o: { filters: Scope }): Promise<{ modelCallsToday: number }> {
       return { modelCallsToday: await memories.modelCalls(user(o.filters)) }
@@ -396,7 +421,7 @@ export function createMemory(options: MemoryOptions) {
     },
 
     async capabilities(): Promise<Capabilities> {
-      return { record: true, actions: true, search: true, memories: true, approval: true, provenance: true, undo: true, questions: false }
+      return { record: true, actions: true, search: true, memories: true, approval: true, provenance: true, undo: true, questions: true }
     },
 
     close(): Promise<void> {

@@ -67,6 +67,15 @@ What the person states plainly is used at once. Inferences wait, and an ordinary
 used, marked unconfirmed. Sensitive claims (health, religion and the like) wait until confirmed or asked to be
 remembered; one that matters for safety is put to the agent as something to ask about.
 
+```ts
+await memory.forgetMatching('my health', { filters })                         // lists what it would remove
+await memory.forgetMatching('my health', { filters, dryRun: false })          // removes it
+const { results: [guess] } = await memory.openQuestions({ filters: scope, topic: prompt })   // at most one
+if (guess) await memory.answer(guess.id, theirReply, { filters })             // 'yes' | 'no' | 'unclear'
+```
+
+`forgetMatching` removes memories and the messages they rest on, not every message that touches the topic.
+
 Search matches words in any language and, with an `embedder` (`{ model, minSimilarity, embed(texts) }`), meaning.
 
 ## What is not stored

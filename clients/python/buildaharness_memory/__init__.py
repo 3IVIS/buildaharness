@@ -101,6 +101,16 @@ class MemoryClient:
     def delete(self, memory_id: str, userId: str, erase: bool = False) -> None:
         self._call("DELETE", f"/v1/memories/{quote(memory_id, safe='')}", {"userId": userId, "erase": "true" if erase else None})
 
+    def forget_matching(self, topic: str, userId: str, dry_run: bool = True, erase: bool = False) -> Json:
+        """Everything about a topic. Only lists it unless ``dry_run=False``."""
+        return self._call("POST", "/v1/forget", body={"topic": topic, "userId": userId, "dryRun": dry_run, "erase": erase})
+
+    def open_questions(self, topic: str, userId: str, runId: Optional[str] = None) -> List[Json]:
+        return self._call("POST", "/v1/questions", body={"topic": topic, "userId": userId, "runId": runId})["results"]
+
+    def answer(self, memory_id: str, reply: str, userId: str) -> str:
+        return self._call("POST", f"/v1/questions/{quote(memory_id, safe='')}/answer", body={"userId": userId, "reply": reply})["answer"]
+
     # actions and the record
     def record_action(self, userId: str, action: Json, runId: Optional[str] = None) -> Json:
         return self._call("POST", "/v1/actions", body={"userId": userId, "runId": runId, "action": action})
