@@ -3,9 +3,12 @@ import { MemoryError } from './errors.js'
 import type { NewEntry, Position, Query, RecordStore } from './store.js'
 import { screenText, screenValue, type Redact } from './screen.js'
 import type {
-  Action, ActionInput, Capabilities, Id, Iso, MemoryExport, Message, Outcome, Page, PageOptions, RecordMessage, Scope, TimelineEntry,
+  Action, ActionInput, Capabilities, Embedder, Id, Iso, MemoryExport, Message, Outcome, Page, PageOptions, RecordMessage, Reranker, Scope,
+  SearchHit, SearchOptions, TimelineEntry,
 } from './types.js'
-import { at } from './in-memory-store.js'
+import { at, searchable } from './entry.js'
+import { wrapNotes } from './context.js'
+import { searchRecord } from './search.js'
 
 const DEFAULT_LIMIT = 100
 const MAX_LIMIT = 1000
@@ -15,11 +18,14 @@ export const NO_CONVERSATION = 'default'
 
 export interface MemoryOptions {
   store: RecordStore
+  /** Without one, search finds by words only. */
+  embedder?: Embedder
+  reranker?: Reranker
   /** The host's own redaction, applied after the built-in formats. */
   redact?: Redact
   now?: () => Date
   newId?: () => Id
-  /** Told when recording a tool call failed. The tool's own result is returned all the same. */
+  /** Told when something that does not stop the call failed: recording a tool call, or embedding. */
   onError?: (error: unknown) => void
 }
 
@@ -99,9 +105,29 @@ export function createMemory(options: MemoryOptions) {
     }
   }
 
+  /** Vectors are an index: failing to make them never fails the write, and `reindex` fills them in later. */
+  async function embed(userId: string, entries: readonly TimelineEntry[]): Promise<boolean> {
+    const { embedder } = options
+    if (!embedder || entries.length === 0) return true
+    try {
+      const vectors = await embedder.embed(entries.map(searchable))
+      await store.putVectors(userId, embedder.model, entries.map((e, i) => ({ id: e.id, vector: vectors[i]! })))
+      return true
+    } catch (error) {
+      options.onError?.(error)
+      return false
+    }
+  }
+
+  function searchOptions(o: SearchOptions): SearchOptions {
+    user(o.filters)
+    return { ...o, since: o.since === undefined ? undefined : time(o.since), until: o.until === undefined ? undefined : time(o.until) }
+  }
+
   async function recordAction(input: ActionInput, scope: Scope): Promise<Action> {
     const entry = actionEntry(input, scope)
     const [stored] = await store.append([entry])
+    if (stored) await embed(entry.scope.userId, [stored])
     return (stored ?? (await store.get(entry.scope.userId, entry.id))) as Action
   }
 
@@ -151,8 +177,41 @@ export function createMemory(options: MemoryOptions) {
           at: time(m.timestamp ?? o.timestamp),
         })
       }
-      await store.append(entries)
+      await embed(scope.userId, await store.append(entries))
       return { results: [] }
+    },
+
+    /** What was said and done that bears on the query, best first. Nothing is a valid answer. */
+    async search(query: string, o: SearchOptions): Promise<{ results: SearchHit[] }> {
+      return { results: await searchRecord(options, query, searchOptions(o)) }
+    },
+
+    /**
+     * The block a host puts into its prompt, from other conversations than the one in `filters.runId` (that one is already
+     * there). Empty when nothing bears on the query, and on any failure.
+     */
+    async buildContext(query: string, o: SearchOptions & { budgetChars?: number }): Promise<{ text: string; entries: SearchHit[] }> {
+      const narrowed = searchOptions(o)
+      try {
+        const current = narrowed.filters.runId
+        const hits = await searchRecord(options, query, { ...narrowed, filters: { ...narrowed.filters, runId: undefined } }, current)
+        return wrapNotes(hits, o.budgetChars ?? 4000)
+      } catch (error) {
+        options.onError?.(error)
+        return { text: '', entries: [] }
+      }
+    },
+
+    /** Makes the vectors that are missing, for instance after the embedder changed. Returns how many were made. */
+    async reindex(o: { filters: Scope; batch?: number }): Promise<{ embedded: number }> {
+      const userId = user(o.filters)
+      let embedded = 0
+      while (options.embedder) {
+        const missing = await store.withoutVector(userId, options.embedder.model, o.batch ?? 100)
+        if (missing.length === 0 || !(await embed(userId, missing))) break
+        embedded += missing.length
+      }
+      return { embedded }
     },
 
     async readRecord(o: RecordFilters): Promise<Page<RecordMessage>> {
@@ -165,7 +224,12 @@ export function createMemory(options: MemoryOptions) {
 
     recordAction,
 
-    async actions(o: RecordFilters & { tool?: string; outcome?: Outcome }): Promise<Page<Action>> {
+    async actions(o: RecordFilters & { tool?: string; outcome?: Outcome; query?: string }): Promise<Page<Action>> {
+      // With a query the best matches come first, in one page.
+      if (o.query !== undefined) {
+        const hits = await searchRecord(options, o.query, searchOptions({ ...o, topK: o.limit }), undefined, { kind: 'action', tool: o.tool, outcome: o.outcome })
+        return { results: hits.map(({ score: _score, ways: _ways, ...action }) => action as Action) }
+      }
       return (await page(o, { kind: 'action', tool: o.tool, outcome: o.outcome })) as Page<Action>
     },
 
@@ -207,12 +271,13 @@ export function createMemory(options: MemoryOptions) {
         }
       })
       const added = await store.restore(entries)
+      await embed(userId, entries)
       // Skipped: already there, or its number in that conversation is taken by something else.
       return { added, skipped: entries.length - added }
     },
 
     async capabilities(): Promise<Capabilities> {
-      return { record: true, actions: true, search: false, memories: false, approval: false, provenance: false, undo: false, questions: false }
+      return { record: true, actions: true, search: true, memories: false, approval: false, provenance: false, undo: false, questions: false }
     },
 
     close(): Promise<void> {

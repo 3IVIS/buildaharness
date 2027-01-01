@@ -30,6 +30,17 @@ export interface RemoveScope {
   conversationId?: string
 }
 
+/** What a search looks in: the same narrowing as a query, applied inside the search, never to its results. */
+export type Narrow = Pick<Query, 'userId' | 'agentId' | 'conversationId' | 'kind' | 'tool' | 'outcome' | 'since' | 'until'> & {
+  notConversationId?: string
+}
+
+export interface Ranked {
+  entry: TimelineEntry
+  /** Higher is better. Comparable only within one search. */
+  score: number
+}
+
 export interface RecordStore {
   /**
    * Stores entries in order, numbering them after the last one of their conversation, all or nothing. An entry whose id this
@@ -41,6 +52,13 @@ export interface RecordStore {
   get(userId: string, id: string): Promise<TimelineEntry | undefined>
   /** Ordered by time, then conversation, then number; with `conversationId`, by number. */
   query(query: Query): Promise<TimelineEntry[]>
+  /** Entries sharing a word with the query, best first (BM25). */
+  matchWords(narrow: Narrow, words: readonly string[], limit: number): Promise<Ranked[]>
+  putVectors(userId: string, model: string, vectors: readonly { id: string; vector: readonly number[] }[]): Promise<void>
+  /** Entries by cosine similarity to the vector, among those with a vector of this model. */
+  nearest(narrow: Narrow, model: string, vector: readonly number[], limit: number): Promise<Ranked[]>
+  /** Entries that have no vector of this model yet. */
+  withoutVector(userId: string, model: string, limit: number): Promise<TimelineEntry[]>
   /** Removes for good. With `erase`, the text is also overwritten where the store can. */
   remove(scope: RemoveScope, options?: { erase?: boolean }): Promise<number>
   close(): Promise<void>

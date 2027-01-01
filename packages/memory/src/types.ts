@@ -91,3 +91,33 @@ export interface Capabilities {
   undo: boolean
   questions: boolean
 }
+
+/** Turns text into vectors. `model` is kept with each vector: vectors of different models are never compared. */
+export interface Embedder {
+  model: string
+  /**
+   * Below this similarity two texts are unrelated for this model. Without it, meaning search always returns its nearest
+   * entries, however far off, so set it.
+   */
+  minSimilarity?: number
+  embed(texts: string[]): Promise<number[][]>
+}
+
+export interface Reranker {
+  score(query: string, texts: string[]): Promise<number[]>
+}
+
+export interface SearchOptions {
+  filters: Scope
+  since?: Iso
+  until?: Iso
+  topK?: number
+  /** Meaning matches below this similarity are left out. */
+  threshold?: number
+}
+
+export type SearchHit = TimelineEntry & {
+  score: number
+  /** Which ways of searching found it. */
+  ways: ('keyword' | 'meaning')[]
+}
