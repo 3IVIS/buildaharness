@@ -91,7 +91,17 @@ npx @buildaharness/memory review --user me
 npx @buildaharness/memory confirm <id> --user me
 ```
 
-An MCP server cannot see the conversation, so on its own it learns only what the agent chooses to save.
+An MCP server cannot see the conversation, so on its own it learns only what the agent chooses to save. For Claude
+Code, hooks fill that in:
+
+```bash
+npx @buildaharness/memory hooks --user me      # prints settings to merge into .claude/settings.json
+```
+
+They add what is remembered to each prompt, save what you typed and the reply when it finishes, and record each tool
+call. Your words are taken from the session transcript, only from entries marked as typed by a person, so background
+reports and scheduled prompts are not mistaken for you; pasted text is left out. The transcript format is not a
+published interface: if the mark goes away, nothing is saved as yours.
 
 ## Server
 
@@ -106,6 +116,19 @@ Every token names the users it reaches. A **host** token relays the conversation
 **agent** token, for anything a model drives, is tied to one user and one agent, and what it adds waits. There is no
 TLS: keep the server on this machine or put it behind something that has it.
 
+## Postgres
+
+```ts
+import pg from 'pg'                                                     // npm install pg
+import { PostgresStore } from '@buildaharness/memory/postgres'
+const memory = createMemory({ store: new PostgresStore(new pg.Pool({ connectionString })), model })
+```
+
+The command line takes the same address: `serve --db postgres://…`. Several processes can write at once. Two
+differences from SQLite: `erase` removes the rows, but Postgres does not overwrite them, so the bytes remain in its
+files, its log and your backups until reused; and word search ranks the 2,000 entries that match most of the query,
+newest first. Size has not been measured on Postgres.
+
 ## Limitations
 
 - Not yet measured: recall quality against plain search over the record, or how often irrelevant notes do harm.
@@ -115,10 +138,10 @@ TLS: keep the server on this machine or put it behind something that has it.
 - The Claude connector has been tested against a stand-in server, not the live API.
 - Meaning search over 100,000 memories took about 400 ms on a development machine; the other sizes tried stayed
   near 100 ms. Meaning search over the record covers the newest 20,000 entries.
-- One process should write to a database at a time. The server or MCP process and the review commands can share a
+- With SQLite, one process should write to a database at a time. The server or MCP process and the review commands can share a
   file, but writes made at the same moment are not checked against each other.
 - `endConversation` reads what has not been read; it does not judge the whole conversation again.
-- No browser store or Postgres store yet. A [Python client](../../clients/python/README.md) for the server, with
+- No browser store yet. A [Python client](../../clients/python/README.md) for the server, with
   LangChain middleware, is in the repository, not on PyPI.
 
 Limits: recall gives up after one second and returns nothing (`limits.contextTimeoutMs`);

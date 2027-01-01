@@ -1,18 +1,12 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createMemory, InMemoryStore, type Embedder, type RecordStore } from './index.js'
+import { createMemory, type Embedder } from './index.js'
 import { SqliteStore } from './sqlite-store.js'
+import { removeTempDirs, stores, tempDir } from './test-stores.js'
 
-const dirs: string[] = []
-const tempDir = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), 'memory-'))
-  dirs.push(dir)
-  return dir
-}
-afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
+afterEach(removeTempDirs)
 
 const alice = { userId: 'alice', runId: 'c1' }
 const later = { userId: 'alice', runId: 'now' }
@@ -25,11 +19,6 @@ const topics: Embedder = {
     return texts.map((t) => [/peanut|eat|dinner|food/i.test(t) ? 1 : 0, /flight|Lisbon|trip/i.test(t) ? 1 : 0, 0.01])
   },
 }
-
-const stores: [string, () => RecordStore][] = [
-  ['in memory', () => new InMemoryStore()],
-  ['SQLite', () => new SqliteStore(join(tempDir(), 'memory.db'))],
-]
 
 describe.each(stores)('search over the record (%s)', (_name, open) => {
   const found = (r: { results: { kind: string }[] }) => r.results.map((h) => ('text' in h ? h.text : (h as unknown as { summary: string }).summary))

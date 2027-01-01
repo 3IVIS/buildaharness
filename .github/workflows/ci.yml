@@ -889,6 +889,18 @@ jobs:
     if: contains(fromJSON(needs.changes.outputs.jobs), 'memory-package')
     name: '@buildaharness/memory — typecheck, test, build'
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: pw
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -906,6 +918,8 @@ jobs:
 
       - name: Test
         run: npm test -w packages/memory
+        env:
+          MEMORY_TEST_POSTGRES: postgresql://postgres:pw@localhost:5432/postgres
 
       - name: Build
         run: npm run build -w packages/memory
