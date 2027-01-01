@@ -326,6 +326,18 @@ describe.each(stores)('memories (%s)', (_name, open) => {
     expect((await to.readRecord({ filters: { userId: 'dora' } })).results).toHaveLength(5)
   })
 
+  it('states facts without a model, and does not bring a forgotten one back', async () => {
+    const memory = createMemory({ store: open() })
+    const filters = { userId: 'alice' }
+    const state = async (claim: string) => (await memory.add('x', { userId: 'alice', runId: 'c1', facts: [{ claim }] })).results
+    await state('likes tea')
+    await state('likes rain')
+    const [tea] = await state('Likes tea.')
+    expect((await memory.getAll({ filters })).results).toHaveLength(2)
+    await memory.delete(tea!.id, { filters })
+    expect(await state('likes tea')).toEqual([])
+  })
+
   it('checks the whole forgotten list, however long', async () => {
     const seen: number[] = []
     const store = open()

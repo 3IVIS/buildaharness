@@ -208,6 +208,20 @@ export function createMemory(options: MemoryOptions) {
       return { results: [] }
     },
 
+    /**
+     * Something the agent itself wants remembered, as from its `memory_add` tool. It is stored as the agent's words and
+     * waits for the person: it is never used while waiting and never changes another memory.
+     */
+    async propose(claim: string, o: Scope & { project?: string }): Promise<{ results: Memory[] }> {
+      const scope = ownScope(o)
+      const text = screenText(claim, redact)
+      if (!text) throw new MemoryError('Invalid', 'nothing to remember')
+      const conversationId = scope.runId ?? NO_CONVERSATION
+      const [entry] = await store.append([{ kind: 'message', id: newId(), scope, conversationId, role: 'assistant', text, at: time(undefined) }])
+      await embed(scope.userId, [entry!])
+      return { results: await memories.stated({ ...scope, runId: conversationId }, [{ claim: text }], entry!, 'agent') }
+    },
+
     /** Reads what is left of a conversation into memories. */
     async endConversation(runId: string, o: Scope & { project?: string }): Promise<{ results: Memory[] }> {
       return { results: await memories.process({ ...ownScope(o), runId }, { force: true, project: o.project }) }

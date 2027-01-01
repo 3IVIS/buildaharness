@@ -320,7 +320,7 @@ export class Memories {
 
   private statement(memoryId: Id, claim: Claim, evidence: TimelineEntry[], effect: Statement['effect']): Statement {
     const main = evidence.at(-1)!
-    const saidBy = evidence.map((e): SaidBy => (e.kind === 'action' || e.role === 'tool' ? 'tool' : 'user')).reduce(leastTrusted)
+    const saidBy = evidence.map((e): SaidBy => (e.kind === 'action' || e.role === 'tool' ? 'tool' : e.role === 'assistant' ? 'agent' : 'user')).reduce(leastTrusted)
     const text = main.kind === 'message' ? main.text : main.summary
     return {
       id: this.p.newId(),
@@ -404,7 +404,16 @@ export class Memories {
 
     // The forgotten list is never cut: it is checked a part at a time.
     const verdicts = new Map<number, { forgotten: boolean; id?: string; relation: string }>()
-    if (remembered.size > 0 || forgotten.length > 0) {
+    if (!this.p.model) {
+      // Facts the host states need no model to be stored. Nothing can be compared by meaning, so only the same words are
+      // recognised as the same claim or as a forgotten one.
+      const key = (text: string): string => words(text).join(' ')
+      const gone = new Set(forgotten.map(key))
+      for (const [index, { claim }] of claims.entries()) {
+        const same = [...remembered.values()].find((m) => key(m.memory) === key(claim.claim))
+        verdicts.set(index, { forgotten: gone.has(key(claim.claim)), ...(same ? { id: same.id, relation: 'same' } : { relation: 'unrelated' }) })
+      }
+    } else if (remembered.size > 0 || forgotten.length > 0) {
       for (let from = 0; from === 0 || from < forgotten.length; from += FORGOTTEN_PER_CALL) {
         await this.countCall(userId)
         const answer = await compare(
@@ -442,15 +451,17 @@ export class Memories {
       // Whatever the model says, claims that cannot both apply anywhere or at any time do not unseat each other.
       const apart = (verdict?.relation === 'replaces' || verdict?.relation === 'contradicts') && named && !canOverlap(named, claim, project)
       const other = apart ? undefined : named
+      // What an agent says on its own never changes another memory: at most it waits beside it.
+      const fromAgent = evidence.every((e) => e.kind === 'message' && e.role === 'assistant')
       const target = other && batch.current(other)
       const relation = target ? verdict!.relation : 'unrelated'
-      if (target && relation === 'retracts') {
+      if (target && relation === 'retracts' && !fromAgent) {
         batch.statements.push(this.statement(target.id, claim, evidence, 'contradicts'))
         batch.set(target, { ...target, status: 'rejected', updatedAt: this.iso() }, 'retracted')
         touched.add(target.id)
         continue
       }
-      if (claim.stance === 'retraction') continue
+      if (claim.stance === 'retraction' || (fromAgent && relation === 'retracts')) continue
       if (target && relation === 'same') {
         const statement = this.statement(target.id, claim, evidence, 'supports')
         const earlier = await this.statements(userId, target.id)
@@ -479,7 +490,7 @@ export class Memories {
       batch.statements.push(statement)
       const strength = strengthOf([statement])
       const sensitive = claim.sensitive
-      const held = !!claim.instructionLike || sensitiveHeld({ sensitive }, !!claim.remember, this.p.policy)
+      const held = fromAgent || !!claim.instructionLike || sensitiveHeld({ sensitive }, !!claim.remember, this.p.policy)
       let memory: Memory = {
         id,
         memory: claim.claim,
@@ -498,7 +509,9 @@ export class Memories {
         createdAt: this.iso(),
         updatedAt: this.iso(),
       }
-      if (target && (relation === 'replaces' || relation === 'contradicts')) {
+      if (target && fromAgent && relation !== 'unrelated') {
+        memory = { ...memory, metadata: { disputes: target.id } }
+      } else if (target && (relation === 'replaces' || relation === 'contradicts')) {
         const latest = (await this.statements(userId, target.id)).at(-1)?.saidAt ?? target.updatedAt
         if (statement.saidAt < latest) {
           // Said before what we already hold, but read after it: the old value.
@@ -524,14 +537,15 @@ export class Memories {
   }
 
   /** Facts the host states itself. They are the user's words, so they are established. */
-  stated(scope: Scope & { runId: string }, facts: StatedFact[], entry: TimelineEntry): Promise<Memory[]> {
+  stated(scope: Scope & { runId: string }, facts: StatedFact[], entry: TimelineEntry, by: 'user' | 'agent' = 'user'): Promise<Memory[]> {
     return this.locked(scope.userId, () =>
       this.absorb(
         scope,
         facts.map((f) => ({
           claim: {
-            claim: screenText(f.claim, this.p.redact), subject: f.subject ?? 'user', attribute: f.attribute ?? '', from: [entry.seq], how: 'said' as const,
-            stance: 'asserted' as const, direct: true, lasting: true, sensitive: !!f.sensitive, remember: true, safety: f.pinned,
+            claim: screenText(f.claim, this.p.redact), subject: f.subject ?? 'user', attribute: f.attribute ?? '', from: [entry.seq],
+            how: by === 'agent' ? ('inferred' as const) : ('said' as const),
+            stance: 'asserted' as const, direct: true, lasting: true, sensitive: !!f.sensitive, remember: by === 'user', safety: f.pinned,
           },
           evidence: [entry],
         })),
