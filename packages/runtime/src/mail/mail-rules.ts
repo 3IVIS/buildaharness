@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { parseModelJson } from '../parts/model-json'
 import { buildMailModelInput } from './mail-input'
 import { MAIL_UNTRUSTED_PROMPT } from './mail-flags'
+import { wrapUntrusted } from '../parts/untrusted-wrap'
 import { domainOf, folderExcluded } from './privacy'
 import type { Account, FilingAction, FilingMatch, FilingRule, Folder, Message } from './model'
 
@@ -74,13 +75,16 @@ const listIdOf = (m: Message): string | undefined => {
 }
 
 /** True when the rule's match is decided by fields alone, with no model call. */
-export const isExactRule = (r: Pick<FilingRule, 'match'>): boolean => r.match.kind === 'sender' || r.match.kind === 'domain' || r.match.kind === 'list_header'
+export const isExactRule = (r: Pick<FilingRule, 'match'>): boolean => r.match.kind === 'sender' || r.match.kind === 'domain' || r.match.kind === 'list_header' || r.match.kind === 'sender_subject'
+
+const plain = (s: string): string => s.replace(/\s+/g, ' ').trim().toLowerCase()
 
 export function exactMatch(match: FilingMatch, m: Message): boolean {
   switch (match.kind) {
     case 'sender': return m.from.address.toLowerCase() === match.address.toLowerCase()
     case 'domain': return domainOf(m.from.address) === match.domain.toLowerCase()
     case 'list_header': return listIdOf(m) === match.value.trim().toLowerCase()
+    case 'sender_subject': return m.from.address.toLowerCase() === match.address.toLowerCase() && plain(m.subject).includes(plain(match.phrase))
     default: return false
   }
 }
@@ -147,6 +151,65 @@ export function learnExactRules(account: Pick<Account, 'id'>, folders: readonly 
 
 /** Every filed message that shares one pattern value, in any folder. */
 const all0 = (filed: readonly Message[], key: (m: Message) => string | undefined, v: string): Message[] => filed.filter((m) => key(m) === v)
+
+export const SUBJECT_RULE_SYSTEM_PROMPT =
+  'You look at how the owner of a mailbox files their mail, sender by sender. For each sender you see the subjects of mail already filed, grouped by folder. ' +
+  'Where the subjects in a folder keep the same words from one message to the next, and those words tell them apart from the sender\'s mail in other folders, give that run of words. ' +
+  'Copy it exactly as it appears in the subjects, leaving out what changes between messages (numbers, dates, names, amounts). ' +
+  'Answer with JSON only: {"rules":[{"sender":string,"folderId":string,"phrase":string}]}, using the sender and folderId given. Leave out anything you are not sure of. ' + MAIL_UNTRUSTED_PROMPT
+
+const SubjectSchema = z.object({ sender: z.string().min(1), folderId: z.string().min(1), phrase: z.string().min(1) })
+const SENDERS_PER_CALL = 20
+const SUBJECTS_PER_FOLDER = 8
+const MIN_PHRASE = 4
+
+/**
+ * Rules of one sender and a phrase of the subject, from mail already filed. The model is shown subjects only and only names the phrase;
+ * code then tests it against every filed message of that sender and keeps it when it picks that folder nearly every time. `filed` is mail in
+ * the owner's own folders. Returns proposals only.
+ */
+export async function learnSubjectRules(
+  account: Pick<Account, 'id'>, folders: readonly Folder[], filed: readonly Message[], model: RuleModel, store: RuleStore,
+  opts: Pick<LearnOptions, 'minExamples' | 'minPurity' | 'maxEvidence'> = {}, now: () => string = () => new Date().toISOString(),
+): Promise<FilingRule[]> {
+  const minExamples = opts.minExamples ?? 3
+  const minPurity = opts.minPurity ?? 0.9
+  const targets = new Map(folders.filter((f) => f.kind === 'custom').map((f) => [f.id, f]))
+  const bySender = new Map<string, Message[]>()
+  for (const m of filed) bySender.set(m.from.address.toLowerCase(), [...(bySender.get(m.from.address.toLowerCase()) ?? []), m])
+  const blocks = new Map<string, string>()
+  for (const [sender, msgs] of [...bySender].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))) {
+    const groups = [...targets.values()].map((f) => ({ f, subjects: msgs.filter((m) => m.folderIds.includes(f.id)).map((m) => m.subject.slice(0, 120)) })).filter((g) => g.subjects.length >= minExamples)
+    if (groups.length === 0) continue
+    const text = groups.map((g) => `Folder ${JSON.stringify(g.f.id)} named ${JSON.stringify(g.f.name)}:\n${[...new Set(g.subjects)].slice(0, SUBJECTS_PER_FOLDER).map((s) => `- ${JSON.stringify(s)}`).join('\n')}`).join('\n')
+    blocks.set(sender, `Sender ${JSON.stringify(sender)}\n${text}`)
+  }
+  const out: FilingRule[] = []
+  const all = [...blocks.values()]
+  for (let i = 0; i < all.length; i += SENDERS_PER_CALL) {
+    let list: unknown
+    try {
+      const raw = parseModelJson(await model(SUBJECT_RULE_SYSTEM_PROMPT, wrapUntrusted(all.slice(i, i + SENDERS_PER_CALL).join('\n\n'))))
+      list = raw && typeof raw === 'object' ? (raw as { rules?: unknown }).rules : undefined
+    } catch { continue }
+    if (!Array.isArray(list)) continue
+    for (const item of list) {
+      const p = SubjectSchema.safeParse(item)
+      if (!p.success || !targets.has(p.data.folderId) || plain(p.data.phrase).length < MIN_PHRASE) continue
+      const sender = p.data.sender.toLowerCase()
+      if (!blocks.has(sender)) continue
+      const match: FilingMatch = { kind: 'sender_subject', address: sender, phrase: p.data.phrase.trim() }
+      const hits = bySender.get(sender)!.filter((m) => exactMatch(match, m))
+      const there = hits.filter((m) => m.folderIds.includes(p.data.folderId))
+      if (there.length < minExamples || there.length / hits.length < minPurity) continue
+      const action: FilingAction = { type: 'move', target: p.data.folderId }
+      const key = ruleKey(match, action)
+      if (store.isRejected(key) || [...out, ...store.list()].some((r) => ruleKey(r.match, r.action) === key)) continue
+      out.push({ id: store.nextId(), accountId: account.id, match, action, state: 'proposed', origin: 'learned', evidenceMessageIds: there.slice(0, opts.maxEvidence ?? 5).map((m) => m.id), createdAt: now() })
+    }
+  }
+  return out
+}
 
 const ProposedSchema = z.object({ folderId: z.string().min(1), description: z.string().min(1) })
 
@@ -253,6 +316,7 @@ export function describeRule(rule: FilingRule, folders: readonly Pick<Folder, 'i
   const where = folders.find((f) => f.id === rule.action.target)?.name ?? rule.action.target ?? 'the same place'
   const what = rule.match.kind === 'sender' ? `mail from ${rule.match.address}`
     : rule.match.kind === 'domain' ? `mail from anyone at ${rule.match.domain}`
+      : rule.match.kind === 'sender_subject' ? `mail from ${rule.match.address} with "${rule.match.phrase}" in the subject`
       : rule.match.kind === 'list_header' ? `mail from the list ${rule.match.value}`
         : rule.match.kind === 'subject_pattern' ? `mail whose subject fits "${rule.match.pattern}"`
           : `mail that ${rule.match.text.replace(/^mail\s+(that\s+)?/i, '')}`

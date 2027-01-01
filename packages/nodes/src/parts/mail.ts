@@ -238,11 +238,12 @@ export const mailParts = [
     role: 'step',
     implementation: {
       import: MAIL,
-      exports: ['RuleStore', 'learnExactRules', 'proposeDescribedRules', 'proposeRules', 'proposeUserStatedRule', 'approveRule', 'pauseRule', 'rejectRule', 'describeRule', 'matchActiveRules', 'exactMatch', 'recordUserMove', 'markFiledNeedsAction', 'RULE_PROPOSE_SYSTEM_PROMPT', 'RULE_JUDGE_SYSTEM_PROMPT'],
+      exports: ['RuleStore', 'learnExactRules', 'learnSubjectRules', 'proposeDescribedRules', 'proposeRules', 'proposeUserStatedRule', 'approveRule', 'pauseRule', 'rejectRule', 'describeRule', 'matchActiveRules', 'exactMatch', 'recordUserMove', 'markFiledNeedsAction', 'RULE_PROPOSE_SYSTEM_PROMPT', 'RULE_JUDGE_SYSTEM_PROMPT'],
       types: ['RuleModel', 'RuleGate', 'GateReason', 'GateVerdict', 'RuleMatchDeps', 'RuleMatches', 'RuleLeak', 'FilingRecord', 'RuleCorrection'],
     },
     operations: [
       { export: 'matchActiveRules', description: 'Which messages the active rules match, behind the gate.', input: obj({}), code: [code('messages', 'The messages.', 'Message'), code('d', 'The account, the gate, the folders, the store and an optional model function.', 'RuleMatchDeps')], returns: 'RuleMatches' },
+      { export: 'learnSubjectRules', description: 'Propose rules of one sender and words of the subject from filed mail. The model sees subjects only; code tests each phrase. Nothing is stored.', input: obj({}), code: [code('account', 'The account.', 'Account'), code('folders', 'The folders.', 'Folder'), code('filed', 'Mail in the owner\'s folders.', 'Message'), code('model', 'The model function.', 'RuleModel'), code('store', 'The rule store.', 'RuleStore')], returns: 'FilingRule' },
       { export: 'learnExactRules', description: 'Propose exact rules from a sample of filed mail; nothing is stored.', input: obj({}), code: [code('account', 'The account.', 'Account'), code('folders', 'The folders.', 'Folder'), code('filed', 'The sample.', 'Message'), code('store', 'The rule store.', 'RuleStore')], returns: 'FilingRule' },
     ],
     ports: [port('d', 'RuleMatchDeps', 'The gate that decides, from records, whether mail may be touched by a rule, and a model function (text in, text out) for described rules.', { required: true })],

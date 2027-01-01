@@ -30817,6 +30817,7 @@
         "exports": [
           "RuleStore",
           "learnExactRules",
+          "learnSubjectRules",
           "proposeDescribedRules",
           "proposeRules",
           "proposeUserStatedRule",
@@ -30866,6 +30867,47 @@
             }
           ],
           "returns": "RuleMatches"
+        },
+        {
+          "export": "learnSubjectRules",
+          "description": "Propose rules of one sender and words of the subject from filed mail. The model sees subjects only; code tests each phrase. Nothing is stored.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "account",
+              "description": "The account.",
+              "required": true,
+              "type": "Account"
+            },
+            {
+              "name": "folders",
+              "description": "The folders.",
+              "required": true,
+              "type": "Folder"
+            },
+            {
+              "name": "filed",
+              "description": "Mail in the owner's folders.",
+              "required": true,
+              "type": "Message"
+            },
+            {
+              "name": "model",
+              "description": "The model function.",
+              "required": true,
+              "type": "RuleModel"
+            },
+            {
+              "name": "store",
+              "description": "The rule store.",
+              "required": true,
+              "type": "RuleStore"
+            }
+          ],
+          "returns": "FilingRule"
         },
         {
           "export": "learnExactRules",

@@ -144,6 +144,8 @@ export const FilingMatchSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('domain'), domain: z.string().min(1) }),
   z.object({ kind: z.literal('list_header'), value: z.string().min(1) }),
   z.object({ kind: z.literal('subject_pattern'), pattern: z.string().min(1) }),
+  /** One sender and words their subjects keep. Decided in code, with no model call. */
+  z.object({ kind: z.literal('sender_subject'), address: z.string().min(1), phrase: z.string().min(1) }),
   z.object({ kind: z.literal('description'), text: z.string().min(1) }),
 ])
 export type FilingMatch = z.infer<typeof FilingMatchSchema>

@@ -1,14 +1,16 @@
+import { useState } from 'react'
 import './workbench.css'
-import type { CatchUpView, EmailReplyDraft, RuleProposal, SendersView, SpamView } from '@buildaharness/aielia'
+import type { CatchUpView, EmailReplyDraft, RuleProposal, SavedRule, SendersView, SpamView } from '@buildaharness/aielia'
 
 /**
  * How the review tasks answer, drawn inside a chat message of the Aielia column. Everything here reads: nothing is moved, saved to Mail or sent,
  * and spam and rules are proposals. Text from mail (subjects, reasons, names) is only ever rendered as text.
  */
 
-export interface RulesView { proposals: RuleProposal[]; filed: number; sampled: number; eligible: number }
+export interface RulesView { proposals: RuleProposal[]; saved: SavedRule[]; filed: number; sampled: number; eligible: number }
+/** The owner's yes and no to a rule. Each answers with the rules then saved. */
+export interface RuleKeeper { use(id: string): Promise<SavedRule[]>; remove(id: string): Promise<SavedRule[]> }
 
-const matchText = (m: RuleProposal['rule']['match']): string => (m.kind === 'sender' ? m.address : m.kind === 'domain' ? m.domain : m.kind === 'list_header' ? m.value : m.kind === 'subject_pattern' ? m.pattern : m.text)
 
 export function CatchUpResult({ view, onOpen }: { view: CatchUpView; onOpen?: (threadId: string) => void }): React.JSX.Element {
   if (view.note) return <p role="status" className="wb__note">{view.note}</p>
@@ -52,16 +54,34 @@ export function SendersResult({ view }: { view: SendersView }): React.JSX.Elemen
   )
 }
 
-export function RulesResult({ view }: { view: RulesView }): React.JSX.Element {
+export function RulesResult({ view, keeper }: { view: RulesView; keeper?: RuleKeeper }): React.JSX.Element {
+  const [saved, setSaved] = useState(view.saved)
+  const [used, setUsed] = useState<ReadonlySet<string>>(new Set())
+  const [failed, setFailed] = useState<string>()
+  const act = (work: () => Promise<SavedRule[]>, done?: string): void => {
+    setFailed(undefined)
+    void work().then((now) => { setSaved(now); if (done) setUsed((u) => new Set(u).add(done)) }, (e: unknown) => setFailed(e instanceof Error ? e.message : String(e)))
+  }
+  const open = view.proposals.filter((p) => !used.has(p.rule.id))
   return (
     <div>
-      <p className="wb__lead">{view.sampled === 0 ? 'There is no filed mail to learn rules from yet.' : `${view.eligible} of ${view.sampled} sampled filed messages may teach a rule (the rest may need action). ${view.proposals.length} ${view.proposals.length === 1 ? 'proposal' : 'proposals'}, none applied.`}</p>
+      <p className="wb__lead">{view.sampled === 0 ? 'There is no filed mail to learn rules from yet.' : `Looked at ${view.sampled} filed ${view.sampled === 1 ? 'message' : 'messages'}. ${view.proposals.length} ${view.proposals.length === 1 ? 'rule' : 'rules'} proposed.`}</p>
       <ul className="wb__list">
-        {view.proposals.map((p) => (
-          <li key={p.rule.id}>{p.rule.match.kind}: {matchText(p.rule.match)} → {p.folder}
-            <span className="wb__muted"> · {p.examples} examples · {p.inboxHits} in the inbox now, {p.heldByGate} held back</span></li>
+        {open.map((p) => (
+          <li key={p.rule.id}>{p.text}
+            <span className="wb__muted"> {p.examples} examples · {p.inboxHits} in the inbox now{p.heldByGate > 0 ? `, ${p.heldByGate} held back` : ''}</span>
+            {keeper && <> <button type="button" className="wb__link" onClick={() => act(() => keeper.use(p.rule.id), p.rule.id)}>Use this rule</button></>}</li>
         ))}
       </ul>
+      {saved.length > 0 && (
+        <>
+          <p className="wb__lead">Your rules. They are used when you ask to file informational mail.</p>
+          <ul className="wb__list">
+            {saved.map((r) => <li key={r.id}>{r.text}{keeper && <> <button type="button" className="wb__link" onClick={() => act(() => keeper.remove(r.id))}>Remove</button></>}</li>)}
+          </ul>
+        </>
+      )}
+      {failed && <p className="wb__note" role="alert">{failed}</p>}
     </div>
   )
 }

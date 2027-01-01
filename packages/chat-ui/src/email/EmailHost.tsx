@@ -20,6 +20,7 @@ import { createLocalMailbox } from './local-mode'
 import { createRemoteMailbox } from './remote-mode'
 import { MailSettings, type SettingsAccount } from './MailSettings'
 import { localStorageSettings } from './email-settings-store'
+import { removeFilingRules } from './rule-storage'
 import { AccountSwitches } from './AccountSwitches'
 import { ConnectChooser, type ConnectRoute } from './ConnectChooser'
 import './email.css'
@@ -396,6 +397,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     const key = mailboxKey(accountId)
     const boxId = session.loaded.get(key)?.provider.account.id
     const result = await run('disconnect', { id: accountId })
+    for (const id of [accountId, boxId]) if (id) removeFilingRules(id)
     session.remote.delete(key); session.loaded.delete(key)
     forgetOnScreen(accountId)
     for (const id of new Set([accountId, key, boxId])) if (id) forgetKept(`box:${id}`)

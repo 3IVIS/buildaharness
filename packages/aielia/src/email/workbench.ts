@@ -13,7 +13,7 @@ export const MAIL_ASK_SYSTEM_PROMPT = shared_MAIL_ASK_SYSTEM_PROMPT
  */
 
 export type {
-  ModelFn, WorkbenchEvent, SpamRow, RuleProposal, CatchUpView, SenderRow, SenderGroup, SendersView, SpamView, AskResult, FilingMoveReport, FilingUndoReport,
+  ModelFn, WorkbenchEvent, SpamRow, RuleProposal, SavedRule, CatchUpView, SenderRow, SenderGroup, SendersView, SpamView, AskResult, FilingMoveReport, FilingUndoReport,
 } from '../mail-contract.js'
 
 export interface WorkbenchOptions extends Omit<MailWorkbenchOptions<EmailReplyDraft>, 'ports'> {
