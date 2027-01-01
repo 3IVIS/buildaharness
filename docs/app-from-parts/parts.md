@@ -4428,7 +4428,7 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 
 Filing rules: learned from how mail is already filed (senders, domains and list ids that fill a folder), or described in plain words and judged by a model, or stated by the owner. A rule starts proposed and acts only after the owner approves it; two corrections pause it. Matching exact rules runs in code; described ones in one model call. A host gate has the last word after every match: mail that may need action is left where it is. Applying a rule goes through the host's organising path, so it is not in this part.
 
-- **Import:** `@buildaharness/runtime/mail`: `RuleStore`, `learnExactRules`, `proposeDescribedRules`, `proposeRules`, `proposeUserStatedRule`, `approveRule`, `pauseRule`, `rejectRule`, `describeRule`, `matchActiveRules`, `exactMatch`, `recordUserMove`, `markFiledNeedsAction`, `RULE_PROPOSE_SYSTEM_PROMPT`, `RULE_JUDGE_SYSTEM_PROMPT`
+- **Import:** `@buildaharness/runtime/mail`: `RuleStore`, `learnExactRules`, `learnSubjectRules`, `proposeDescribedRules`, `proposeRules`, `proposeUserStatedRule`, `approveRule`, `pauseRule`, `rejectRule`, `describeRule`, `matchActiveRules`, `exactMatch`, `recordUserMove`, `markFiledNeedsAction`, `RULE_PROPOSE_SYSTEM_PROMPT`, `RULE_JUDGE_SYSTEM_PROMPT`
 - **Types:** `RuleModel`, `RuleGate`, `GateReason`, `GateVerdict`, `RuleMatchDeps`, `RuleMatches`, `RuleLeak`, `FilingRecord`, `RuleCorrection`
 - **Model calls:** 0. **Approval:** built_in. **Effects:** reversible; stores: the rule store given; network: the model behind the model function
 - **Ports it needs:** `d` (RuleMatchDeps, required): The gate that decides, from records, whether mail may be touched by a rule, and a model function (text in, text out) for described rules.
@@ -4439,6 +4439,7 @@ Filing rules: learned from how mail is already filed (senders, domains and list 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `matchActiveRules` | Which messages the active rules match, behind the gate. |  | RuleMatches |
+| `learnSubjectRules` | Propose rules of one sender and words of the subject from filed mail. The model sees subjects only; code tests each phrase. Nothing is stored. |  | FilingRule |
 | `learnExactRules` | Propose exact rules from a sample of filed mail; nothing is stored. |  | FilingRule |
 
 ### Usage note
