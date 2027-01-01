@@ -258,15 +258,20 @@ export function createMemory(options: MemoryOptions) {
         const hits = await searchRecord(options, query, { ...narrowed, filters: { ...narrowed.filters, runId: undefined } }, current)
         // A message that a replaced memory rests on says so, and gives the value that holds now.
         const replaced = new Map<Id, string>()
+        const shown: SearchHit[] = []
         for (const hit of hits) {
-          for (const m of await memories.restingOn(narrowed.filters.userId, hit.id)) {
+          const resting = await memories.restingOn(narrowed.filters.userId, hit.id)
+          // What may not be used as a memory does not come back through the message it was said in.
+          if (resting.some((m) => m.status === 'rejected' || (m.status === 'waiting' && m.sensitive))) continue
+          shown.push(hit)
+          for (const m of resting) {
             if (m.status !== 'replaced') continue
             const next = m.metadata?.replacedBy ? await memories.get(narrowed.filters.userId, m.metadata.replacedBy as Id) : undefined
             replaced.set(hit.id, next?.status === 'active' ? next.memory : '')
           }
         }
         const ask = (await memories.toAsk(narrowed.filters)).slice(0, 3)
-        const context = wrapNotes({ memories: found, hits, replaced, ask }, o.budgetChars ?? 4000)
+        const context = wrapNotes({ memories: found, hits: shown, replaced, ask }, o.budgetChars ?? 4000)
         await memories.touch(narrowed.filters.userId, context.memories)
         return context
       }

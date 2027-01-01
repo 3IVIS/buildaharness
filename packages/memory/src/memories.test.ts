@@ -124,7 +124,7 @@ describe.each(stores)('memories (%s)', (_name, open) => {
     expect(await held()).toEqual([['user city is Gdansk', 'replaced', 'established'], ['user city is Oslo', 'active', 'established']])
     expect((await memory.history(first!.id, { filters })).map((c) => c.reason)).toEqual(['added', 'replaced'])
     const block = await memory.buildContext('Gdansk', { filters: { userId: 'alice', runId: 'now' } })
-    expect(block.text).toContain('no longer true; now: user city is Oslo')
+    expect(block.text).toContain('partly out of date; since then: user city is Oslo')
     // said again later, it holds again
     await say('city=Gdansk', 'c3')
     expect((await held()).map((h) => h.slice(0, 2))).toEqual([['user city is Gdansk', 'active'], ['user city is Oslo', 'replaced']])
@@ -171,6 +171,16 @@ describe.each(stores)('memories (%s)', (_name, open) => {
     expect(block.ask.map((m) => m.memory)).toEqual(['user allergy is peanuts'])
     expect(block.text).toContain('Ask before relying on it')
     expect(block.text).not.toContain('religion')
+  })
+
+  it('does not bring a held or rejected claim back through the message it was said in', async () => {
+    const { memory, say, filters } = setup()
+    await say('allergy=peanuts!')
+    const [pet] = await say('pet=dog?', 'c2')
+    await memory.reject(pet!.id, { filters })
+    const block = await memory.buildContext('allergy pet', { filters: { ...filters, runId: 'new' } })
+    expect([block.entries, block.memories]).toEqual([[], []])
+    expect((await memory.search('allergy pet', { filters })).results).toHaveLength(2)
   })
 
   it('recalls a pinned fact that shares no word with the request', async () => {

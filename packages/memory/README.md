@@ -66,6 +66,9 @@ What the person states plainly is used at once. Inferences wait, and an ordinary
 used, marked unconfirmed. Sensitive claims wait until confirmed or asked to be remembered; one that matters for safety
 is put to the agent as something to ask about.
 
+Word search has no list of common words, so in a small memory a note can match on a word like "a". Set an embedder
+where that matters.
+
 ## Limits and size
 
 Recall gives up after one second and returns nothing (`limits.contextTimeoutMs`). `limits.modelCallsPerDay` caps the

@@ -56,7 +56,8 @@ export function wrapNotes(
   for (const m of input.memories) if (take(memoryLine(m))) out.memories.push(m.memory)
   for (const hit of input.hits) {
     const now = input.replaced.get(hit.id)
-    const note = now === undefined ? '' : now ? ` (no longer true; now: ${inert(now)})` : ' (no longer true)'
+    // Only what changed is out of date: the same message may hold things that still stand.
+    const note = now === undefined ? '' : now ? ` (partly out of date; since then: ${inert(now)})` : ' (partly out of date)'
     if (take(line(hit) + note)) out.entries.push(hit)
   }
   if (lines.length > 0) out.text = `<${MEMORY_BLOCK_TAG}>\n${USAGE_INSTRUCTION}\n${lines.join('\n')}\n</${MEMORY_BLOCK_TAG}>`
