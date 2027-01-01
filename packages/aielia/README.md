@@ -167,6 +167,8 @@ moving `checkpointStore`'s whole backing directory aside by hand.
 
 Facts can be kept and judged by [`@buildaharness/memory`](../memory/README.md) instead of Aielia's own lists:
 
+In the browser and desktop apps: Settings → Memory engine → How facts are kept. In the terminal:
+
 ```
 /config set memoryEngine package        # or ASSISTANT_MEMORY_ENGINE=package
 ```
@@ -178,8 +180,10 @@ Facts can be kept and judged by [`@buildaharness/memory`](../memory/README.md) i
   IndexedDB database in the browser and desktop apps.
 - After each turn the model reads what you said, in the background: one or two extra calls per turn, counted in `/cost`
   and stopped by a spend limit.
-- A later statement replaces an earlier one, and a guess waits for `/memory confirm`, as before. The contradiction
-  notice, consolidation, the post-turn reviewer and digest fact proposals are not used: the new memory does that work.
+- A later statement replaces an earlier one, and a guess waits for `/memory confirm`, as before. Consolidation, the
+  post-turn reviewer and digest fact proposals are not used: the new memory does that work.
+- The "this seems to conflict with something you told me earlier" notice can still appear: the harness raises it,
+  whichever memory is used, including for a change you state plainly, such as a move.
 - Reminders, session digests, `/memory off` and the facts block in the prompt are unchanged.
 
 ### Memory tiers

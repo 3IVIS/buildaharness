@@ -615,6 +615,22 @@ export function SettingsScreen({
           <p className="settings__info">{PLAN_MODE_HELP}</p>
         </section>
 
+        <section className="settings__section">
+          <h2>Memory engine</h2>
+          <FieldRow label="How facts are kept" pinnedBy={pinned('memoryEngine') ? ENV_VAR_FOR_CONFIG_KEY.memoryEngine : undefined}>
+            <select
+              aria-label="How facts are kept"
+              value={form.memoryEngine ?? 'classic'}
+              disabled={disabled || pinned('memoryEngine')}
+              onChange={(e) => set('memoryEngine', e.target.value as NonNullable<AssistantConfig['memoryEngine']>)}
+            >
+              <option value="classic">Current (default)</option>
+              <option value="package">New, early release</option>
+            </select>
+          </FieldRow>
+          <p className="settings__info">The new memory reads what you write after each reply, which uses one or two extra model calls per message. The first time, what Aielia already remembers is copied across and the old copy is kept. What it learns afterwards stays in the new memory, so you will not see it if you switch back.</p>
+        </section>
+
         {isDesktop && (
           <section className="settings__section">
             <h2>Workspace</h2>

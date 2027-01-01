@@ -525,3 +525,16 @@ describe('SettingsScreen: durable plans', () => {
     expect(screen.getByLabelText('Durable plans')).toBeDisabled()
   })
 })
+
+describe('SettingsScreen — how facts are kept', () => {
+  it('is the current memory until the new one is chosen', async () => {
+    const user = userEvent.setup()
+    const { onSave } = renderSettings()
+    const select = screen.getByLabelText('How facts are kept')
+    expect(select).toHaveValue('classic')
+
+    await user.selectOptions(select, 'package')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onSave).toHaveBeenCalledWith({ memoryEngine: 'package' })
+  })
+})
