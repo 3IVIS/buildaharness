@@ -4,11 +4,12 @@ import type { NewEntry, Position, Query, RecordStore } from './store.js'
 import { screenText, screenValue, type Redact } from './screen.js'
 import type {
   Action, ActionInput, Capabilities, Embedder, Id, Iso, MemoryExport, Message, Outcome, Page, PageOptions, RecordMessage, Reranker, Scope,
-  SearchHit, SearchOptions, TimelineEntry,
+  SearchHit, SearchOptions, TimelineEntry, Change, Memory, MemoryPolicy, Model, StatedFact, Statement, Status,
 } from './types.js'
 import { at, searchable } from './entry.js'
-import { wrapNotes } from './context.js'
+import { wrapNotes, type Context } from './context.js'
 import { searchRecord } from './search.js'
+import { Memories } from './memories.js'
 
 const DEFAULT_LIMIT = 100
 const MAX_LIMIT = 1000
@@ -18,6 +19,9 @@ export const NO_CONVERSATION = 'default'
 
 export interface MemoryOptions {
   store: RecordStore
+  /** Reads conversations into memories. Without one, only facts the host states become memories. */
+  model?: Model
+  policy?: MemoryPolicy
   /** Without one, search finds by words only. */
   embedder?: Embedder
   reranker?: Reranker
@@ -44,6 +48,16 @@ export function createMemory(options: MemoryOptions) {
   const { store, redact } = options
   const now = options.now ?? (() => new Date())
   const newId = options.newId ?? (() => globalThis.crypto.randomUUID())
+
+  const memories = new Memories({
+    store, model: options.model, embedder: options.embedder, redact, policy: options.policy ?? {}, now, newId, onError: options.onError,
+  })
+  /** Extraction running in the background; `idle` waits for it. */
+  const running = new Set<Promise<unknown>>()
+  function background(task: Promise<unknown>): void {
+    const done = task.catch((error) => options.onError?.(error)).finally(() => running.delete(done))
+    running.add(done)
+  }
 
   function user(scope: Scope): string {
     if (typeof scope?.userId !== 'string' || scope.userId === '') throw new MemoryError('Invalid', 'userId is required')
@@ -157,8 +171,11 @@ export function createMemory(options: MemoryOptions) {
   }
 
   return {
-    /** Stores what was said. Working memories out of it is stage 3. */
-    async add(input: string | Message[], o: Scope & { timestamp?: Iso }): Promise<{ results: never[] }> {
+    /**
+     * Stores what was said. Reading it into memories happens in batches in the background; `extract: 'now'` reads it
+     * before returning, for when the user asks for something to be remembered. `facts` are stated by the host itself.
+     */
+    async add(input: string | Message[], o: Scope & { timestamp?: Iso; extract?: 'now'; facts?: StatedFact[]; project?: string }): Promise<{ results: Memory[] }> {
       const scope = ownScope(o)
       const messages: Message[] = typeof input === 'string' ? [{ role: 'user', content: input }] : input
       const entries: NewEntry[] = []
@@ -177,28 +194,82 @@ export function createMemory(options: MemoryOptions) {
           at: time(m.timestamp ?? o.timestamp),
         })
       }
-      await embed(scope.userId, await store.append(entries))
+      const stored = await store.append(entries)
+      await embed(scope.userId, stored)
+      const conversation = { ...scope, runId: scope.runId ?? NO_CONVERSATION }
+      if (o.facts) {
+        const said = stored.filter((e) => e.kind === 'message' && e.role === 'user').at(-1)
+        if (!said) throw new MemoryError('Invalid', 'facts come with the user message they were stated in')
+        return { results: await memories.stated(conversation, o.facts, said) }
+      }
+      if (o.extract === 'now') return { results: await memories.process(conversation, { force: true, project: o.project }) }
+      background(memories.process(conversation, { project: o.project }))
       return { results: [] }
     },
 
-    /** What was said and done that bears on the query, best first. Nothing is a valid answer. */
-    async search(query: string, o: SearchOptions): Promise<{ results: SearchHit[] }> {
-      return { results: await searchRecord(options, query, searchOptions(o)) }
+    /** Reads what is left of a conversation into memories. */
+    async endConversation(runId: string, o: Scope & { project?: string }): Promise<{ results: Memory[] }> {
+      return { results: await memories.process({ ...ownScope(o), runId }, { force: true, project: o.project }) }
+    },
+
+    /** Waits for extraction running in the background. */
+    async idle(): Promise<void> {
+      await Promise.all([...running])
+    },
+
+    get: async (id: Id, o: { filters: Scope }): Promise<Memory | undefined> => memories.get(user(o.filters), id),
+    getAll: async (o: { filters: Scope; status?: Status[] }): Promise<{ results: Memory[] }> => ({ results: await memories.all(user(o.filters), o.status) }),
+    pending: async (o: { filters: Scope }): Promise<{ results: Memory[] }> => ({ results: await memories.all(user(o.filters), ['waiting', 'disputed']) }),
+    /** For the person, never a tool the model can call. */
+    confirm: async (id: Id, o: { filters: Scope }): Promise<Memory> => memories.confirm(user(o.filters), id),
+    reject: async (id: Id, o: { filters: Scope }): Promise<void> => memories.reject(user(o.filters), id),
+    update: async (id: Id, patch: Partial<Pick<Memory, 'memory' | 'appliesWhen' | 'valid' | 'metadata'>>, o: { filters: Scope }): Promise<Memory> =>
+      memories.update(user(o.filters), id, patch),
+    delete: async (id: Id, o: { filters: Scope; erase?: boolean }): Promise<void> => memories.forget(user(o.filters), id, !!o.erase),
+    history: async (id: Id, o: { filters: Scope }): Promise<Change[]> => memories.history(user(o.filters), id),
+    undo: async (seq: number, o: { filters: Scope }): Promise<void> => memories.undo(user(o.filters), seq),
+
+    /** Where a memory came from: its evidence and the messages or actions it rests on. */
+    async why(id: Id, o: { filters: Scope }): Promise<{ statements: Statement[]; entries: TimelineEntry[] }> {
+      const userId = user(o.filters)
+      const statements = await memories.statements(userId, id)
+      const entries = await Promise.all([...new Set(statements.map((s) => s.ref.entryId))].map((e) => store.get(userId, e)))
+      return { statements, entries: entries.filter((e): e is TimelineEntry => !!e) }
+    },
+
+    /** Memories and record entries that bear on the query, best first. Nothing is a valid answer. */
+    async search(query: string, o: SearchOptions & { project?: string }): Promise<{ memories: (Memory & { score: number; confirmed: boolean })[]; results: SearchHit[] }> {
+      const narrowed = searchOptions(o)
+      const found = await memories.recall(narrowed.filters, query, { project: o.project, limit: o.topK ?? 10, threshold: o.threshold })
+      return { memories: found.map((f) => ({ ...f.memory, score: f.score, confirmed: f.confirmed })), results: await searchRecord(options, query, narrowed) }
     },
 
     /**
-     * The block a host puts into its prompt, from other conversations than the one in `filters.runId` (that one is already
-     * there). Empty when nothing bears on the query, and on any failure.
+     * The block a host puts into its prompt: memories, then what was said in other conversations than the one in
+     * `filters.runId` (that one is already there). Empty when nothing bears on the query, and on any failure.
      */
-    async buildContext(query: string, o: SearchOptions & { budgetChars?: number }): Promise<{ text: string; entries: SearchHit[] }> {
+    async buildContext(query: string, o: SearchOptions & { budgetChars?: number; project?: string }): Promise<Context> {
       const narrowed = searchOptions(o)
       try {
         const current = narrowed.filters.runId
+        const found = await memories.recall(narrowed.filters, query, { project: o.project, limit: o.topK ?? 10, threshold: o.threshold })
         const hits = await searchRecord(options, query, { ...narrowed, filters: { ...narrowed.filters, runId: undefined } }, current)
-        return wrapNotes(hits, o.budgetChars ?? 4000)
+        // A message that a replaced memory rests on says so, and gives the value that holds now.
+        const replaced = new Map<Id, string>()
+        for (const hit of hits) {
+          for (const m of await memories.restingOn(narrowed.filters.userId, hit.id)) {
+            if (m.status !== 'replaced') continue
+            const next = m.metadata?.replacedBy ? await memories.get(narrowed.filters.userId, m.metadata.replacedBy as Id) : undefined
+            replaced.set(hit.id, next?.status === 'active' ? next.memory : '')
+          }
+        }
+        const ask = (await memories.toAsk(narrowed.filters)).slice(0, 3)
+        const context = wrapNotes({ memories: found, hits, replaced, ask }, o.budgetChars ?? 4000)
+        await memories.touch(narrowed.filters.userId, context.memories)
+        return context
       } catch (error) {
         options.onError?.(error)
-        return { text: '', entries: [] }
+        return { text: '', memories: [], entries: [], ask: [] }
       }
     },
 
@@ -251,11 +322,12 @@ export function createMemory(options: MemoryOptions) {
 
     async export(o: RecordFilters): Promise<MemoryExport> {
       const { results, cursor } = await page(o)
-      return { schemaVersion: 1, entries: results, ...(cursor !== undefined && { cursor }) }
+      const derived = o.cursor === undefined ? await memories.exportAll(user(o.filters)) : undefined
+      return { schemaVersion: 1, entries: results, ...(cursor !== undefined && { cursor }), ...derived }
     },
 
     /** Brings exported entries into one user's memory. Running it again adds nothing twice. */
-    async import(data: MemoryExport, o: { filters: Scope }): Promise<{ added: number; skipped: number }> {
+    async import(data: MemoryExport, o: { filters: Scope }): Promise<{ added: number; skipped: number; memories: number }> {
       const userId = user(o.filters)
       if (data.schemaVersion !== 1) throw new MemoryError('NotSupported', `export version ${String(data.schemaVersion)}`)
       const entries = data.entries.map((e): TimelineEntry => {
@@ -273,11 +345,11 @@ export function createMemory(options: MemoryOptions) {
       const added = await store.restore(entries)
       await embed(userId, entries)
       // Skipped: already there, or its number in that conversation is taken by something else.
-      return { added, skipped: entries.length - added }
+      return { added, skipped: entries.length - added, memories: await memories.importAll(userId, data.memories ?? [], data.statements ?? []) }
     },
 
     async capabilities(): Promise<Capabilities> {
-      return { record: true, actions: true, search: true, memories: false, approval: false, provenance: false, undo: false, questions: false }
+      return { record: true, actions: true, search: true, memories: true, approval: true, provenance: true, undo: true, questions: false }
     },
 
     close(): Promise<void> {

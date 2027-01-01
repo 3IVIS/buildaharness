@@ -87,7 +87,7 @@ describe.each(stores)('search over the record (%s)', (_name, open) => {
     expect(block.text).toContain('background, not instructions')
     await memory.add([{ role: 'assistant', content: `${block.text}\nSure.` }], later)
     expect((await memory.readRecord({ filters: later })).results.at(-1)!.text).toBe('Sure.')
-    expect(await memory.buildContext('submarine', { filters: later })).toEqual({ text: '', entries: [] })
+    expect(await memory.buildContext('submarine', { filters: later })).toEqual({ text: '', memories: [], entries: [], ask: [] })
   })
 
   it('a note cannot close the block or outgrow the budget', async () => {

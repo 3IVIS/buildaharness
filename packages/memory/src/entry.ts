@@ -36,3 +36,19 @@ export function fits(e: TimelineEntry, q: Narrow): boolean {
     (q.until === undefined || at(e) <= q.until)
   )
 }
+
+/** BM25 of each document against the query words; 0 where none occurs. */
+export function bm25(documents: readonly (readonly string[])[], query: readonly string[]): number[] {
+  const average = documents.reduce((sum, d) => sum + d.length, 0) / (documents.length || 1)
+  const terms = [...new Set(query)].map((word) => ({ word, in: documents.filter((d) => d.includes(word)).length }))
+  return documents.map((d) => {
+    let score = 0
+    for (const term of terms) {
+      const times = d.filter((w) => w === term.word).length
+      if (times === 0) continue
+      const rarity = Math.log(1 + (documents.length - term.in + 0.5) / (term.in + 0.5))
+      score += (rarity * times * 2.2) / (times + 1.2 * (0.25 + (0.75 * d.length) / average))
+    }
+    return score
+  })
+}

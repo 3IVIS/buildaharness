@@ -2,8 +2,9 @@
 
 Memory for agents. Not published; being built in stages.
 
-**Built so far: the record and search over it.** Every message and every action the agent took, in order, per user and
-conversation. Extracting memories from it is not built yet; `capabilities()` says what is.
+**Built so far: the record, search over it, and memories.** Every message and action in order, and claims worked out
+from them, each with its evidence and history. Not yet run against a real language model: the model is a port you
+supply, and no ready-made connector ships yet.
 
 ```ts
 import { createMemory } from '@buildaharness/memory'
@@ -17,6 +18,24 @@ const tools = memory.trackTools(myTools, scope)              // each call is rec
 await memory.timeline({ filters: scope })                    // messages and actions, in order
 await memory.deleteAll({ filters: { userId: 'alice' }, erase: true })
 ```
+
+## Memories
+
+```ts
+const memory = createMemory({ store, model })                    // model: { complete(system, input, schema) }
+await memory.add(turn, scope)                                     // read in batches of 10, in the background
+await memory.add(turn, { ...scope, extract: 'now' })              // "remember this"
+await memory.endConversation('conversation-1', scope)
+const filters = { userId: 'alice' }
+await memory.pending({ filters })                                 // waiting for the person
+await memory.confirm(id, { filters })                             // never a tool for the model
+await memory.why(id, { filters })                                 // evidence and the messages behind it
+await memory.delete(id, { filters })                              // forgotten: not used, found or learned again
+```
+
+What the person states plainly is used at once. Inferences wait, and an ordinary one from their own words is still
+used, marked unconfirmed. Sensitive claims wait until confirmed or asked to be remembered; one that matters for safety
+is put to the agent as something to ask about.
 
 ## Search
 
