@@ -7,7 +7,7 @@ history. What the person states plainly is used; what was inferred waits or is m
 forget is not used, found or learned again.
 
 **Early release (0.2).** The interface may change. It is tested with a stand-in model and with scripted scenarios on
-Claude Sonnet and Haiku (`bench/scenarios.mjs`); how well it recalls has not been measured against plain search. See
+Claude Sonnet and Haiku (`bench/scenarios.mjs`); recall has had only a small measurement. See
 [Limitations](#limitations).
 
 Node 22.13 or later.
@@ -189,7 +189,13 @@ newest first. Size has not been measured on Postgres.
 
 ## Limitations
 
-- Not yet measured: recall quality against plain search over the record, or how often irrelevant notes do harm.
+- Recall has had one small measurement (`bench/recall.mjs`: one made-up person, 38 questions, a multilingual MiniLM
+  embedder). With 440 facts, recall found every fact asked for directly or in another language, against 18% and 33% for
+  listing the newest facts, and 53% of those needed only indirectly ("suggest a snack" needing an allergy is found
+  because safety facts are always included; "recommend a laptop" needing "saving for a deposit" often is not).
+  Irrelevant notes come along, about 9 a question; in 8 unrelated questions answered by Claude Sonnet they changed
+  no answer.
+- Memories have not been shown to recall better than plain search over the record.
 - **Set an embedder for real use.** Without one, search matches whole words, with no stemming: "Where do I live?" does
   not match the memory "lives in Gdansk" (the recorded message it came from usually still does). A small memory can
   also recall a note that shares a common word.
