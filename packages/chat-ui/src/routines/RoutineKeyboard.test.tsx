@@ -78,7 +78,7 @@ describe('new routines and starters', () => {
     fireEvent.click(document.querySelector('.routine-listbar > button')!)
     await waitFor(async () => expect((await services.store.list()).items.map((r) => r.name).sort()).toEqual(['New routine', 'New routine 2']))
     fireEvent.click(await screen.findByRole('button', { name: /^Watch a page/ }))
-    await waitFor(async () => expect((await services.store.list()).items.map((r) => `${r.name}:${r.steps.length}`).sort()).toEqual(['New routine:0', 'Watch a page:3']))
+    await waitFor(async () => expect((await services.store.list()).items.map((r) => `${r.name}:${r.steps.length}`).sort()).toEqual(['New routine:0', 'Watch a page:4']))
   })
 })
 
