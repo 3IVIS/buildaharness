@@ -221,6 +221,8 @@ async function buildAssistant(config: AssistantConfig, { backend, dataDir, remin
   const llmClient = buildLlmClient(config, workspaceRoot, remindersFile)
 
   const stores = await createFileAppStores(backend, dataDir)
+  // Loaded only when chosen: SQLite needs Node 22.13 or later.
+  const sqliteMemory = config.memoryEngine === 'package' ? (await import('@buildaharness/memory/sqlite')).SqliteStore : undefined
   return PersonalAssistant.create({
     // Due reminders are printed here (see watchDueReminders), so the reminder tool takes a time.
     reminderClock: () => new Date(),
@@ -230,6 +232,7 @@ async function buildAssistant(config: AssistantConfig, { backend, dataDir, remin
       features: CLI_FEATURES,
       ...stores,
       // Two terminals share this data folder: a staged action is claimed through a lock file there, so only one carries it out.
+      memoryStore: sqliteMemory ? () => new sqliteMemory(join(dataDir, 'memory.db')) : undefined,
       actionLock: createFileLock({ files: backend as LockFiles, dir: join(dataDir, 'locks'), owner: { pid: process.pid }, isAlive: nodeProcessAlive }),
       fileTools: { backend, workspaceRoot },
       webTools: config.enableWeb ? { search } : undefined,

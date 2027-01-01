@@ -203,6 +203,23 @@ export class Memories {
     return (await this.p.store.docs(userId, 'change', { a: memoryId, limit: ALL })).map((d) => d.data as Change)
   }
 
+  /** The newest changes across all memories, oldest of them first. */
+  async changes(userId: string, limit: number): Promise<Change[]> {
+    const last = (await this.state(userId, 'changes')).changes ?? 0
+    const after = last > limit ? String(last - limit).padStart(12, '0') : undefined
+    return (await this.p.store.docs(userId, 'change', { after, limit })).map((d) => d.data as Change)
+  }
+
+  /** Things to treat as forgotten that never were memories here, such as a forgotten list brought from elsewhere. */
+  neverLearn(userId: string, claims: string[]): Promise<void> {
+    return this.locked(userId, async () => {
+      const known = new Set(await this.forgottenClaims(userId))
+      const fresh = [...new Set(claims.map((c) => screenText(c, this.p.redact)))].filter((c) => c && !known.has(c))
+      if (fresh.length === 0) return
+      await this.p.store.commit(userId, fresh.map((claim) => ({ collection: 'forgotten' as const, id: this.p.newId(), data: { claim, hidden: [] } satisfies Forgotten })))
+    })
+  }
+
   private async state(userId: string, id: string): Promise<State> {
     return ((await this.p.store.doc(userId, 'state', id))?.data as State | undefined) ?? {}
   }
@@ -456,8 +473,10 @@ export class Memories {
 
     const batch = new Batch()
     const touched = new Set<Id>()
-    for (const [index, { claim, evidence }] of claims.entries()) {
+    for (const [index, { claim: extracted, evidence }] of claims.entries()) {
       const verdict = verdicts.get(index)
+      // "I no longer have a cat" takes something back and also says what holds now: as a replacement it is a statement.
+      const claim = extracted.stance === 'retraction' && verdict?.relation === 'replaces' ? { ...extracted, stance: 'asserted' as const } : extracted
       if (verdict?.forgotten) {
         await this.p.store.hide(userId, evidence.map((e) => e.id), true)
         continue
@@ -470,7 +489,8 @@ export class Memories {
       const fromAgent = evidence.every((e) => e.kind === 'message' && e.role === 'assistant')
       const target = other && batch.current(other)
       const relation = target ? verdict!.relation : 'unrelated'
-      if (target && relation === 'retracts' && !fromAgent) {
+      // A retraction that only contradicts still takes the old claim back.
+      if (target && !fromAgent && (relation === 'retracts' || (claim.stance === 'retraction' && relation === 'contradicts'))) {
         batch.statements.push(this.statement(target.id, claim, evidence, 'contradicts'))
         batch.set(target, { ...target, status: 'rejected', updatedAt: this.iso() }, 'retracted')
         touched.add(target.id)

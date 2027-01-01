@@ -6,6 +6,7 @@
  * applies one shared precedence rule so all three surfaces agree on what a given set of inputs means.
  */
 
+import type { MemoryEngine } from './package-memory.js'
 import type { OneLoopMode } from './one-loop-flag.js'
 import type { AskMode } from './ask-mode-flag.js'
 import type { AmbiguityGuardMode } from './ambiguity-guard-flag.js'
@@ -113,6 +114,8 @@ export interface AssistantConfig {
   memoryBudgetChars?: number
   /** M6: where model-originated memory writes may land — `auto` | `staged` (default) | `user_only`; see memory-governance.ts. */
   memoryWriteMode?: MemoryWriteMode
+  /** Where facts are kept and judged: `classic` (default, Aielia's own lists) or `package` (@buildaharness/memory, which copies today's facts across on first use). */
+  memoryEngine?: MemoryEngine
   /**
    * R5 of the internal plan — the rollout flag for the harness-driven
    * one-loop proposer (see one-loop-flag.ts's doc comment for the full rationale). Undefined (the

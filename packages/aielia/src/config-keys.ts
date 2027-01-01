@@ -1,6 +1,7 @@
 import { choiceOrDefault, formatChoices, formatSwitchMap, parseSettingList, settingRulesFromData, settingTableFromData, settingsEnvView, warnedChoice, type EnvKeySpec as SharedEnvKeySpec, type EnvSurface as SharedEnvSurface, type SettingDef, type SettingData, type SettingEnvContext, type SettingRuleData, type SettingsRule } from '@buildaharness/runtime'
 import type { AssistantConfig } from './config.js'
 import { MEMORY_WRITE_MODES, resolveMemoryWriteMode } from './memory-governance.js'
+import { MEMORY_ENGINES } from './package-memory.js'
 import { normalizeOneLoopMode } from './one-loop-flag.js'
 import { normalizeAskMode } from './ask-mode-flag.js'
 import { normalizeAmbiguityGuardMode } from './ambiguity-guard-flag.js'
@@ -71,6 +72,7 @@ const HOOKS: Record<string, Pick<SettingDef, 'fromEnv' | 'format' | 'help'>> = {
   emailProvider: { fromEnv: (raw) => (raw === 'smtp' ? 'smtp' : 'resend') },
   // Warn-and-default like every other mode flag: an unrecognised value must be visible, not silently a different mode.
   memoryWriteMode: { fromEnv: warnedChoice(MEMORY_WRITE_MODES, resolveMemoryWriteMode) },
+  memoryEngine: { fromEnv: warnedChoice(MEMORY_ENGINES, (raw) => (raw === 'package' ? 'package' : 'classic')) },
   oneLoopMode: { fromEnv: mode(normalizeOneLoopMode) },
   askMode: { fromEnv: mode(normalizeAskMode) },
   planMode: { fromEnv: mode(normalizePlanMode), help: PLAN_MODE_HELP },

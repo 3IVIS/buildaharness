@@ -18,6 +18,8 @@ export interface AssistantFeatures {
 export interface AssistantPlatform {
   llmClient: NonNullable<PersonalAssistantOptions['llmClient']>
   memory?: PersonalAssistantOptions['memory']
+  /** Where the new memory keeps its records (`memoryEngine: 'package'`): SQLite for the CLI, IndexedDB for the apps. */
+  memoryStore?: () => PersonalAssistantOptions['memoryStore']
   experienceStore?: PersonalAssistantOptions['experienceStore']
   checkpointStore?: PersonalAssistantOptions['checkpointStore']
   /** Where the surface's processes share a store that the Web Locks of a page do not cover (the CLI: a file lock). */
@@ -51,6 +53,8 @@ export const buildAssistantOptions: (config: AssistantConfig, platform: Assistan
     model: config.model || defaultModelForBackend(config.llmBackend),
     memoryBudgetChars: config.memoryBudgetChars,
     memoryWriteMode: config.memoryWriteMode,
+    // The new memory only when chosen: the store is not even opened otherwise.
+    memoryStore: config.memoryEngine === 'package' ? platform.memoryStore?.() : undefined,
     dangerouslySkipPermissions: config.dangerouslySkipPermissions,
     // Undefined config means PersonalAssistant's own default for oneLoopMode, layerPolicyMode and planMode.
     oneLoopMode: config.oneLoopMode,

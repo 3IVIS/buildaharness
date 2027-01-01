@@ -11,7 +11,7 @@ afterEach(removeTempDirs)
 
 /**
  * Stands in for the model's judgement. A message written `attribute=value` states that the user's attribute is the value;
- * flags after it ("?" inferred, "!" sensitive, "+" safety) set the matching judgements.
+ * flags after it ("?" inferred, "!" sensitive, "+" safety, "~" a retraction) set the matching judgements.
  */
 function scripted(extra: { forgotten?: (claim: string, forgotten: string[]) => boolean; broken?: () => boolean; redact?: string } = {}) {
   const calls = { extract: 0, compare: 0 }
@@ -24,12 +24,12 @@ function scripted(extra: { forgotten?: (claim: string, forgotten: string[]) => b
         const claims: Claim[] = data.entries
           .filter((e: { new: boolean }) => e.new)
           .flatMap((e: { number: number; text: string }) => {
-            const m = /^(\w+)=([^?!+]+)([?!+]*)$/.exec(e.text)
+            const m = /^(\w+)=([^?!+~]+)([?!+~]*)$/.exec(e.text)
             if (!m) return []
             const [, attribute, value, flags] = m
             return [{
               claim: `user ${attribute} is ${value}`, subject: 'user', attribute: attribute!, from: [e.number], quote: e.text,
-              how: flags!.includes('?') ? 'inferred' : 'said', stance: 'asserted', direct: true, lasting: true,
+              how: flags!.includes('?') ? 'inferred' : 'said', stance: flags!.includes('~') ? 'retraction' : 'asserted', direct: true, lasting: true,
               sensitive: flags!.includes('!'), safety: flags!.includes('+'),
             }]
           })
@@ -72,6 +72,24 @@ describe.each(stores)('memories (%s)', (_name, open) => {
     expect(why.statements.map((s) => s.quote)).toEqual(['city=Gdansk'])
     expect(why.entries.map((e) => (e.kind === 'message' ? e.text : ''))).toEqual(['city=Gdansk'])
     expect(await memory.get(city!.id, { filters: { userId: 'bob' } })).toBeUndefined()
+  })
+
+  it('lets a correction that takes back the old value also state the new one', async () => {
+    const { say, held } = setup()
+    await say('cat=Bruno')
+    await say('cat=gone~', 'c2')
+    expect(await held()).toEqual([['user cat is Bruno', 'replaced', 'established'], ['user cat is gone', 'active', 'established']])
+  })
+
+  it('lists the newest changes, and takes a forgotten list that never had memories', async () => {
+    const { memory, say, held, filters } = setup()
+    await say('city=Gdansk')
+    await say('pet=dog', 'c2')
+    expect((await memory.changes({ filters, limit: 1 })).map((c) => c.after?.memory)).toEqual(['user pet is dog'])
+    expect((await memory.changes({ filters })).map((c) => c.reason)).toEqual(['added', 'added'])
+    await memory.neverLearn(['user diet is vegan'], { filters })
+    await say('diet=vegan', 'c3')
+    expect((await held()).map((h) => h[0])).toEqual(['user city is Gdansk', 'user pet is dog'])
   })
 
   it('reads in batches, at the end of a conversation, and never twice', async () => {
@@ -350,7 +368,9 @@ describe.each(stores)('memories (%s)', (_name, open) => {
       complete: async (s, input, schema) => {
         if (!s.startsWith(ANSWER_MARKER)) return model.complete(s, input, schema)
         const { reply } = JSON.parse(input)
-        return { answer: reply === 'yes' || reply === 'no' ? reply : 'unclear' }
+        // A small model can say "no" to a reply about something else; `addresses` is what stops that.
+        if (reply === 'what time is it') return { addresses: false, answer: 'no' }
+        return { addresses: true, answer: reply === 'yes' || reply === 'no' ? reply : 'unclear' }
       },
     }
     const memory = createMemory({ store: open(), model: answering })

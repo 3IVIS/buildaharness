@@ -786,3 +786,4 @@ export { parseConversationImport, parseMemoryImport, IMPORT_LIMITS, type MemoryI
 
 // What a message-level approval lists, worded once for both surfaces.
 export { describePlannedActions, approvalReasonWithPlan, readPlannedActions, type PlannedAction, type PlannedActionsView } from './planned-actions.js'
+export { PackageMemoryService, MEMORY_ENGINES, MIGRATED_KEY, type MemoryEngine } from './package-memory.js'

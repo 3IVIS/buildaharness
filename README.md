@@ -92,7 +92,7 @@ clock or a random id in it can never be approved. (In published 0.5.x it covers 
 | [`@buildaharness/harness`](packages/harness/README.md) | The 11-layer control loop: world model, control state, verification, recovery |
 | [`@buildaharness/app-generator`](packages/app-generator/README.md) · [`app-exporter`](packages/app-exporter/README.md) | A standalone TypeScript app, or a LangGraph / CrewAI / MS Agent Framework project, from a design file |
 | [`@buildaharness/canvas`](packages/canvas/README.md) | The embeddable flow canvas |
-| [`@buildaharness/memory`](packages/memory/README.md) | Agent memory: a record of what was said and done, and memories worked out from it, with approval, history and forgetting. 0.1, early |
+| [`@buildaharness/memory`](packages/memory/README.md) | Agent memory: a record of what was said and done, and memories worked out from it, with approval, history and forgetting. 0.2, early |
 | [`@buildaharness/aielia`](packages/aielia/README.md) | The assistant, as a library |
 
 Every shared part, with inputs, outputs and failure behaviour, is in the [part catalogue](https://buildaharness.com/parts).

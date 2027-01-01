@@ -99,6 +99,8 @@ import type { AssistantToolStep } from './tool-step.js'
 
 import type { LayerPolicyMode } from '@buildaharness/harness'
 import { MemoryService, DEFAULT_MEMORY_BUDGET_CHARS, buildTurnFacts, type MemorySummary, type MemoryExport, type AuditEntry, type MemoryStatus, type MemoryInjection, type ConsolidationOutcome } from './memory-service.js'
+import { PackageMemoryService } from './package-memory.js'
+import type { RecordStore } from '@buildaharness/memory'
 import type { EventFilter, MemoryEvent } from './memory-events.js'
 import { resolveMemoryWriteMode, type MemoryWriteMode } from './memory-governance.js'
 import { memoryConsolidationEnabled, type ConsolidationProposal } from './memory-consolidation.js'
@@ -352,6 +354,8 @@ export interface PersonalAssistantOptions {
   memoryBudgetChars?: number
   /** M6: where model-originated memory writes may land (`auto`/`staged`/`user_only`, default `staged`) — see memory-governance.ts. Changeable live via `setMemoryWriteMode`. */
   memoryWriteMode?: MemoryWriteMode
+  /** Set to keep facts with @buildaharness/memory in this store instead of the key-value lists. */
+  memoryStore?: RecordStore
   /**
    * M5: run memory consolidation in the background on `/new` (`clearSession`). Off unless the host sets it: the CLI does; chat-ui must not until M6's pending-queue controls exist (D1 stages every proposal, and a browser user could not review one). Still gated by `AUDIT_MEMORY_CONSOLIDATION`.
    */
@@ -718,7 +722,25 @@ export class PersonalAssistant {
     // recordFacts()/loadFacts() call, so setActiveProject() takes effect on the very next turn.
     const currentProject = (): string => this.activeProject ?? ''
 
-    this.memoryService = new MemoryService(this.memory, reminderStore, experienceStore, this.llmClient, model, currentProject, () => this.memoryBudgetChars ?? DEFAULT_MEMORY_BUDGET_CHARS, () => this.memoryWriteMode)
+    const memoryArgs = [this.memory, reminderStore, experienceStore, this.llmClient, model, currentProject, () => this.memoryBudgetChars ?? DEFAULT_MEMORY_BUDGET_CHARS, () => this.memoryWriteMode] as const
+    this.memoryService = options.memoryStore
+      ? new PackageMemoryService(
+          {
+            store: options.memoryStore,
+            llm: this.llmClient,
+            model,
+            currentProject,
+            budgetChars: () => this.memoryBudgetChars ?? DEFAULT_MEMORY_BUDGET_CHARS,
+            policyWriteMode: () => this.memoryWriteMode,
+            transcript: (sessionId) => this.session.getTranscript(sessionId),
+            maySpend: async (sessionId) => (await this.session.checkSpendCapForTurn(sessionId)).allowed,
+            spend: async (sessionId, usage) => { await this.session.recordSpend(sessionId, usage) },
+            onError: (error) => console.warn('[memory]', error instanceof Error ? error.message : error),
+          },
+          this.memory,
+          ...memoryArgs,
+        )
+      : new MemoryService(...memoryArgs)
     // M5: registered here (not per host) so every host and every /config-set rebuild gets it; the consolidator itself is gated by AUDIT_MEMORY_CONSOLIDATION + /memory off.
     this.memoryService.registerConsolidator(async ({ sessionId }) => this.runRegisteredConsolidation(sessionId))
     this.memoryReviewer = new MemoryReviewer(this.memoryService, this.llmClient, () => this.model, async (sid) => withoutAttachedText(await this.memoryService.visibleToMemory(await this.session.getTranscript(sid))))
@@ -1287,8 +1309,14 @@ export class PersonalAssistant {
    * With the flag off this does nothing, so the old behaviour is untouched.
    */
   async endSession(sessionId: string): Promise<void> {
+    await this.memoryIdle()
     if (!episodicDigestEnabled()) return
     await this.memoryService.writeSessionDigest(sessionId, await this.session.getTranscript(sessionId))
+  }
+
+  /** Waits for the new memory to finish reading earlier turns; a no-op with the classic one. */
+  async memoryIdle(): Promise<void> {
+    if (this.memoryService instanceof PackageMemoryService) await this.memoryService.idle()
   }
 
   /** Stored episodic digests (newest first), for the memory panel and `/memory`; read-only. */
