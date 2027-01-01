@@ -155,6 +155,12 @@ const SYSTEM_PROMPT =
   'Respond with JSON only: {"operations": [...], "ask": string, "reply": string}. Each operation is one of: ' +
   OPERATION_GUIDE +
   'Otherwise change only what the message asks for, and invent nothing. ' +
+  'A new routine for something the person wants done once, now, has the schedule {kind:"manual"} (do not ask for a time), ends with a notify step ' +
+  'that takes the answer as its input, and "reply" stays empty. ' +
+  'Nobody wants a raw web page: after each fetch_page in what you add, add an ask_model step (task "summarise") that takes it, and give later notify, ' +
+  'save_note and write_email steps that step instead of the page. Its "instructions" say what the person asked about; when they did not say, they say ' +
+  'to work out what kind of page it is and give briefly what matters most on it (for a product its price, any offer and availability), leaving out ' +
+  'menus, adverts and other items. In a changed_since_last step on a page, set "about" to that same information in a few words. ' +
   'When something essential is missing (which page, what time, who receives it), return no operations and put one short question in "ask"; never guess an address or a recipient. ' +
   'No operation turns a routine on, runs it, approves or allows sending: those are buttons the person presses. ' +
   'When the message asks for one of those, or to stop asking before an email is sent, say in "reply" that you cannot and have not noted or saved any such preference, and that it is done with the buttons on the routine (' +

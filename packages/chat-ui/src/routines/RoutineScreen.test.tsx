@@ -18,13 +18,13 @@ describe('the routine screen', () => {
     await click(/Watch a page/)
     await screen.findByRole('heading', { name: /Watch a page/ })
     const steps = async () => (await services.store.list()).items[0]!.steps.length
-    expect(await steps()).toBe(3)
-    await click('Remove step 3')
-    await waitFor(async () => expect(await steps()).toBe(2))
-    await click('Undo last change')
+    expect(await steps()).toBe(4)
+    await click('Remove step 4')
     await waitFor(async () => expect(await steps()).toBe(3))
+    await click('Undo last change')
+    await waitFor(async () => expect(await steps()).toBe(4))
     await click('Redo')
-    await waitFor(async () => expect(await steps()).toBe(2))
+    await waitFor(async () => expect(await steps()).toBe(3))
     expect(document.querySelector('.routine-status')!.textContent).toBe('Not run yet')
   })
 
