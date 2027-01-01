@@ -5,7 +5,7 @@ export const GENERATOR_VERSION = '0.3.0'
 
 /** The ranges written into a generated package.json. A minor version of a 0.x library is pinned (`^0.5.0` stays below 0.6). */
 export const LIBRARIES = {
-  '@buildaharness/runtime': '^0.6.1',
+  '@buildaharness/runtime': '^0.6.2',
   '@buildaharness/app-node': '^0.3.4',
   // the zod the published runtime above is built on: move it with the runtime, not before (a test holds this)
   zod: '^4.6.6',
