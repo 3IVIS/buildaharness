@@ -92,6 +92,31 @@ describe.each(stores)('memories (%s)', (_name, open) => {
     expect((await held()).map((h) => h[0])).toEqual(['user city is Gdansk', 'user pet is dog'])
   })
 
+  it('keeps a message word for word when asked not to read it', async () => {
+    const { memory, calls, held, filters } = setup()
+    const scope = { userId: 'alice', runId: 'c1' }
+    const { results } = await memory.add('Call me Sam, never Samuel', { ...scope, infer: false })
+    expect(results.map((m) => [m.memory, m.status, m.strength])).toEqual([['Call me Sam, never Samuel', 'active', 'established']])
+    await memory.add('city=Oslo', { ...scope, extract: 'now' })
+    await memory.endConversation('c1', scope)
+    expect((await held()).map((h) => h[0])).toEqual(['Call me Sam, never Samuel', 'user city is Oslo'])
+    expect(calls.extract).toBe(1)
+    expect((await memory.search('Samuel', { filters })).memories).toHaveLength(1)
+  })
+
+  it('carries metadata and an end date to the memories read from those messages, in a later batch too', async () => {
+    let now = new Date('2026-03-01T00:00:00Z')
+    const { memory, filters } = setup({ now: () => now })
+    const scope = { userId: 'alice', runId: 'c1' }
+    await memory.add('city=Oslo', { ...scope, metadata: { source: 'form', disputes: 'x' }, expirationDate: '2026-04-01' })
+    await memory.add('pet=dog', { ...scope, infer: false, metadata: { source: 'note' } })
+    await memory.endConversation('c1', scope)
+    const all = (await memory.getAll({ filters })).results.map((m) => [m.memory, m.metadata, m.valid?.to]).sort()
+    expect(all).toEqual([['pet=dog', { source: 'note' }, undefined], ['user city is Oslo', { source: 'form' }, '2026-04-01']])
+    now = new Date('2026-05-01T00:00:00Z')
+    expect((await memory.search('Oslo', { filters })).memories).toEqual([])
+  })
+
   it('reads in batches, at the end of a conversation, and never twice', async () => {
     const { memory, calls, held } = setup({ policy: { batchSize: 3 } })
     const scope = { userId: 'alice', runId: 'c1' }

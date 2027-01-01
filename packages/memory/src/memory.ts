@@ -186,7 +186,21 @@ export function createMemory(options: MemoryOptions) {
      * Stores what was said. Reading it into memories happens in batches in the background; `extract: 'now'` reads it
      * before returning, for when the user asks for something to be remembered. `facts` are stated by the host itself.
      */
-    async add(input: string | Message[], o: Scope & { timestamp?: Iso; extract?: 'now'; facts?: StatedFact[]; project?: string }): Promise<{ results: Memory[] }> {
+    async add(
+      input: string | Message[],
+      o: Scope & {
+        timestamp?: Iso
+        extract?: 'now'
+        facts?: StatedFact[]
+        project?: string
+        /** `false`: each user message is kept word for word as a memory; no model reads it for claims. */
+        infer?: boolean
+        /** Carried on the memories that come from these messages. */
+        metadata?: Record<string, unknown>
+        /** The day after which those memories are no longer used (YYYY-MM-DD or a time). */
+        expirationDate?: Iso
+      },
+    ): Promise<{ results: Memory[] }> {
       const scope = ownScope(o)
       const messages: Message[] = typeof input === 'string' ? [{ role: 'user', content: input }] : input
       const entries: NewEntry[] = []
@@ -205,9 +219,21 @@ export function createMemory(options: MemoryOptions) {
           at: time(m.timestamp ?? o.timestamp),
         })
       }
+      const until = o.expirationDate === undefined ? undefined : time(o.expirationDate).slice(0, 10)
       const stored = await store.append(entries)
       await embed(scope.userId, stored)
       const conversation = { ...scope, runId: scope.runId ?? NO_CONVERSATION }
+      const asIs = o.infer === false
+      // Noted before anything reads the messages, so that a later batch still applies it.
+      await memories.noteOptions(scope.userId, stored, { asIs, metadata: o.metadata, until })
+      if (asIs) {
+        const results: Memory[] = []
+        for (const entry of stored) {
+          if (entry.kind !== 'message' || entry.role !== 'user') continue
+          results.push(...(await memories.stated(conversation, [{ claim: entry.text }], entry)))
+        }
+        return { results }
+      }
       if (o.facts) {
         const said = stored.filter((e) => e.kind === 'message' && e.role === 'user').at(-1)
         if (!said) throw new MemoryError('Invalid', 'facts come with the user message they were stated in')

@@ -44,6 +44,15 @@ export interface MemoriesPorts {
   index?: Indexed
 }
 
+interface EntryOptions {
+  asIs?: boolean
+  metadata?: Record<string, unknown>
+  until?: string
+}
+
+/** Metadata the library itself writes: a host cannot set these. */
+const OWN_METADATA = ['importedFrom', 'importedAt', 'importedId', 'replacedBy', 'disputes', 'disputedBy', 'asked']
+
 interface Forgotten {
   claim: string
   /** The entries hidden with it, shown again if the forgetting is undone. */
@@ -250,6 +259,26 @@ export class Memories {
     return found
   }
 
+  /** What the host asked for about particular messages, kept until they are read. */
+  async noteOptions(userId: string, entries: readonly TimelineEntry[], o: EntryOptions): Promise<void> {
+    const metadata = o.metadata && Object.fromEntries(Object.entries(o.metadata).filter(([k]) => !OWN_METADATA.includes(k)))
+    const data: EntryOptions = { ...(o.asIs && { asIs: true }), ...(metadata && { metadata }), ...(o.until !== undefined && { until: o.until }) }
+    if (Object.keys(data).length === 0 || entries.length === 0) return
+    await this.p.store.commit(userId, entries.map((e) => ({ collection: 'state' as const, id: `opts:${e.id}`, data })))
+  }
+
+  private async optionsOf(userId: string, entryId: Id): Promise<EntryOptions> {
+    return ((await this.p.store.doc(userId, 'state', `opts:${entryId}`))?.data as EntryOptions | undefined) ?? {}
+  }
+
+  /** The options of the messages a claim rests on, together. */
+  private async asked(userId: string, evidence: readonly TimelineEntry[]): Promise<Omit<EntryOptions, 'asIs'>> {
+    const all = await Promise.all(evidence.map((e) => this.optionsOf(userId, e.id)))
+    const metadata = all.some((o) => o.metadata) ? Object.assign({}, ...all.map((o) => o.metadata)) as Record<string, unknown> : undefined
+    const until = all.flatMap((o) => (o.until !== undefined ? [o.until] : [])).sort()[0]
+    return { ...(metadata && { metadata }), ...(until !== undefined && { until }) }
+  }
+
   /** The memories resting on a record entry. */
   async restingOn(userId: string, entryId: Id): Promise<Memory[]> {
     const docs = await this.p.store.docs(userId, 'statement', { b: entryId, limit: ALL })
@@ -342,8 +371,12 @@ export class Memories {
       const after = { at: '', conversationId: runId, seq: Math.max(0, read - CONTEXT_ENTRIES) }
       const entries = await this.p.store.query({ userId, conversationId: runId, after, limit: ALL })
       const fresh = entries.filter((e) => e.seq > read)
-      const messages = fresh.filter((e) => e.kind === 'message').length
-      if (fresh.length === 0 || (!o.force && messages < (this.p.policy.batchSize ?? 10))) return []
+      // Messages kept word for word are already memories: they are context here, never read for claims again.
+      const asIs = new Set((await Promise.all(fresh.map(async (e) => ((await this.optionsOf(userId, e.id)).asIs ? e.id : undefined)))).filter(Boolean))
+      const unread = fresh.filter((e) => !asIs.has(e.id))
+      const messages = unread.filter((e) => e.kind === 'message').length
+      if (fresh.length > 0 && unread.length === 0) await this.p.store.commit(userId, [{ collection: 'state', id: key, data: { read: fresh.at(-1)!.seq } }])
+      if (unread.length === 0 || (!o.force && messages < (this.p.policy.batchSize ?? 10))) return []
       // Over the day's limit the messages stay unread until it allows.
       if (this.p.modelCallsPerDay !== undefined && (await this.modelCalls(userId)) >= this.p.modelCallsPerDay) return []
       await this.countCall(userId)
@@ -355,7 +388,7 @@ export class Memories {
         knownConditions: await this.knownConditions(userId),
         entries: shown.map((e) => ({
           number: e.seq,
-          new: e.seq > read,
+          new: e.seq > read && !asIs.has(e.id),
           who: e.kind === 'action' ? `action (${e.outcome}, ${e.observedBy})` : e.role,
           text: e.kind === 'action' ? `${e.summary} ${e.result ?? ''}` : e.text,
         })),
@@ -373,7 +406,7 @@ export class Memories {
         const text = clean(screenText(claim.claim, this.p.redact))
         const kept = !['hypothetical', 'question', 'quoting'].includes(claim.stance)
         const never = claim.sensitive && this.p.policy.sensitive === 'never'
-        return text && kept && !never && evidence.length > 0 && evidence.some((e) => e.seq > read) ? [{ claim: { ...claim, claim: text, ...(claim.quote && { quote: clean(claim.quote) }) }, evidence }] : []
+        return text && kept && !never && evidence.length > 0 && evidence.some((e) => e.seq > read && !asIs.has(e.id)) ? [{ claim: { ...claim, claim: text, ...(claim.quote && { quote: clean(claim.quote) }) }, evidence }] : []
       })
       const result = await this.absorb(scope, claims, o.project)
       // Replies and other messages that repeat something forgotten are kept out of search too.
@@ -574,7 +607,8 @@ export class Memories {
           const now = batch.current(partner)
           batch.set(now, { ...now, status: 'replaced', updatedAt: this.iso(), metadata: { ...now.metadata, replacedBy: target.id } }, 'replaced')
         }
-        batch.set(target, { ...target, strength, status, updatedAt: this.iso() }, 'supported')
+        const { metadata } = await this.asked(userId, evidence)
+        batch.set(target, { ...target, strength, status, updatedAt: this.iso(), ...(metadata && { metadata: { ...target.metadata, ...metadata } }) }, 'supported')
         touched.add(target.id)
         continue
       }
@@ -621,6 +655,10 @@ export class Memories {
           memory = { ...memory, status: 'disputed', metadata: { disputes: target.id } }
         }
       }
+      const asked = await this.asked(userId, evidence)
+      if (asked.metadata) memory = { ...memory, metadata: { ...asked.metadata, ...memory.metadata } }
+      // A date the host set ends it, unless what was said ends it sooner.
+      if (asked.until !== undefined && !(memory.valid?.to && memory.valid.to.slice(0, 10) < asked.until)) memory = { ...memory, valid: { ...memory.valid, to: asked.until } }
       batch.set(undefined, memory, 'added')
       remembered.set(id, memory)
       touched.add(id)
