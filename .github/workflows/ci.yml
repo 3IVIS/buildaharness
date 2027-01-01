@@ -884,6 +884,32 @@ jobs:
           DATABASE_URL: 'sqlite+aiosqlite:///:memory:'
           TESTING: 'true'
 
+  memory-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'memory-package')
+    name: '@buildaharness/memory — typecheck, test, build'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install deps (root + workspaces)
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck -w packages/memory
+
+      - name: Test
+        run: npm test -w packages/memory
+
+      - name: Build
+        run: npm run build -w packages/memory
+
   memory-service-package:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.jobs), 'memory-service-package')

@@ -43,6 +43,9 @@ export const LAYERS = {
     name: '@buildaharness/memory-service',
     mayImport: ['spec', 'packages/runtime'],
   },
+  // Memory for agents. It depends on nothing else here and nothing imports it yet. Not `shared`: its SQLite store is Node only, and
+  // its own test keeps every other source file free of Node imports.
+  'packages/memory': { name: '@buildaharness/memory', mayImport: [] },
   // A hand-written app on the shared parts, the target the generator's output is compared with. It uses only the libraries'
   // published entry points; nothing imports it.
   'packages/doc-triage-reference': {

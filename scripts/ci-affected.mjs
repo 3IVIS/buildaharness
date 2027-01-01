@@ -18,6 +18,7 @@ export const JOBS = {
   'project-package': ['project', 'app-generator', 'doc-triage-reference'],
   'app-exporter-package': ['app-exporter', 'app-node', 'compiler', 'node-service', 'nodes'],
   'react-package': ['react'],
+  'memory-package': ['memory'],
   'nodes-package': ['nodes', 'node-service', 'app-node', 'app-generator', 'doc-triage-reference'],
   'harness-package': ['harness'],
   // aielia's tests read the proxy and the desktop app's files; chat-ui's read the desktop app's.
