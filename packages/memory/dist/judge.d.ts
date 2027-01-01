@@ -39,6 +39,11 @@ export declare class UnusableAnswer extends Error {
 }
 export declare function extract(model: Model, input: unknown): Promise<Extraction>;
 export declare function compare(model: Model, input: unknown, count: number): Promise<Verdict[]>;
+export declare const SETTLE_MARKER = "You check what was taken from a conversation now that the whole of it is known";
+export declare function settle(model: Model, entries: unknown, items: {
+    id: string;
+    text: string;
+}[]): Promise<string[]>;
 export declare const TOPIC_MARKER = "You find which remembered items are about a topic the person wants forgotten";
 export declare const ANSWER_MARKER = "You read the reply to a question about something remembered";
 export declare function aboutTopic(model: Model, topic: string, items: {

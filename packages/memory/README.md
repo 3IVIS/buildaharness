@@ -13,7 +13,7 @@ Claude Sonnet and Haiku (`bench/scenarios.mjs`); recall has had only a small mea
 Node 22.13 or later.
 
 > **This page describes the repository.** Version 0.2.0 on npm does not yet include [mem0 support](#with-mem0), or
-> `infer`, `metadata` and `expirationDate` on `add`.
+> `infer`, `metadata` and `expirationDate` on `add`, or the settling at the end of a conversation.
 
 ## Quickstart (Vercel AI SDK with Claude)
 
@@ -209,7 +209,9 @@ newest first. Size has not been measured on Postgres.
   near 100 ms. Meaning search over the record covers the newest 20,000 entries.
 - With SQLite, one process should write to a database at a time. The server or MCP process and the review commands can share a
   file, but writes made at the same moment are not checked against each other.
-- `endConversation` reads what has not been read; it does not judge the whole conversation again.
+- `endConversation` reads what has not been read. A conversation read in several pieces is then looked at as a whole
+  with one more model call, which can only withdraw what turns out to have been a story, a sample or someone else's.
+  It looks at the last 200 entries.
 - A [Python client](../../clients/python/README.md) for the server, with
   LangChain middleware, is in the repository, not on PyPI.
 

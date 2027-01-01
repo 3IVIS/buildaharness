@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createMemory, type MemoryOptions, type Model } from './index.js'
 import { SqliteStore } from './sqlite-store.js'
 import { removeTempDirs, stores, tempDir } from './test-stores.js'
-import { ANSWER_MARKER, COMPARE_MARKER, EXTRACT_MARKER, TOPIC_MARKER, type Claim, type Verdict } from './judge.js'
+import { ANSWER_MARKER, COMPARE_MARKER, EXTRACT_MARKER, SETTLE_MARKER, TOPIC_MARKER, type Claim, type Verdict } from './judge.js'
 
 afterEach(removeTempDirs)
 
@@ -36,6 +36,7 @@ function scripted(extra: { forgotten?: (claim: string, forgotten: string[]) => b
         const redact = data.entries.flatMap((e: { number: number; text: string }) => (extra.redact && e.text.includes(extra.redact) ? [{ entry: e.number, text: extra.redact }] : []))
         return { claims, redact }
       }
+      if (system.startsWith(SETTLE_MARKER)) return { withdraw: [] }
       expect(system.startsWith(COMPARE_MARKER)).toBe(true)
       calls.compare++
       const of = (text: string) => /^user (\w+) is (.*)$/.exec(text)
@@ -115,6 +116,40 @@ describe.each(stores)('memories (%s)', (_name, open) => {
     expect(all).toEqual([['pet=dog', { source: 'note' }, undefined], ['user city is Oslo', { source: 'form' }, '2026-04-01']])
     now = new Date('2026-05-01T00:00:00Z')
     expect((await memory.search('Oslo', { filters })).memories).toEqual([])
+  })
+
+  it('looks at a conversation read in pieces as a whole when it ends, and only then', async () => {
+    const { model } = scripted()
+    const asked: string[][] = []
+    const settling: Model = {
+      complete: async (s, input, schema) => {
+        if (!s.startsWith(SETTLE_MARKER)) return model.complete(s, input, schema)
+        const { items } = JSON.parse(input) as { items: { id: string; text: string }[] }
+        asked.push(items.map((i) => i.text).sort())
+        return { withdraw: [...items.filter((i) => i.text.includes('Tortuga')).map((i) => i.id), 'no-such-id'] }
+      },
+    }
+    const memory = createMemory({ store: open(), model: settling })
+    const filters = { userId: 'alice' }
+    const say = (text: string, runId: string) => memory.add(text, { userId: 'alice', runId, extract: 'now' })
+    await say('city=Tortuga', 'one')
+    await memory.endConversation('one', { userId: 'alice', runId: 'one' })
+    expect(asked).toEqual([]) // read in one piece: the model saw it whole
+    await say('ship=Pearl', 'earlier')
+    await say('port=Tortuga', 'game')
+    await say('pet=dog?', 'game')
+    const [pet] = (await memory.pending({ filters })).results
+    await memory.confirm(pet!.id, { filters })
+    await memory.endConversation('game', { userId: 'alice', runId: 'game' })
+    // Only this conversation's, and not what the person confirmed.
+    expect(asked).toEqual([['user port is Tortuga']])
+    const states = (await memory.getAll({ filters })).results.map((m) => [m.memory, m.status]).sort()
+    expect(states).toEqual([['user city is Tortuga', 'active'], ['user pet is dog', 'active'], ['user port is Tortuga', 'rejected'], ['user ship is Pearl', 'active']])
+    await memory.endConversation('game', { userId: 'alice', runId: 'game' })
+    expect(asked).toHaveLength(1)
+    const withdrawn = (await memory.changes({ filters })).find((c) => c.reason === 'retracted')!
+    await memory.undo(withdrawn.seq, { filters })
+    expect((await memory.getAll({ filters, status: ['rejected'] })).results).toEqual([])
   })
 
   it('reads in batches, at the end of a conversation, and never twice', async () => {
