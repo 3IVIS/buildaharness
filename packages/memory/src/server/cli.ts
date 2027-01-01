@@ -41,7 +41,7 @@ async function main(): Promise<void> {
     const users = values.user?.includes('*') ? '*' : (values.user ?? [])
     const { token, stored } = issueToken({ kind: values.kind as 'host' | 'agent', users, ...(values.agent && { agentId: values.agent }) })
     saveTokens(tokensPath, [...readTokens(tokensPath), stored])
-    console.log(token)
+    process.stdout.write(`${token}\n`)
     console.error(`Saved its hash to ${tokensPath}. The token itself is shown only now.`)
     return
   }
@@ -53,7 +53,7 @@ async function main(): Promise<void> {
     console.error(`memory server on http://${values.host}:${values.port}`)
     return
   }
-  console.log(USAGE)
+  process.stdout.write(`${USAGE}\n`)
   process.exitCode = positionals.length ? 1 : 0
 }
 
