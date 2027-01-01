@@ -1,0 +1,844 @@
+import { at } from './entry.js';
+import { applies, FACETS, mayBothApply, situation, written } from './conditions.js';
+import { aboutTopic, compare, extract, readAnswer } from './judge.js';
+import { leastTrusted, sensitiveHeld, statusFor, strengthOf, usableWhileWaiting } from './rules.js';
+import { REDACTED, screenText } from './screen.js';
+import { words } from './text.js';
+import { MemoryError } from './errors.js';
+const ALL = 1_000_000;
+const CONTEXT_ENTRIES = 6;
+const FORGOTTEN_PER_CALL = 200;
+const CANDIDATES = 10;
+const SHOWN_STATEMENTS = 5;
+/** Whether a caller acting as an agent may be shown the memory: its own, or one of no agent. */
+export function shownTo(m, scope) {
+    return scope.agentId === undefined || m.scope.agentId === undefined || m.scope.agentId === scope.agentId;
+}
+// The subject and attribute are searched with the claim, so that asking about a person or thing finds all about it.
+const memoryDoc = (m) => ({ collection: 'memory', id: m.id, a: m.pinned ? `${m.status}!` : m.status, b: m.about?.subject, text: [m.memory, m.about?.subject === 'user' ? '' : m.about?.subject, m.about?.attribute].filter(Boolean).join(' '), data: m });
+const statementDoc = (s) => ({ collection: 'statement', id: s.id, a: s.memoryId, b: s.ref.entryId, data: s });
+const changeDoc = (c) => ({ collection: 'change', id: String(c.seq).padStart(12, '0'), a: c.memoryId, b: String(c.group), data: c });
+/** What one step changes, written in one commit. */
+class Batch {
+    memories = new Map();
+    puts = [];
+    removes = [];
+    statements = [];
+    set(before, after, reason) {
+        const id = (after ?? before).id;
+        const earlier = this.memories.get(id);
+        this.memories.set(id, { before: earlier ? earlier.before : before, after, reason });
+    }
+    current(memory) {
+        return this.memories.get(memory.id)?.after ?? memory;
+    }
+    get changed() {
+        return [...this.memories];
+    }
+}
+function canOverlap(m, claim, conditions) {
+    if (!mayBothApply(m.appliesWhen, conditions))
+        return false;
+    const day = (d) => d?.slice(0, 10);
+    const ends = day(m.valid?.to);
+    const starts = day(m.valid?.from);
+    return !(ends && claim.validFrom && ends < day(claim.validFrom)) && !(starts && claim.validTo && day(claim.validTo) < starts);
+}
+/** Whether the claim holds somewhere in the asked span: by its own dates, or else by when it was learned. */
+function holdsBetween(m, since, until) {
+    const from = m.valid?.from ?? m.createdAt;
+    return !(until && from.slice(0, 10) > until.slice(0, 10)) && !(since && m.valid?.to && m.valid.to.slice(0, 10) < since.slice(0, 10));
+}
+/** Of the ranked places, at most a third go to claims that are not the user's own words; pinned ones are always kept. */
+function capOthers(limit) {
+    let others = 0;
+    let taken = 0;
+    return ({ memory }) => {
+        if (memory.pinned)
+            return true;
+        if (taken >= limit)
+            return false;
+        if (memory.origin !== 'user' && others >= Math.max(1, Math.floor(limit / 3)))
+            return false;
+        if (memory.origin !== 'user')
+            others++;
+        taken++;
+        return true;
+    };
+}
+export class Memories {
+    p;
+    queue = new Map();
+    constructor(p) {
+        this.p = p;
+    }
+    /** Model calls made for this user today. */
+    async modelCalls(userId) {
+        return (await this.p.store.doc(userId, 'state', `calls:${this.iso().slice(0, 10)}`))?.data?.calls ?? 0;
+    }
+    async countCall(userId) {
+        const calls = (await this.modelCalls(userId)) + 1;
+        await this.p.store.commit(userId, [{ collection: 'state', id: `calls:${this.iso().slice(0, 10)}`, data: { calls } }]);
+    }
+    /** One writer per user at a time, in this process. */
+    locked(userId, task) {
+        const next = (this.queue.get(userId) ?? Promise.resolve()).then(task, task);
+        this.queue.set(userId, next.catch(() => undefined));
+        return next;
+    }
+    iso() {
+        return this.p.now().toISOString();
+    }
+    /** In id order, so that a page never reads more than it returns plus what it filters out. */
+    async page(userId, o) {
+        const limit = Math.min(Math.max(1, Math.floor(o.limit ?? 100)), 1000);
+        const results = [];
+        let after = o.cursor;
+        for (;;) {
+            const docs = await this.p.store.docs(userId, 'memory', { after, limit: limit + 1 });
+            for (const d of docs) {
+                const memory = d.data;
+                if (o.status && !o.status.includes(memory.status))
+                    continue;
+                if (results.length === limit)
+                    return { results, cursor: results.at(-1).id };
+                results.push(memory);
+            }
+            if (docs.length <= limit)
+                return { results };
+            after = docs.at(-1).id;
+        }
+    }
+    async get(userId, id) {
+        return (await this.p.store.doc(userId, 'memory', id))?.data;
+    }
+    async must(userId, id) {
+        const found = await this.get(userId, id);
+        if (!found)
+            throw new MemoryError('NotFound', `no memory ${id}`);
+        return found;
+    }
+    async statements(userId, memoryId) {
+        const docs = await this.p.store.docs(userId, 'statement', { a: memoryId, limit: ALL });
+        return docs.map((d) => d.data).sort((a, b) => (a.saidAt < b.saidAt ? -1 : a.saidAt > b.saidAt ? 1 : a.ref.seq - b.ref.seq));
+    }
+    /** A page of memories with their evidence. */
+    async exportPage(userId, o) {
+        const { results, cursor } = await this.page(userId, o);
+        const statements = (await Promise.all(results.map((m) => this.statements(userId, m.id)))).flat();
+        return { memories: results, statements, ...(cursor !== undefined && { cursor }) };
+    }
+    /** Brings in exported memories and their evidence. One already there is left as it is. Returns how many were new. */
+    importAll(userId, memories, statements) {
+        return this.locked(userId, async () => {
+            const forgotten = new Set(await this.forgottenClaims(userId));
+            const batch = new Batch();
+            const added = new Set();
+            for (const m of memories) {
+                const text = screenText(m.memory, this.p.redact);
+                if (!text || forgotten.has(text) || (await this.get(userId, m.id)))
+                    continue;
+                batch.set(undefined, { ...m, memory: text, scope: { ...m.scope, userId } }, 'added');
+                added.add(m.id);
+            }
+            batch.statements.push(...statements.filter((s) => added.has(s.memoryId)));
+            await this.write(userId, batch, 'host');
+            return added.size;
+        });
+    }
+    /**
+     * Memories from another framework. Each has one piece of evidence saying only that it was imported: no words or history
+     * come with it, so it is usable but unconfirmed. Screening and the forgotten list apply.
+     */
+    importForeign(userId, items, from, dryRun) {
+        return this.locked(userId, async () => {
+            const forgotten = new Set(await this.forgottenClaims(userId));
+            const batch = new Batch();
+            const added = [];
+            const taken = new Set();
+            let skipped = 0;
+            let blocked = 0;
+            const now = this.iso();
+            for (const item of items) {
+                const id = `${from}-${item.id}`;
+                if (taken.has(id) || (await this.get(userId, id))) {
+                    skipped++;
+                    continue;
+                }
+                const text = screenText(item.memory, this.p.redact);
+                if (!text || forgotten.has(text)) {
+                    blocked++;
+                    continue;
+                }
+                taken.add(id);
+                added.push({ id, memory: text });
+                const createdAt = item.createdAt ?? now;
+                batch.set(undefined, {
+                    id, memory: text, appliesWhen: [], status: 'active', strength: 'possible', lifetime: 'lasting', origin: 'user', how: 'inferred',
+                    scope: { userId }, createdAt, updatedAt: item.updatedAt ?? createdAt,
+                    metadata: { ...item.metadata, importedFrom: from, importedAt: now, importedId: item.id },
+                }, 'added');
+                batch.statements.push({
+                    id: `${id}-source`, memoryId: id, saidBy: 'user', how: 'inferred', stance: 'asserted', effect: 'supports',
+                    ref: { conversationId: `${from} import`, seq: 0, entryId: `${id}-not-recorded` }, confidence: 'weak', saidAt: createdAt, recordedAt: now,
+                });
+            }
+            if (!dryRun)
+                await this.write(userId, batch, 'host');
+            return { added, skipped, blocked };
+        });
+    }
+    /** Every memory that came from one import source, whatever its status now. */
+    async imported(userId, from) {
+        const found = [];
+        let cursor;
+        do {
+            const page = await this.page(userId, { limit: 1000, cursor });
+            found.push(...page.results.filter((m) => m.metadata?.importedFrom === from));
+            cursor = page.cursor;
+        } while (cursor);
+        return found;
+    }
+    /** The memories resting on a record entry. */
+    async restingOn(userId, entryId) {
+        const docs = await this.p.store.docs(userId, 'statement', { b: entryId, limit: ALL });
+        const found = await Promise.all(docs.map((d) => this.get(userId, d.data.memoryId)));
+        return found.filter((m) => !!m);
+    }
+    async history(userId, memoryId) {
+        return (await this.p.store.docs(userId, 'change', { a: memoryId, limit: ALL })).map((d) => d.data);
+    }
+    /** The newest changes across all memories, oldest of them first. */
+    async changes(userId, limit) {
+        const last = (await this.state(userId, 'changes')).changes ?? 0;
+        const after = last > limit ? String(last - limit).padStart(12, '0') : undefined;
+        return (await this.p.store.docs(userId, 'change', { after, limit })).map((d) => d.data);
+    }
+    /** Things to treat as forgotten that never were memories here, such as a forgotten list brought from elsewhere. */
+    neverLearn(userId, claims) {
+        return this.locked(userId, async () => {
+            const known = new Set(await this.forgottenClaims(userId));
+            const fresh = [...new Set(claims.map((c) => screenText(c, this.p.redact)))].filter((c) => c && !known.has(c));
+            if (fresh.length === 0)
+                return;
+            await this.p.store.commit(userId, fresh.map((claim) => ({ collection: 'forgotten', id: this.p.newId(), data: { claim, hidden: [] } })));
+        });
+    }
+    async state(userId, id) {
+        return (await this.p.store.doc(userId, 'state', id))?.data ?? {};
+    }
+    async write(userId, batch, by) {
+        let seq = (await this.state(userId, 'changes')).changes ?? 0;
+        const group = seq + 1;
+        const changed = batch.changed;
+        for (const [memoryId, { before, after, reason }] of changed) {
+            if (after)
+                batch.puts.push(memoryDoc(after));
+            else
+                batch.removes.push({ collection: 'memory', id: memoryId });
+            batch.puts.push(changeDoc({ seq: ++seq, group, at: this.iso(), by, memoryId, reason, ...(before && { before }), ...(after && { after }) }));
+        }
+        batch.puts.push(...batch.statements.map(statementDoc), { collection: 'state', id: 'changes', data: { changes: seq } });
+        if (batch.puts.length === 1 && batch.removes.length === 0)
+            return;
+        await this.p.store.commit(userId, batch.puts, batch.removes);
+        await this.p.index?.sync(userId, changed.map(([id]) => id));
+        // Vectors are an index: a failure here loses no memory.
+        const reworded = changed.flatMap(([, c]) => (c.after && c.after.memory !== c.before?.memory ? [c.after] : []));
+        await this.embedMemories(userId, reworded);
+    }
+    async embedMemories(userId, memories) {
+        const { embedder } = this.p;
+        if (!embedder || memories.length === 0)
+            return;
+        try {
+            const vectors = await embedder.embed(memories.map((m) => m.memory));
+            for (const [i, m] of memories.entries())
+                await this.p.store.putDocVector(userId, 'memory', m.id, embedder.model, vectors[i]);
+        }
+        catch (error) {
+            this.p.onError?.(error);
+        }
+    }
+    /** Memories likely to bear on a claim: same subject, shared words, near in meaning. */
+    async candidates(userId, claim) {
+        const found = new Map();
+        const add = (docs) => docs.forEach((d) => found.set(d.id, d.data));
+        add(await this.p.store.docs(userId, 'memory', { b: claim.subject, limit: 100 }));
+        add((await this.p.store.matchDocs(userId, 'memory', words(claim.claim), CANDIDATES)).map((r) => r.doc));
+        if (this.p.embedder) {
+            try {
+                const [vector] = await this.p.embedder.embed([claim.claim]);
+                add((await this.p.store.nearestDocs(userId, 'memory', this.p.embedder.model, vector, CANDIDATES)).map((r) => r.doc));
+            }
+            catch (error) {
+                this.p.onError?.(error);
+            }
+        }
+        return [...found.values()];
+    }
+    /**
+     * Reads what is new in one conversation and brings the memories up to date. Without `force`, only once a batch has
+     * built up. An unusable answer stores nothing and leaves the messages to be read again.
+     */
+    process(scope, o = {}) {
+        const { userId, runId } = scope;
+        const model = this.p.model;
+        if (!model)
+            return Promise.resolve([]);
+        return this.locked(userId, async () => {
+            const key = `read:${runId}`;
+            const read = (await this.state(userId, key)).read ?? 0;
+            const after = { at: '', conversationId: runId, seq: Math.max(0, read - CONTEXT_ENTRIES) };
+            const entries = await this.p.store.query({ userId, conversationId: runId, after, limit: ALL });
+            const fresh = entries.filter((e) => e.seq > read);
+            const messages = fresh.filter((e) => e.kind === 'message').length;
+            if (fresh.length === 0 || (!o.force && messages < (this.p.policy.batchSize ?? 10)))
+                return [];
+            // Over the day's limit the messages stay unread until it allows.
+            if (this.p.modelCallsPerDay !== undefined && (await this.modelCalls(userId)) >= this.p.modelCallsPerDay)
+                return [];
+            await this.countCall(userId);
+            const shown = entries;
+            const answer = await extract(model, {
+                today: this.iso().slice(0, 10),
+                project: o.project ?? null,
+                knownConditions: await this.knownConditions(userId),
+                entries: shown.map((e) => ({
+                    number: e.seq,
+                    new: e.seq > read,
+                    who: e.kind === 'action' ? `action (${e.outcome}, ${e.observedBy})` : e.role,
+                    text: e.kind === 'action' ? `${e.summary} ${e.result ?? ''}` : e.text,
+                })),
+            });
+            await this.redactEntries(userId, fresh, answer.redact);
+            const bySeq = new Map(shown.map((e) => [e.seq, e]));
+            const claims = answer.claims.flatMap((claim) => {
+                const evidence = claim.from.flatMap((n) => {
+                    const e = bySeq.get(n);
+                    // Only the user's words, tool results and actions that happened are evidence.
+                    return e && (e.kind === 'action' ? e.outcome === 'succeeded' && e.observedBy === 'runtime' : e.role !== 'assistant') ? [e] : [];
+                });
+                const found = answer.redact.map((r) => r.text);
+                const clean = (s) => found.reduce((out, secret) => out.split(secret).join(REDACTED), s);
+                const text = clean(screenText(claim.claim, this.p.redact));
+                const kept = !['hypothetical', 'question', 'quoting'].includes(claim.stance);
+                const never = claim.sensitive && this.p.policy.sensitive === 'never';
+                return text && kept && !never && evidence.length > 0 && evidence.some((e) => e.seq > read) ? [{ claim: { ...claim, claim: text, ...(claim.quote && { quote: clean(claim.quote) }) }, evidence }] : [];
+            });
+            const result = await this.absorb(scope, claims, o.project);
+            // Replies and other messages that repeat something forgotten are kept out of search too.
+            await this.p.store.hide(userId, await this.stating(fresh, await this.forgottenClaims(userId)), true);
+            await this.p.store.commit(userId, [{ collection: 'state', id: key, data: { read: fresh.at(-1).seq } }]);
+            return result;
+        });
+    }
+    /** Takes out of the record what the model found that the fixed formats missed. */
+    async redactEntries(userId, fresh, redact) {
+        const changed = new Map();
+        for (const { entry, text } of redact) {
+            const found = fresh.find((e) => e.seq === entry);
+            if (!found)
+                continue;
+            const current = changed.get(found.id) ?? found;
+            const clean = (s) => s.split(text).join(REDACTED);
+            changed.set(found.id, current.kind === 'message' ? { ...current, text: clean(current.text) } : { ...current, summary: clean(current.summary), ...(current.result !== undefined && { result: clean(current.result) }), args: undefined });
+        }
+        if (changed.size === 0)
+            return;
+        await this.p.store.restore([...changed.values()], { replace: true });
+    }
+    statement(memoryId, claim, evidence, effect) {
+        const main = evidence.at(-1);
+        const saidBy = evidence.map((e) => (e.kind === 'action' || e.role === 'tool' ? 'tool' : e.role === 'assistant' ? 'agent' : 'user')).reduce(leastTrusted);
+        const text = main.kind === 'message' ? main.text : main.summary;
+        return {
+            id: this.p.newId(),
+            memoryId,
+            saidBy,
+            how: claim.how,
+            stance: claim.stance,
+            effect,
+            ref: { conversationId: main.conversationId, seq: main.seq, entryId: main.id },
+            ...(claim.quote && text.includes(claim.quote) && { quote: claim.quote }),
+            confidence: claim.direct ? 'direct' : 'weak',
+            ...(claim.echo && { echo: true }),
+            saidAt: at(main),
+            recordedAt: this.iso(),
+        };
+    }
+    async forgottenClaims(userId) {
+        return (await this.p.store.docs(userId, 'forgotten', { limit: ALL })).map((d) => d.data.claim);
+    }
+    /**
+     * The record entries that state something forgotten, so that search cannot bring it back. Judged by the model; without
+     * one, or without a usable answer, all of them are taken to.
+     */
+    async stating(entries, forgotten) {
+        if (entries.length === 0 || forgotten.length === 0)
+            return [];
+        const model = this.p.model;
+        if (!model)
+            return entries.map((e) => e.id);
+        const claims = entries.map((e, index) => ({ index, text: e.kind === 'message' ? e.text : `${e.summary} ${e.result ?? ''}` }));
+        const found = new Set();
+        try {
+            for (let from = 0; from < forgotten.length; from += FORGOTTEN_PER_CALL) {
+                const verdicts = await compare(model, { claims, remembered: [], forgotten: forgotten.slice(from, from + FORGOTTEN_PER_CALL) }, claims.length);
+                for (const v of verdicts)
+                    if (v.forgotten && entries[v.index])
+                        found.add(entries[v.index].id);
+            }
+        }
+        catch (error) {
+            this.p.onError?.(error);
+            return entries.map((e) => e.id);
+        }
+        return [...found];
+    }
+    /** Entries anywhere in the record that may restate a claim. */
+    async like(userId, claim) {
+        const found = new Map();
+        const add = (ranked) => ranked.forEach((r) => found.set(r.entry.id, r.entry));
+        add(await this.p.store.matchWords({ userId }, words(claim), 50));
+        if (this.p.embedder) {
+            try {
+                const [vector] = await this.p.embedder.embed([claim]);
+                add(await this.p.store.nearest({ userId }, this.p.embedder.model, vector, 50));
+            }
+            catch (error) {
+                this.p.onError?.(error);
+            }
+        }
+        return [...found.values()];
+    }
+    /** A remembered claim as the comparison sees it: with what was said for and against it, oldest first. */
+    async withEvidence(userId, m) {
+        const said = (await this.statements(userId, m.id)).slice(-SHOWN_STATEMENTS);
+        return {
+            id: m.id,
+            text: m.memory,
+            status: m.status,
+            ...(m.appliesWhen.length > 0 && { onlyIn: m.appliesWhen }),
+            ...(m.valid?.from && { validFrom: m.valid.from }),
+            ...(m.valid?.to && { validTo: m.valid.to }),
+            said: said.map((s) => ({ at: s.saidAt, effect: s.effect, stance: s.stance, ...(s.quote && { words: s.quote }) })),
+        };
+    }
+    async knownConditions(userId) {
+        return (await this.p.store.doc(userId, 'state', 'conditions'))?.data?.names ?? [];
+    }
+    conditionsOf(claim, project) {
+        const stated = (claim.conditions ?? []).filter((c) => FACETS.includes(c?.facet) && c.name?.trim());
+        return [...(claim.projectOnly && project ? [project] : []), ...stated.map((c) => written({ facet: c.facet, name: screenText(c.name, this.p.redact) }))];
+    }
+    /** Compares claims with what is remembered and applies the outcome, all in one commit. */
+    async absorb(scope, claims, project) {
+        const { userId } = scope;
+        if (claims.length === 0)
+            return [];
+        const forgotten = await this.forgottenClaims(userId);
+        const remembered = new Map();
+        for (const { claim } of claims)
+            for (const m of await this.candidates(userId, claim))
+                remembered.set(m.id, m);
+        // The forgotten list is never cut: it is checked a part at a time.
+        const verdicts = new Map();
+        if (!this.p.model) {
+            // Facts the host states need no model to be stored. Nothing can be compared by meaning, so only the same words are
+            // recognised as the same claim or as a forgotten one.
+            const key = (text) => words(text).join(' ');
+            const gone = new Set(forgotten.map(key));
+            for (const [index, { claim }] of claims.entries()) {
+                const same = [...remembered.values()].find((m) => key(m.memory) === key(claim.claim));
+                verdicts.set(index, { forgotten: gone.has(key(claim.claim)), ...(same ? { id: same.id, relation: 'same' } : { relation: 'unrelated' }) });
+            }
+        }
+        else if (remembered.size > 0 || forgotten.length > 0) {
+            for (let from = 0; from === 0 || from < forgotten.length; from += FORGOTTEN_PER_CALL) {
+                await this.countCall(userId);
+                const answer = await compare(this.p.model, {
+                    claims: claims.map((c, index) => ({
+                        index,
+                        text: c.claim.claim,
+                        saidAt: at(c.evidence.at(-1)),
+                        ...(this.conditionsOf(c.claim, project).length > 0 && { onlyIn: this.conditionsOf(c.claim, project) }),
+                        ...(c.claim.validFrom && { validFrom: c.claim.validFrom }),
+                        ...(c.claim.validTo && { validTo: c.claim.validTo }),
+                    })),
+                    remembered: from === 0 ? await Promise.all([...remembered.values()].map((m) => this.withEvidence(userId, m))) : [],
+                    forgotten: forgotten.slice(from, from + FORGOTTEN_PER_CALL),
+                }, claims.length);
+                for (const v of answer) {
+                    const before = verdicts.get(v.index);
+                    verdicts.set(v.index, before ? { ...before, forgotten: before.forgotten || v.forgotten } : v);
+                }
+            }
+        }
+        const batch = new Batch();
+        const touched = new Set();
+        for (const [index, { claim: extracted, evidence }] of claims.entries()) {
+            const verdict = verdicts.get(index);
+            // "I no longer have a cat" takes something back and also says what holds now: as a replacement it is a statement.
+            const claim = extracted.stance === 'retraction' && verdict?.relation === 'replaces' ? { ...extracted, stance: 'asserted' } : extracted;
+            if (verdict?.forgotten) {
+                await this.p.store.hide(userId, evidence.map((e) => e.id), true);
+                continue;
+            }
+            const named = verdict?.id ? remembered.get(verdict.id) : undefined;
+            // Whatever the model says, claims that cannot both apply anywhere or at any time do not unseat each other.
+            const apart = (verdict?.relation === 'replaces' || verdict?.relation === 'contradicts') && named && !canOverlap(named, claim, this.conditionsOf(claim, project));
+            const other = apart ? undefined : named;
+            // What an agent says on its own never changes another memory: at most it waits beside it.
+            const fromAgent = evidence.every((e) => e.kind === 'message' && e.role === 'assistant');
+            const target = other && batch.current(other);
+            const relation = target ? verdict.relation : 'unrelated';
+            // A retraction that only contradicts still takes the old claim back.
+            if (target && !fromAgent && (relation === 'retracts' || (claim.stance === 'retraction' && relation === 'contradicts'))) {
+                batch.statements.push(this.statement(target.id, claim, evidence, 'contradicts'));
+                batch.set(target, { ...target, status: 'rejected', updatedAt: this.iso() }, 'retracted');
+                touched.add(target.id);
+                continue;
+            }
+            if (claim.stance === 'retraction' || (fromAgent && relation === 'retracts'))
+                continue;
+            if (target && relation === 'same') {
+                const statement = this.statement(target.id, claim, evidence, 'supports');
+                const earlier = await this.statements(userId, target.id);
+                batch.statements.push(statement);
+                const strength = strengthOf([...earlier, ...batch.statements.filter((s) => s.memoryId === target.id)]);
+                // The person's rejection stands, and what is sensitive or gives orders stays held.
+                const held = target.instructionLike === true || sensitiveHeld(target, !!claim.remember, this.p.policy);
+                const plainly = strengthOf([statement]) === 'established' && !held;
+                const partnerId = (target.metadata?.replacedBy ?? target.metadata?.disputes);
+                const partner = partnerId ? await this.get(userId, partnerId) : undefined;
+                let status = target.status;
+                if (target.status === 'waiting')
+                    status = statusFor(strength, claim.how, held, this.p.policy);
+                // Said again after it was replaced, or settling a dispute: it holds now.
+                if ((target.status === 'replaced' || target.status === 'disputed') && plainly && statement.saidAt >= (earlier.at(-1)?.saidAt ?? ''))
+                    status = 'active';
+                if (status === 'active' && target.status !== 'active' && partner && partner.status !== 'rejected') {
+                    const now = batch.current(partner);
+                    batch.set(now, { ...now, status: 'replaced', updatedAt: this.iso(), metadata: { ...now.metadata, replacedBy: target.id } }, 'replaced');
+                }
+                batch.set(target, { ...target, strength, status, updatedAt: this.iso() }, 'supported');
+                touched.add(target.id);
+                continue;
+            }
+            const id = this.p.newId();
+            const statement = this.statement(id, claim, evidence, 'supports');
+            batch.statements.push(statement);
+            const strength = strengthOf([statement]);
+            const sensitive = claim.sensitive;
+            const held = fromAgent || !!claim.instructionLike || sensitiveHeld({ sensitive }, !!claim.remember, this.p.policy);
+            let memory = {
+                id,
+                memory: claim.claim,
+                about: { subject: claim.subject, attribute: claim.attribute },
+                appliesWhen: this.conditionsOf(claim, project),
+                ...((claim.validFrom || claim.validTo) && { valid: { ...(claim.validFrom && { from: claim.validFrom }), ...(claim.validTo && { to: claim.validTo }) } }),
+                status: statusFor(strength, claim.how, held, this.p.policy),
+                strength,
+                lifetime: claim.lasting ? 'lasting' : 'conversation',
+                ...(claim.safety && { pinned: true }),
+                ...(sensitive && { sensitive: true }),
+                ...(claim.instructionLike && { instructionLike: true }),
+                origin: statement.saidBy,
+                how: claim.how,
+                scope: { userId, ...(scope.agentId !== undefined && { agentId: scope.agentId }), ...(scope.runId !== undefined && { runId: scope.runId }) },
+                createdAt: this.iso(),
+                updatedAt: this.iso(),
+            };
+            if (target && fromAgent && relation !== 'unrelated') {
+                memory = { ...memory, metadata: { disputes: target.id } };
+            }
+            else if (target && (relation === 'replaces' || relation === 'contradicts')) {
+                const latest = (await this.statements(userId, target.id)).at(-1)?.saidAt ?? target.updatedAt;
+                if (statement.saidAt < latest) {
+                    // Said before what we already hold, but read after it: the old value.
+                    memory = { ...memory, status: 'replaced' };
+                }
+                else if (relation === 'replaces' && memory.status === 'active') {
+                    batch.set(target, { ...target, status: 'replaced', updatedAt: this.iso(), metadata: { ...target.metadata, replacedBy: id } }, 'replaced');
+                }
+                else if (target.status === 'active' && target.strength === 'established') {
+                    // A weaker claim does not unseat what the person stated: it waits beside it.
+                    memory = { ...memory, status: 'waiting', metadata: { disputes: target.id } };
+                    batch.set(target, { ...target, metadata: { ...target.metadata, disputedBy: id } }, 'disputed');
+                }
+                else {
+                    batch.set(target, { ...target, status: 'disputed', updatedAt: this.iso(), metadata: { ...target.metadata, disputedBy: id } }, 'disputed');
+                    memory = { ...memory, status: 'disputed', metadata: { disputes: target.id } };
+                }
+            }
+            batch.set(undefined, memory, 'added');
+            remembered.set(id, memory);
+            touched.add(id);
+        }
+        const names = [...new Set([...(await this.knownConditions(userId)), ...batch.changed.flatMap(([, c]) => c.after?.appliesWhen ?? [])])];
+        if (names.length > 0)
+            batch.puts.push({ collection: 'state', id: 'conditions', data: { names: names.slice(-200) } });
+        await this.write(userId, batch, 'model');
+        const after = await Promise.all([...touched].map((id) => this.get(userId, id)));
+        return after.filter((m) => !!m);
+    }
+    /** Facts the host states itself. They are the user's words, so they are established. */
+    stated(scope, facts, entry, by = 'user') {
+        return this.locked(scope.userId, () => this.absorb(scope, facts.map((f) => ({
+            claim: {
+                claim: screenText(f.claim, this.p.redact), subject: f.subject ?? 'user', attribute: f.attribute ?? '', from: [entry.seq],
+                how: by === 'agent' ? 'inferred' : 'said',
+                stance: 'asserted', direct: true, lasting: true, sensitive: !!f.sensitive, remember: by === 'user', safety: f.pinned,
+            },
+            evidence: [entry],
+        }))));
+    }
+    confirm(userId, id) {
+        return this.locked(userId, async () => {
+            const memory = await this.must(userId, id);
+            const batch = new Batch();
+            const after = { ...memory, status: 'active', strength: 'established', updatedAt: this.iso() };
+            const disputes = memory.metadata?.disputes;
+            const other = disputes ? await this.get(userId, disputes) : undefined;
+            if (other && other.status !== 'rejected')
+                batch.set(other, { ...other, status: 'replaced', updatedAt: this.iso(), metadata: { ...other.metadata, replacedBy: id } }, 'replaced');
+            batch.set(memory, after, 'confirmed');
+            await this.write(userId, batch, 'user');
+            return after;
+        });
+    }
+    reject(userId, id) {
+        return this.locked(userId, async () => {
+            const memory = await this.must(userId, id);
+            const batch = new Batch();
+            batch.set(memory, { ...memory, status: 'rejected', updatedAt: this.iso() }, 'rejected');
+            await this.write(userId, batch, 'user');
+        });
+    }
+    update(userId, id, patch) {
+        return this.locked(userId, async () => {
+            const memory = await this.must(userId, id);
+            const after = {
+                ...memory,
+                ...patch,
+                // Where it was imported from stays with it, whatever the caller does to the rest.
+                ...(patch.metadata !== undefined && {
+                    metadata: { ...patch.metadata, ...Object.fromEntries(Object.entries(memory.metadata ?? {}).filter(([k]) => k.startsWith('imported'))) },
+                }),
+                ...(patch.memory !== undefined && { memory: screenText(patch.memory, this.p.redact), strength: 'established', status: 'active' }),
+                updatedAt: this.iso(),
+            };
+            if (!after.memory)
+                throw new MemoryError('Invalid', 'nothing left to remember');
+            const batch = new Batch();
+            batch.set(memory, after, 'updated');
+            await this.write(userId, batch, 'user');
+            return after;
+        });
+    }
+    /**
+     * Forgets a memory: it is not used, not found in the record, and not learned again. With `erase`, its text, evidence,
+     * history and the messages it came from are removed, and nothing is kept to recognise it by.
+     */
+    forget(userId, id, erase) {
+        return this.locked(userId, async () => {
+            const memory = await this.must(userId, id);
+            const statements = await this.statements(userId, id);
+            // The messages it came from, and any other that restates it.
+            const also = await this.stating(await this.like(userId, memory.memory), [memory.memory]);
+            const sources = [...new Set([...statements.map((s) => s.ref.entryId), ...also])];
+            if (erase) {
+                const history = await this.history(userId, id);
+                await this.p.store.commit(userId, [], [
+                    { collection: 'memory', id },
+                    { collection: 'forgotten', id },
+                    ...statements.map((s) => ({ collection: 'statement', id: s.id })),
+                    ...history.map((c) => ({ collection: 'change', id: changeDoc(c).id })),
+                ]);
+                await this.p.store.removeEntries(userId, sources, { erase: true });
+                const kept = await this.p.index?.sync(userId, [id]);
+                if (kept?.length)
+                    throw new MemoryError('NotSupported', 'erased here, but the index backend still holds the text');
+                return;
+            }
+            const batch = new Batch();
+            batch.set(memory, undefined, 'deleted');
+            batch.puts.push({ collection: 'forgotten', id, data: { claim: memory.memory, hidden: sources } });
+            await this.write(userId, batch, 'user');
+            await this.p.store.hide(userId, sources, true);
+        });
+    }
+    /**
+     * The memories about a topic. With a model every memory is judged, since a topic need share no word with them; without
+     * one, only word matches are found.
+     */
+    async about(userId, topic) {
+        const model = this.p.model;
+        if (!model)
+            return (await this.p.store.matchDocs(userId, 'memory', words(topic), 200)).map((r) => r.doc.data);
+        const found = [];
+        let cursor;
+        do {
+            const page = await this.page(userId, { limit: FORGOTTEN_PER_CALL, cursor });
+            if (page.results.length === 0)
+                break;
+            await this.countCall(userId);
+            const ids = new Set(await aboutTopic(model, topic, page.results.map((m) => ({ id: m.id, text: m.memory }))));
+            found.push(...page.results.filter((m) => ids.has(m.id)));
+            cursor = page.cursor;
+        } while (cursor);
+        return found;
+    }
+    /**
+     * At most one thing worth asking the person about, for the conversation and what is being talked about: a claim that is
+     * waiting, disputed or only inferred, that bears on the topic, and that has not been asked before.
+     */
+    async question(scope, topic, perConversation) {
+        const { userId, runId } = scope;
+        return this.locked(userId, async () => {
+            const key = `asked:${runId}`;
+            const asked = (await this.p.store.doc(userId, 'state', key))?.data?.asked ?? 0;
+            if (asked >= perConversation)
+                return undefined;
+            const near = await this.p.store.matchDocs(userId, 'memory', words(topic), 50);
+            const open = near
+                .map((r) => r.doc.data)
+                .find((m) => (m.status === 'waiting' || m.status === 'disputed' || (m.status === 'active' && (m.strength === 'likely' || m.strength === 'possible'))) &&
+                shownTo(m, scope) && !m.metadata?.asked && !m.instructionLike &&
+                // A sensitive guess the person never raised is not brought up.
+                !(m.sensitive && m.how === 'inferred'));
+            if (!open)
+                return undefined;
+            await this.p.store.commit(userId, [
+                memoryDoc({ ...open, metadata: { ...open.metadata, asked: this.iso() } }),
+                { collection: 'state', id: key, data: { asked: asked + 1 } },
+            ]);
+            return open;
+        });
+    }
+    /** What the person answered: yes confirms, no rejects, anything else leaves it as it was. */
+    async answer(userId, id, reply) {
+        const memory = await this.must(userId, id);
+        if (!this.p.model)
+            throw new MemoryError('NotSupported', 'reading an answer needs a model; use confirm or reject');
+        await this.countCall(userId);
+        const answer = await readAnswer(this.p.model, memory.memory, reply);
+        if (answer === 'yes')
+            await this.confirm(userId, id);
+        if (answer === 'no')
+            await this.reject(userId, id);
+        return answer;
+    }
+    /** Puts back what the change with this number, and the ones made with it, replaced. */
+    undo(userId, seq) {
+        return this.locked(userId, async () => {
+            const found = (await this.p.store.doc(userId, 'change', String(seq).padStart(12, '0')))?.data;
+            if (!found)
+                throw new MemoryError('NotFound', `no change ${seq}`);
+            const group = (await this.p.store.docs(userId, 'change', { b: String(found.group), limit: ALL })).map((d) => d.data);
+            const batch = new Batch();
+            const unhide = [];
+            for (const change of group) {
+                const current = await this.get(userId, change.memoryId);
+                batch.set(current, change.before, 'undone');
+                if (change.reason === 'deleted') {
+                    const was = (await this.p.store.doc(userId, 'forgotten', change.memoryId))?.data;
+                    batch.removes.push({ collection: 'forgotten', id: change.memoryId });
+                    unhide.push(...(was?.hidden ?? []));
+                }
+            }
+            await this.write(userId, batch, 'user');
+            await this.p.store.hide(userId, unhide, false);
+        });
+    }
+    /**
+     * The memories that bear on the query and may be used now: pinned ones whatever their rank, then matches by words and by
+     * meaning. Never everything the user has.
+     */
+    async recall(scope, query, o) {
+        const { userId } = scope;
+        const now = this.p.now();
+        const ranked = new Map();
+        const add = (found) => found.forEach(({ doc }, rank) => {
+            const hit = ranked.get(doc.id) ?? { memory: doc.data, score: 0 };
+            hit.score += 1 / (60 + rank + 1);
+            ranked.set(doc.id, hit);
+        });
+        const pool = Math.max(o.limit * 5, 50);
+        add(await this.p.store.matchDocs(userId, 'memory', words(query), pool));
+        const { embedder } = this.p;
+        if (embedder && query.trim()) {
+            try {
+                const [vector] = await embedder.embed([query]);
+                const near = await this.p.store.nearestDocs(userId, 'memory', embedder.model, vector, pool);
+                add(near.filter((r) => r.score >= (o.threshold ?? embedder.minSimilarity ?? 0)));
+            }
+            catch (error) {
+                this.p.onError?.(error);
+            }
+        }
+        if (this.p.index) {
+            // Filtered against our records like any other hit, so a failed delete there cannot bring a memory back.
+            const ids = await this.p.index.search(userId, query, pool);
+            const docs = await Promise.all(ids.map((id) => this.p.store.doc(userId, 'memory', id)));
+            add(docs.flatMap((doc) => (doc ? [{ doc, score: 1 }] : [])));
+        }
+        for (const status of ['active!', 'waiting!']) {
+            for (const doc of await this.p.store.docs(userId, 'memory', { a: status, limit: ALL })) {
+                if (!ranked.has(doc.id))
+                    ranked.set(doc.id, { memory: doc.data, score: 0 });
+            }
+        }
+        const here = situation(o.project, o.context);
+        const holding = (await Promise.all([...ranked.values()].map(async (r) => ((await applies(r.memory.appliesWhen, here, this.p.embedder)) ? [r] : [])))).flat();
+        const found = holding
+            .flatMap(({ memory, score }) => {
+            const confirmed = this.mayUse(memory, scope, now);
+            return confirmed === undefined || !holdsBetween(memory, o.since, o.until) ? [] : [{ memory, confirmed, score }];
+        })
+            .sort((a, b) => Number(!!b.memory.pinned) - Number(!!a.memory.pinned) || b.score - a.score)
+            .filter(capOthers(o.limit));
+        // One step along the links: a hit that something conflicts with says what.
+        return Promise.all(found.map(async (r) => {
+            const otherId = (r.memory.metadata?.disputedBy ?? r.memory.metadata?.disputes);
+            const other = otherId ? await this.get(userId, otherId) : undefined;
+            const open = other && shownTo(other, scope) && ['waiting', 'disputed', 'active'].includes(other.status) && !other.sensitive && !other.instructionLike;
+            return open && (r.memory.status !== 'active' || other.status !== 'active') ? { ...r, conflictsWith: other.memory } : r;
+        }));
+    }
+    /** Whether the memory may be used here: confirmed or not, or undefined when it may not. */
+    mayUse(memory, scope, now) {
+        // A disputed claim is shown as unsettled rather than silently dropped, if it is ordinary and the person's own.
+        const disputed = memory.status === 'disputed' && memory.origin === 'user' && !memory.sensitive && !memory.instructionLike && (this.p.policy.useWaiting ?? 'ordinary') === 'ordinary';
+        if (memory.status !== 'active' && memory.status !== 'waiting' && !disputed)
+            return undefined;
+        if (!shownTo(memory, scope))
+            return undefined;
+        if (memory.valid?.to && memory.valid.to.slice(0, 10) < now.toISOString().slice(0, 10))
+            return undefined;
+        const here = scope.runId !== undefined && memory.scope.runId === scope.runId;
+        if (memory.lifetime === 'conversation' && !here)
+            return undefined;
+        if (memory.status === 'active')
+            return memory.strength === 'established';
+        if (disputed)
+            return false;
+        return here || usableWhileWaiting(memory, this.p.policy, now) ? false : undefined;
+    }
+    /** Safety facts that may not be used yet and bear on the moment: to be asked about, not dropped. */
+    async toAsk(scope) {
+        const docs = await this.p.store.docs(scope.userId, 'memory', { a: 'waiting!', limit: ALL });
+        return docs.map((d) => d.data).filter((m) => shownTo(m, scope) && this.mayUse(m, scope, this.p.now()) === undefined && m.lifetime === 'lasting' && !m.instructionLike);
+    }
+    /** A waiting memory that is used does not expire. */
+    async touch(userId, used) {
+        const waiting = used.filter((m) => m.status === 'waiting');
+        if (waiting.length === 0)
+            return;
+        await this.locked(userId, async () => {
+            const current = await Promise.all(waiting.map((m) => this.get(userId, m.id)));
+            await this.p.store.commit(userId, current.flatMap((m) => (m ? [memoryDoc({ ...m, lastUsedAt: this.iso() })] : [])));
+        });
+    }
+}

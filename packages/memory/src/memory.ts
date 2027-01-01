@@ -1,4 +1,7 @@
 // createMemory: the interface of blueprint section 5, as far as it is built. Stage 1 is the record: messages and actions.
+import type { Backend } from './backend.js'
+import type { ForeignMemory, ImportReport } from './imports.js'
+import { Indexed } from './index-sync.js'
 import { MemoryError } from './errors.js'
 import type { NewEntry, Position, Query, RecordStore } from './store.js'
 import { screenText, screenValue, type Redact } from './screen.js'
@@ -23,6 +26,11 @@ export interface MemoryOptions {
   model?: Model
   policy?: MemoryPolicy
   limits?: MemoryLimits
+  /**
+   * Another framework used as one more way of searching (governed mode): it is given approved memory text, and what it
+   * returns is filtered against our records.
+   */
+  index?: Backend
   /** Without one, search finds by words only. */
   embedder?: Embedder
   reranker?: Reranker
@@ -50,7 +58,9 @@ export function createMemory(options: MemoryOptions) {
   const now = options.now ?? (() => new Date())
   const newId = options.newId ?? (() => globalThis.crypto.randomUUID())
 
+  const index = options.index ? new Indexed(options.index, store, options.onError) : undefined
   const memories = new Memories({
+    index,
     store, modelCallsPerDay: options.limits?.modelCallsPerDay, model: options.model, embedder: options.embedder, redact, policy: options.policy ?? {}, now, newId, onError: options.onError,
   })
   /** Extraction running in the background; `idle` waits for it. */
@@ -249,11 +259,17 @@ export function createMemory(options: MemoryOptions) {
     neverLearn: async (claims: string[], o: { filters: Scope }): Promise<void> => memories.neverLearn(user(o.filters), claims),
 
     /** Where a memory came from: its evidence and the messages or actions it rests on. */
-    async why(id: Id, o: { filters: Scope }): Promise<{ statements: Statement[]; entries: TimelineEntry[] }> {
+    async why(id: Id, o: { filters: Scope }): Promise<{ statements: Statement[]; entries: TimelineEntry[]; imported?: { from: string; at: Iso } }> {
       const userId = user(o.filters)
       const statements = await memories.statements(userId, id)
       const entries = await Promise.all([...new Set(statements.map((s) => s.ref.entryId))].map((e) => store.get(userId, e)))
-      return { statements, entries: entries.filter((e): e is TimelineEntry => !!e) }
+      const tag = (await memories.get(userId, id))?.metadata
+      return {
+        statements,
+        entries: entries.filter((e): e is TimelineEntry => !!e),
+        // An imported memory has no words behind it: this says why.
+        ...(typeof tag?.importedFrom === 'string' && { imported: { from: tag.importedFrom, at: tag.importedAt as Iso } }),
+      }
     },
 
     /** Memories and record entries that bear on the query, best first. Nothing is a valid answer. */
@@ -345,6 +361,14 @@ export function createMemory(options: MemoryOptions) {
     async reindex(o: { filters: Scope; batch?: number }): Promise<{ embedded: number }> {
       const userId = user(o.filters)
       let embedded = 0
+      if (index) {
+        let cursor: string | undefined
+        do {
+          const page = await memories.page(userId, { limit: o.batch ?? 100, cursor })
+          await index.sync(userId, page.results.map((m) => m.id))
+          cursor = page.cursor
+        } while (cursor)
+      }
       while (options.embedder) {
         const missing = await store.withoutVector(userId, options.embedder.model, o.batch ?? 100)
         if (missing.length === 0 || !(await embed(userId, missing))) break
@@ -385,6 +409,8 @@ export function createMemory(options: MemoryOptions) {
     },
 
     async deleteAll(o: { filters: Scope; erase?: boolean }): Promise<void> {
+      // The index first: if it cannot be emptied, nothing is removed and the call can be made again.
+      if (o.filters.agentId === undefined && o.filters.runId === undefined) await index?.removeAll(user(o.filters))
       await store.remove({ userId: user(o.filters), agentId: o.filters.agentId, conversationId: o.filters.runId }, { erase: o.erase })
     },
 
@@ -422,6 +448,36 @@ export function createMemory(options: MemoryOptions) {
       await embed(userId, entries)
       // Skipped: already there, or its number in that conversation is taken by something else.
       return { added, skipped: entries.length - added, memories: await memories.importAll(userId, data.memories ?? [], data.statements ?? []) }
+    },
+
+    /**
+     * Brings memories from another framework (see `fromMem0`). They are usable at once, tagged with where they came from,
+     * and unconfirmed. With `dryRun`, only reports what would come in.
+     */
+    async importMemories(
+      source: { memories: ForeignMemory[]; truncated: boolean },
+      o: { filters: Scope; from: string; dryRun?: boolean },
+    ): Promise<ImportReport> {
+      return { ...(await memories.importForeign(user(o.filters), source.memories, o.from, !!o.dryRun)), truncated: source.truncated }
+    },
+
+    /** The memories of one import, as a group. */
+    imported: async (o: { filters: Scope; from: string }): Promise<Memory[]> => memories.imported(user(o.filters), o.from),
+
+    /** Confirms every imported memory still in use. For the person, never a tool the model can call. */
+    async confirmImported(o: { filters: Scope; from: string }): Promise<number> {
+      const userId = user(o.filters)
+      const open = (await memories.imported(userId, o.from)).filter((m) => m.status === 'active' && m.strength !== 'established')
+      for (const m of open) await memories.confirm(userId, m.id)
+      return open.length
+    },
+
+    /** Forgets every memory of one import. */
+    async removeImported(o: { filters: Scope; from: string; erase?: boolean }): Promise<number> {
+      const userId = user(o.filters)
+      const found = await memories.imported(userId, o.from)
+      for (const m of found) await memories.forget(userId, m.id, !!o.erase)
+      return found.length
     },
 
     async capabilities(): Promise<Capabilities> {

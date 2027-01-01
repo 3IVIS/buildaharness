@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // buildaharness-memory: run the server, or issue a token for it.
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { createMemory } from '../memory.js'
+import { fromMem0, fromMem0Platform } from '../imports.js'
+import type { Mem0 } from '../mem0.js'
 import { openaiCompatible } from '../openai-compatible.js'
 import { SqliteStore } from '../sqlite-store.js'
 import type { RecordStore } from '../store.js'
@@ -18,6 +20,9 @@ buildaharness-memory hook --user <id> [--db <file>]    a Claude Code hook: reads
 buildaharness-memory hooks --user <id>                 prints the settings that wire those hooks
 buildaharness-memory review --user <id> [--db <file>]
 buildaharness-memory confirm <memory id> --user <id> | reject <memory id> --user <id>
+buildaharness-memory import mem0 --user <id> [--dry-run] [--mem0-config <file>]
+  Reads that user from mem0: the hosted service when MEM0_API_KEY is set, else the library with the given JSON config
+  (needs the mem0ai package). "import confirm" and "import remove [--erase]" act on everything imported.
 buildaharness-memory token --kind host|agent --user <id> [--user <id> ...] [--agent <id>] [--tokens <file>]
   --user '*' gives a host token every user.
 
@@ -38,6 +43,22 @@ async function modelFromEnv(): Promise<Model | undefined> {
   return undefined
 }
 
+/** mem0 is the person's own install: it is loaded only for an import, and not depended on. */
+async function readMem0(userId: string, configFile: string | undefined): Promise<Awaited<ReturnType<typeof fromMem0>>> {
+  const load = async (name: string): Promise<Record<string, unknown>> =>
+    import(/* @vite-ignore */ name).catch(() => {
+      throw new Error('to read mem0, install it beside this package: npm install mem0ai')
+    })
+  const key = process.env.MEM0_API_KEY
+  if (key) {
+    const { MemoryClient } = (await load('mem0ai')) as unknown as { MemoryClient: new (o: { apiKey: string }) => Parameters<typeof fromMem0Platform>[0] }
+    return fromMem0Platform(new MemoryClient({ apiKey: key }), userId)
+  }
+  if (!configFile) throw new Error('set MEM0_API_KEY for the hosted service, or give --mem0-config for the library')
+  const { Memory } = (await load('mem0ai/oss')) as unknown as { Memory: new (config: unknown) => Mem0 }
+  return fromMem0(new Memory(JSON.parse(readFileSync(resolve(configFile), 'utf8'))), userId)
+}
+
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -50,6 +71,9 @@ async function main(): Promise<void> {
       kind: { type: 'string' },
       user: { type: 'string', multiple: true },
       agent: { type: 'string' },
+      'dry-run': { type: 'boolean' },
+      'mem0-config': { type: 'string' },
+      erase: { type: 'boolean' },
     },
   })
   const database = values.db!
@@ -111,6 +135,28 @@ async function main(): Promise<void> {
     } catch (error) {
       console.error('memory hook:', error instanceof Error ? error.message : error)
     }
+    return
+  }
+  if (positionals[0] === 'import') {
+    const userId = values.user?.[0]
+    if (!userId) throw new Error('--user is required')
+    const what = positionals[1]
+    if (what !== 'mem0' && what !== 'confirm' && what !== 'remove') throw new Error('import mem0, import confirm or import remove')
+    const memory = await open()
+    const group = { filters: { userId }, from: 'mem0' }
+    if (what === 'confirm') process.stdout.write(`confirmed ${await memory.confirmImported(group)}\n`)
+    else if (what === 'remove') process.stdout.write(`forgot ${await memory.removeImported({ ...group, erase: values.erase })}\n`)
+    else {
+      const report = await memory.importMemories(await readMem0(userId, values['mem0-config']), { ...group, dryRun: values['dry-run'] })
+      for (const m of report.added) process.stdout.write(`${m.id}  ${m.memory}\n`)
+      const verb = values['dry-run'] ? 'would import' : 'imported'
+      process.stdout.write(`\n${verb} ${report.added.length}, skipped ${report.skipped} already here, blocked ${report.blocked}\n`)
+      if (report.truncated) process.stdout.write('mem0 may hold more than it returned: not everything was read\n')
+      if (report.added.length && !values['dry-run']) {
+        process.stdout.write('They are used from now on, marked unconfirmed. "import confirm" confirms them all; "import remove" takes them out.\n')
+      }
+    }
+    await memory.close()
     return
   }
   // The person's own commands, on the database itself.

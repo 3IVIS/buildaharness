@@ -916,10 +916,15 @@ jobs:
       - name: Type-check
         run: npm run typecheck -w packages/memory
 
+      # Installed outside the workspace: the package does not depend on mem0, the tests only run against it.
+      - name: Install mem0 for the backend tests
+        run: npm install --prefix "$RUNNER_TEMP/mem0" mem0ai@3.3.1 better-sqlite3
+
       - name: Test
         run: npm test -w packages/memory
         env:
           MEMORY_TEST_POSTGRES: postgresql://postgres:pw@localhost:5432/postgres
+          MEMORY_TEST_MEM0: ${{ runner.temp }}/mem0/node_modules/mem0ai/dist/oss/index.mjs
 
       - name: Build
         run: npm run build -w packages/memory
