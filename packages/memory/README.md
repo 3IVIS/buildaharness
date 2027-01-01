@@ -118,7 +118,8 @@ TLS: keep the server on this machine or put it behind something that has it.
 - One process should write to a database at a time. The server or MCP process and the review commands can share a
   file, but writes made at the same moment are not checked against each other.
 - `endConversation` reads what has not been read; it does not judge the whole conversation again.
-- No browser store, Postgres store, Python client or LangChain adapter yet.
+- No browser store, Postgres store or LangChain adapter yet. A [Python client](../../clients/python/README.md) for the
+  server is in the repository, not on PyPI.
 
 Limits: recall gives up after one second and returns nothing (`limits.contextTimeoutMs`);
 `limits.modelCallsPerDay` caps the calls that read conversations.
