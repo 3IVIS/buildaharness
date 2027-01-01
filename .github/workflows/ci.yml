@@ -913,7 +913,7 @@ jobs:
       # The Python client, against the server just built.
       - name: Python client
         run: |
-          pip install pytest ./clients/python
+          pip install pytest './clients/python[langchain]'
           pytest clients/python/tests -q
         env:
           MEMORY_SERVER_REQUIRED: '1'

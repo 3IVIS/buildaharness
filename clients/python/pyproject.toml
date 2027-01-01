@@ -11,5 +11,8 @@ license = { text = "Apache-2.0" }
 requires-python = ">=3.9"
 dependencies = []
 
+[project.optional-dependencies]
+langchain = ["langchain>=1.7"]
+
 [tool.setuptools]
 packages = ["buildaharness_memory"]
