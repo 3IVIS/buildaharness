@@ -9,7 +9,7 @@ import type {
 import { at, searchable } from './entry.js'
 import { wrapNotes, type Context } from './context.js'
 import { searchRecord } from './search.js'
-import { Memories } from './memories.js'
+import { Memories, shownTo } from './memories.js'
 
 const DEFAULT_LIMIT = 100
 const MAX_LIMIT = 1000
@@ -255,7 +255,7 @@ export function createMemory(options: MemoryOptions) {
     /** Memories and record entries that bear on the query, best first. Nothing is a valid answer. */
     async search(query: string, o: SearchOptions & { project?: string }): Promise<{ memories: (Memory & { score: number; confirmed: boolean })[]; results: SearchHit[] }> {
       const narrowed = searchOptions(o)
-      const found = await memories.recall(narrowed.filters, query, { project: o.project, limit: o.topK ?? 10, threshold: o.threshold, since: narrowed.since, until: narrowed.until })
+      const found = await memories.recall(narrowed.filters, query, { project: o.project, limit: Math.min(Math.max(1, o.topK ?? 10), 100), threshold: o.threshold, since: narrowed.since, until: narrowed.until })
       return { memories: found.map(({ memory, ...how }) => ({ ...memory, ...how })), results: await searchRecord(options, query, narrowed) }
     },
 
@@ -268,7 +268,7 @@ export function createMemory(options: MemoryOptions) {
       const nothing: Context = { text: '', memories: [], entries: [], ask: [] }
       const build = async (): Promise<Context> => {
         const current = narrowed.filters.runId
-        const found = await memories.recall(narrowed.filters, query, { project: o.project, limit: o.topK ?? 10, threshold: o.threshold, since: narrowed.since, until: narrowed.until })
+        const found = await memories.recall(narrowed.filters, query, { project: o.project, limit: Math.min(Math.max(1, o.topK ?? 10), 100), threshold: o.threshold, since: narrowed.since, until: narrowed.until })
         const hits = await searchRecord(options, query, { ...narrowed, filters: { ...narrowed.filters, runId: undefined } }, current)
         // A message that a replaced memory rests on says so, and gives the value that holds now.
         const replaced = new Map<Id, string>()
@@ -281,7 +281,7 @@ export function createMemory(options: MemoryOptions) {
           for (const m of resting) {
             if (m.status !== 'replaced') continue
             const next = m.metadata?.replacedBy ? await memories.get(narrowed.filters.userId, m.metadata.replacedBy as Id) : undefined
-            replaced.set(hit.id, next?.status === 'active' ? next.memory : '')
+            replaced.set(hit.id, next?.status === 'active' && shownTo(next, narrowed.filters) ? next.memory : '')
           }
         }
         const ask = (await memories.toAsk(narrowed.filters)).slice(0, 3)

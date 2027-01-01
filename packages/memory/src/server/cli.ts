@@ -10,6 +10,9 @@ import { serve } from './rest.js'
 import { issueToken, readTokens, saveTokens } from './tokens.js'
 
 const USAGE = `buildaharness-memory serve [--db memory.db] [--tokens tokens.json] [--port 8787] [--host 127.0.0.1]
+buildaharness-memory mcp [--db memory.db]            MCP on stdin/stdout; MEMORY_USER_ID names the person
+buildaharness-memory review --user <id> [--db memory.db]
+buildaharness-memory confirm <memory id> --user <id> | reject <memory id> --user <id>
 buildaharness-memory token --kind host|agent --user <id> [--user <id> ...] [--agent <id>] [--tokens tokens.json]
   --user '*' gives a host token every user.
 
@@ -51,6 +54,38 @@ async function main(): Promise<void> {
     // Read on each request, so a token added or removed takes effect without a restart.
     await serve(memory, () => readTokens(tokensPath), { port: Number(values.port), host: values.host, onError: report })
     console.error(`memory server on http://${values.host}:${values.port}`)
+    return
+  }
+  const open = async () =>
+    createMemory({ store: new SqliteStore(resolve(values.db!)), model: await modelFromEnv(), onError: (e) => console.error('memory:', e instanceof Error ? e.message : e) })
+  if (positionals[0] === 'mcp') {
+    const userId = process.env.MEMORY_USER_ID ?? values.user?.[0]
+    if (!userId) throw new Error('set MEMORY_USER_ID to whose memory this is')
+    const { createMcpServer } = await import('./mcp.js')
+    const { StdioServerTransport } = await import('@modelcontextprotocol/sdk/server/stdio.js')
+    await createMcpServer(await open(), { userId, agentId: values.agent, project: process.cwd() }).connect(new StdioServerTransport())
+    return
+  }
+  // The person's own commands, on the database itself.
+  if (['review', 'confirm', 'reject'].includes(positionals[0] ?? '')) {
+    const userId = values.user?.[0]
+    if (!userId) throw new Error('--user is required')
+    const memory = await open()
+    const filters = { userId }
+    if (positionals[0] === 'review') {
+      let cursor: string | undefined
+      do {
+        const page = await memory.pending({ filters, cursor })
+        for (const m of page.results) process.stdout.write(`${m.id}  [${m.status}, from ${m.origin}]  ${m.memory}\n`)
+        cursor = page.cursor
+      } while (cursor)
+    } else {
+      const id = positionals[1]
+      if (!id) throw new Error('which memory?')
+      if (positionals[0] === 'confirm') await memory.confirm(id, { filters })
+      else await memory.reject(id, { filters })
+    }
+    await memory.close()
     return
   }
   process.stdout.write(`${USAGE}\n`)

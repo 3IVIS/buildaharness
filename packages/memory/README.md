@@ -84,6 +84,25 @@ Every token names the users it reaches. A **host** token relays the conversation
 and one agent: what it adds is stored as the agent's own words and waits for the person. There is no TLS: keep it on
 this machine or put it behind something that has it.
 
+## MCP (coding agents and desktop apps)
+
+```json
+{ "mcpServers": { "memory": {
+  "command": "node", "args": ["/path/to/packages/memory/dist/server/cli.js", "mcp", "--db", "/path/to/memory.db"],
+  "env": { "MEMORY_USER_ID": "me" } } } }
+```
+
+Tools: `memory_search`, `memory_add`, `memory_read`, `memory_why`, `memory_actions`. What the agent saves **waits**:
+it is not used in other conversations until you approve it.
+
+```bash
+node packages/memory/dist/server/cli.js review --user me --db memory.db     # what is waiting
+node packages/memory/dist/server/cli.js confirm <id> --user me --db memory.db
+```
+
+An MCP server cannot see the conversation, so on its own it learns only what the agent chooses to save. Hook scripts
+that feed it the real transcript are not written yet.
+
 ## Limits and size
 
 Recall gives up after one second and returns nothing (`limits.contextTimeoutMs`). `limits.modelCallsPerDay` caps the

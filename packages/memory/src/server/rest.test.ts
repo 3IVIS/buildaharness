@@ -82,6 +82,21 @@ describe('a token reaches only its users', () => {
     expect(JSON.stringify((await call(bot.token, 'GET', '/v1/memories?userId=alice')).body)).not.toContain('private note')
   })
 
+  it('recall never tells an agent what another agent knows', async () => {
+    const { call, memory } = await setup()
+    const as = (agentId: string, claim: string, extra: object = {}) =>
+      memory.add('the dinner plan', { userId: 'alice', agentId, runId: agentId, facts: [{ claim, ...extra }] })
+    await as('private', 'dinner secret ingredient', { sensitive: true, pinned: true })
+    for (const url of ['/v1/context', '/v1/memories/search']) {
+      const answer = await call(bot.token, 'POST', url, { filters: { userId: 'alice' }, query: 'dinner secret ingredient', topK: 1e9 })
+      expect(answer.status).toBe(200)
+      expect(JSON.stringify(answer.body)).not.toContain('secret ingredient')
+    }
+    // the same, asked by the person, does see it
+    const mine = await call(app.token, 'POST', '/v1/context', { filters: { userId: 'alice' }, query: 'dinner' })
+    expect(JSON.stringify(mine.body)).toContain('secret ingredient')
+  })
+
   it('a token must say whose it is', () => {
     expect(() => issueToken({ kind: 'agent', users: '*', agentId: 'a' })).toThrow()
     expect(() => issueToken({ kind: 'agent', users: ['a', 'b'], agentId: 'a' })).toThrow()

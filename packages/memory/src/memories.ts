@@ -22,6 +22,11 @@ export interface Recalled {
   conflictsWith?: string
 }
 
+/** Whether a caller acting as an agent may be shown the memory: its own, or one of no agent. */
+export function shownTo(m: Memory, scope: Scope): boolean {
+  return scope.agentId === undefined || m.scope.agentId === undefined || m.scope.agentId === scope.agentId
+}
+
 export interface MemoriesPorts {
   store: RecordStore
   model?: Model
@@ -688,7 +693,7 @@ export class Memories {
       found.map(async (r) => {
         const otherId = (r.memory.metadata?.disputedBy ?? r.memory.metadata?.disputes) as Id | undefined
         const other = otherId ? await this.get(userId, otherId) : undefined
-        const open = other && ['waiting', 'disputed', 'active'].includes(other.status) && !other.sensitive && !other.instructionLike
+        const open = other && shownTo(other, scope) && ['waiting', 'disputed', 'active'].includes(other.status) && !other.sensitive && !other.instructionLike
         return open && (r.memory.status !== 'active' || other.status !== 'active') ? { ...r, conflictsWith: other.memory } : r
       }),
     )
@@ -699,7 +704,7 @@ export class Memories {
     // A disputed claim is shown as unsettled rather than silently dropped, if it is ordinary and the person's own.
     const disputed = memory.status === 'disputed' && memory.origin === 'user' && !memory.sensitive && !memory.instructionLike && (this.p.policy.useWaiting ?? 'ordinary') === 'ordinary'
     if (memory.status !== 'active' && memory.status !== 'waiting' && !disputed) return undefined
-    if (scope.agentId !== undefined && memory.scope.agentId !== undefined && memory.scope.agentId !== scope.agentId) return undefined
+    if (!shownTo(memory, scope)) return undefined
     if (memory.valid?.to && memory.valid.to.slice(0, 10) < now.toISOString().slice(0, 10)) return undefined
     // With no project given the memory is kept and shows its condition.
     if (project !== undefined && memory.appliesWhen.length > 0 && !memory.appliesWhen.includes(project)) return undefined
@@ -713,7 +718,7 @@ export class Memories {
   /** Safety facts that may not be used yet and bear on the moment: to be asked about, not dropped. */
   async toAsk(scope: Scope): Promise<Memory[]> {
     const docs = await this.p.store.docs(scope.userId, 'memory', { a: 'waiting!', limit: ALL })
-    return docs.map((d) => d.data as Memory).filter((m) => this.mayUse(m, scope, this.p.now()) === undefined && m.lifetime === 'lasting' && !m.instructionLike)
+    return docs.map((d) => d.data as Memory).filter((m) => shownTo(m, scope) && this.mayUse(m, scope, this.p.now()) === undefined && m.lifetime === 'lasting' && !m.instructionLike)
   }
 
   /** A waiting memory that is used does not expire. */
