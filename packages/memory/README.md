@@ -91,7 +91,17 @@ npx @buildaharness/memory review --user me
 npx @buildaharness/memory confirm <id> --user me
 ```
 
-An MCP server cannot see the conversation, so on its own it learns only what the agent chooses to save.
+An MCP server cannot see the conversation, so on its own it learns only what the agent chooses to save. For Claude
+Code, hooks fill that in:
+
+```bash
+npx @buildaharness/memory hooks --user me      # prints settings to merge into .claude/settings.json
+```
+
+They add what is remembered to each prompt, save what you typed and the reply when it finishes, and record each tool
+call. Your words are taken from the session transcript, only from entries marked as typed by a person, so background
+reports and scheduled prompts are not mistaken for you; pasted text is left out. The transcript format is not a
+published interface: if the mark goes away, nothing is saved as yours.
 
 ## Server
 

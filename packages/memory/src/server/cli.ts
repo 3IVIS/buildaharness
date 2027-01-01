@@ -13,6 +13,8 @@ import { issueToken, readTokens, saveTokens } from './tokens.js'
 
 const USAGE = `buildaharness-memory serve [--db <file>] [--tokens <file>] [--port 8787] [--host 127.0.0.1]
 buildaharness-memory mcp [--db <file>]              MCP on stdin/stdout; MEMORY_USER_ID names the person
+buildaharness-memory hook --user <id> [--db <file>]    a Claude Code hook: reads the event on stdin
+buildaharness-memory hooks --user <id>                 prints the settings that wire those hooks
 buildaharness-memory review --user <id> [--db <file>]
 buildaharness-memory confirm <memory id> --user <id> | reject <memory id> --user <id>
 buildaharness-memory token --kind host|agent --user <id> [--user <id> ...] [--agent <id>] [--tokens <file>]
@@ -75,6 +77,30 @@ async function main(): Promise<void> {
     const { createMcpServer } = await import('./mcp.js')
     const { StdioServerTransport } = await import('@modelcontextprotocol/sdk/server/stdio.js')
     await createMcpServer(await open(), { userId, agentId: values.agent, project: process.cwd() }).connect(new StdioServerTransport())
+    return
+  }
+  if (positionals[0] === 'hooks') {
+    const userId = values.user?.[0]
+    if (!userId) throw new Error('--user is required')
+    const { hookSettings } = await import('./hooks.js')
+    const quoted = (s: string): string => `'${s.replaceAll("'", "'\\''")}'`
+    process.stdout.write(`${JSON.stringify(hookSettings(`npx -y @buildaharness/memory hook --user ${quoted(userId)}`), null, 2)}\n`)
+    return
+  }
+  if (positionals[0] === 'hook') {
+    // A hook must never stop the session: whatever fails is reported and it exits well.
+    try {
+      const userId = values.user?.[0] ?? process.env.MEMORY_USER_ID
+      if (!userId) throw new Error('--user is required')
+      const parts: Buffer[] = []
+      for await (const part of process.stdin) parts.push(part as Buffer)
+      const { runHook } = await import('./hooks.js')
+      const memory = await open()
+      process.stdout.write(await runHook(memory, userId, JSON.parse(Buffer.concat(parts).toString('utf8'))))
+      await memory.close()
+    } catch (error) {
+      console.error('memory hook:', error instanceof Error ? error.message : error)
+    }
     return
   }
   // The person's own commands, on the database itself.
