@@ -87,6 +87,7 @@ console.log(result.status)
 | [`@buildaharness/harness`](packages/harness/README.md) | 11 层控制循环：世界模型、控制状态、验证、恢复 |
 | [`@buildaharness/app-generator`](packages/app-generator/README.md) · [`app-exporter`](packages/app-exporter/README.md) | 由设计文件生成独立的 TypeScript 应用，或 LangGraph / CrewAI / MS Agent Framework 项目 |
 | [`@buildaharness/canvas`](packages/canvas/README.md) | 可嵌入的流程画布 |
+| [`@buildaharness/memory`](packages/memory/README.md) | 智能体记忆：记录说过和做过的事，并从中提炼记忆，支持审批、历史和遗忘。0.1 早期版本 |
 | [`@buildaharness/aielia`](packages/aielia/README.md) | 作为库使用的助手 |
 
 每个共享部件的输入、输出和失败行为都列在[部件目录](https://buildaharness.com/parts)中。

@@ -1,0 +1,68 @@
+name: Publish @buildaharness/memory
+
+# Triggers on tags matching memory-v* pushed to the repo.
+#
+#   git tag memory-v0.1.0 && git push origin memory-v0.1.0
+
+on:
+  push:
+    tags:
+      - 'memory-v*'
+
+jobs:
+  publish:
+    name: Build, test, and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+          scope: '@buildaharness'
+
+      - name: Install root deps
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck --workspace=packages/memory
+
+      - name: Unit tests
+        run: npm run test --workspace=packages/memory
+
+      - name: Build lib
+        run: npm run build --workspace=packages/memory
+
+      - name: Check dist artefacts
+        working-directory: packages/memory
+        run: |
+          for f in dist/index.js dist/index.d.ts dist/sqlite-store.js dist/vercel-ai.js dist/anthropic.js dist/server/cli.js dist/server/mcp.js dist/server/rest.js; do
+            if [ ! -f "$f" ]; then
+              echo "❌  Missing expected dist file: $f"
+              exit 1
+            fi
+          done
+          echo "✅  All dist artefacts present"
+
+      - name: Check version matches tag
+        working-directory: packages/memory
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          TAG_VERSION="${GITHUB_REF_NAME#memory-v}"
+          if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
+            echo "❌  packages/memory/package.json version ($PKG_VERSION) does not match tag ($TAG_VERSION)"
+            exit 1
+          fi
+          echo "✅  Version $PKG_VERSION matches tag"
+
+      - name: Publish to npm
+        run: npm publish --workspace=packages/memory --access public --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
