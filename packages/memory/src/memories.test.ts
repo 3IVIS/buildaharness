@@ -1,19 +1,13 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createMemory, InMemoryStore, type MemoryOptions, type Model, type RecordStore } from './index.js'
+import { createMemory, type MemoryOptions, type Model } from './index.js'
 import { SqliteStore } from './sqlite-store.js'
+import { removeTempDirs, stores, tempDir } from './test-stores.js'
 import { COMPARE_MARKER, EXTRACT_MARKER, type Claim, type Verdict } from './judge.js'
 
-const dirs: string[] = []
-const tempDir = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), 'memory-'))
-  dirs.push(dir)
-  return dir
-}
-afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
+afterEach(removeTempDirs)
 
 /**
  * Stands in for the model's judgement. A message written `attribute=value` states that the user's attribute is the value;
@@ -57,11 +51,6 @@ function scripted(extra: { forgotten?: (claim: string, forgotten: string[]) => b
   }
   return { model, calls }
 }
-
-const stores: [string, () => RecordStore][] = [
-  ['in memory', () => new InMemoryStore()],
-  ['SQLite', () => new SqliteStore(join(tempDir(), 'memory.db'))],
-]
 
 describe.each(stores)('memories (%s)', (_name, open) => {
   function setup(options: Partial<MemoryOptions> = {}, extra: Parameters<typeof scripted>[0] = {}) {

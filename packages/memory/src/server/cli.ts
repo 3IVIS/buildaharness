@@ -7,11 +7,12 @@ import { parseArgs } from 'node:util'
 import { createMemory } from '../memory.js'
 import { openaiCompatible } from '../openai-compatible.js'
 import { SqliteStore } from '../sqlite-store.js'
+import type { RecordStore } from '../store.js'
 import type { Model } from '../types.js'
 import { serve } from './rest.js'
 import { issueToken, readTokens, saveTokens } from './tokens.js'
 
-const USAGE = `buildaharness-memory serve [--db <file>] [--tokens <file>] [--port 8787] [--host 127.0.0.1]
+const USAGE = `buildaharness-memory serve [--db <file or postgres://…>] [--tokens <file>] [--port 8787] [--host 127.0.0.1]
 buildaharness-memory mcp [--db <file>]              MCP on stdin/stdout; MEMORY_USER_ID names the person
 buildaharness-memory hook --user <id> [--db <file>]    a Claude Code hook: reads the event on stdin
 buildaharness-memory hooks --user <id>                 prints the settings that wire those hooks
@@ -20,7 +21,7 @@ buildaharness-memory confirm <memory id> --user <id> | reject <memory id> --user
 buildaharness-memory token --kind host|agent --user <id> [--user <id> ...] [--agent <id>] [--tokens <file>]
   --user '*' gives a host token every user.
 
-Files default to ~/.buildaharness/memory/ (MEMORY_STORE and MEMORY_TOKENS override).
+--db also takes a Postgres address (needs the pg package). Files default to ~/.buildaharness/memory/ (MEMORY_STORE and MEMORY_TOKENS override).
 
 The model that reads conversations: MEMORY_MODEL_URL, MEMORY_MODEL and MEMORY_MODEL_KEY for an OpenAI-style server,
 or MEMORY_ANTHROPIC_MODEL for Claude. Without one, only stated facts become memories.`
@@ -51,8 +52,17 @@ async function main(): Promise<void> {
       agent: { type: 'string' },
     },
   })
+  const database = values.db!
+  const postgres = /^postgres(ql)?:\/\//.test(database)
+  const store = async (): Promise<RecordStore> => {
+    if (!postgres) return new SqliteStore(resolve(database))
+    const [{ default: pg }, { PostgresStore }] = await Promise.all([import('pg'), import('../postgres-store.js')]).catch(() => {
+      throw new Error('to use Postgres, install its driver beside this package: npm install pg')
+    })
+    return new PostgresStore(new pg.Pool({ connectionString: database }))
+  }
   const tokensPath = resolve(values.tokens!)
-  for (const file of [tokensPath, resolve(values.db!)]) mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  for (const file of postgres ? [tokensPath] : [tokensPath, resolve(database)]) mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
   if (positionals[0] === 'token') {
     const users = values.user?.includes('*') ? '*' : (values.user ?? [])
     const { token, stored } = issueToken({ kind: values.kind as 'host' | 'agent', users, ...(values.agent && { agentId: values.agent }) })
@@ -63,14 +73,14 @@ async function main(): Promise<void> {
   }
   if (positionals[0] === 'serve') {
     const report = (error: unknown): void => console.error('memory:', error instanceof Error ? error.message : error)
-    const memory = createMemory({ store: new SqliteStore(resolve(values.db!)), model: await modelFromEnv(), onError: report })
+    const memory = createMemory({ store: await store(), model: await modelFromEnv(), onError: report })
     // Read on each request, so a token added or removed takes effect without a restart.
     await serve(memory, () => readTokens(tokensPath), { port: Number(values.port), host: values.host, onError: report })
     console.error(`memory server on http://${values.host}:${values.port}`)
     return
   }
   const open = async () =>
-    createMemory({ store: new SqliteStore(resolve(values.db!)), model: await modelFromEnv(), onError: (e) => console.error('memory:', e instanceof Error ? e.message : e) })
+    createMemory({ store: await store(), model: await modelFromEnv(), onError: (e) => console.error('memory:', e instanceof Error ? e.message : e) })
   if (positionals[0] === 'mcp') {
     const userId = process.env.MEMORY_USER_ID ?? values.user?.[0]
     if (!userId) throw new Error('set MEMORY_USER_ID to whose memory this is')

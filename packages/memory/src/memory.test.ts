@@ -1,28 +1,17 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
-import { createMemory, InMemoryStore, MemoryError, type RecordStore } from './index.js'
+import { createMemory, MemoryError } from './index.js'
 import { SqliteStore } from './sqlite-store.js'
+import { removeTempDirs, stores, tempDir } from './test-stores.js'
 
-const dirs: string[] = []
-const tempDir = (): string => {
-  const dir = mkdtempSync(join(tmpdir(), 'memory-'))
-  dirs.push(dir)
-  return dir
-}
-afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
+afterEach(removeTempDirs)
 
 const alice = { userId: 'alice', runId: 'c1' }
 const bob = { userId: 'bob', runId: 'c1' }
-
-const stores: [string, () => RecordStore][] = [
-  ['in memory', () => new InMemoryStore()],
-  ['SQLite', () => new SqliteStore(join(tempDir(), 'memory.db'))],
-]
 
 describe.each(stores)('the record (%s)', (_name, open) => {
   const texts = async (memory: ReturnType<typeof createMemory>, filters = alice) =>
@@ -190,7 +179,7 @@ describe('the SQLite file', () => {
 describe('the core', () => {
   it('imports no Node module outside the SQLite store', () => {
     const src = dirname(fileURLToPath(import.meta.url))
-    const core = readdirSync(src).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && f !== 'sqlite-store.ts')
+    const core = readdirSync(src).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && f !== 'sqlite-store.ts' && f !== 'postgres-store.ts' && f !== 'test-stores.ts')
     for (const file of core) expect(readFileSync(join(src, file), 'utf8'), file).not.toMatch(/from 'node:|from '\.\/sqlite-store/)
   })
 })
