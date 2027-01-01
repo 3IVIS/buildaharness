@@ -42,8 +42,8 @@
     "access": "public"
   },
   "scripts": {
-    "build": "vite build --config vite.config.lib.ts && node scripts/postbuild.mjs",
-    "build:sea": "node scripts/build-sea-bundle.mjs",
+    "build": "npm run build --prefix ../memory && vite build --config vite.config.lib.ts && node scripts/postbuild.mjs",
+    "build:sea": "npm run build --prefix ../memory && node scripts/build-sea-bundle.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "cli": "tsx src/cli.ts",
@@ -56,6 +56,7 @@
   "dependencies": {
     "@buildaharness/app-node": "^0.3.4",
     "@buildaharness/harness": "^0.5.0",
+    "@buildaharness/memory": "^0.2.0",
     "@buildaharness/runtime": "^0.6.1",
     "@dagrejs/dagre": "^3.1.1",
     "@modelcontextprotocol/sdk": "^1.32.3",
@@ -66,7 +67,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@types/node": "^20.14.0",
+    "@types/node": "^22.19.0",
     "@types/react": "^19.3.0",
     "esbuild": "^0.28.2",
     "postject": "^1.0.0-alpha.6",

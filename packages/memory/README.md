@@ -6,13 +6,11 @@ It keeps a **record** of what was said and done, and works **memories** out of i
 history. What the person states plainly is used; what was inferred waits or is marked unconfirmed; what they ask to
 forget is not used, found or learned again.
 
-**Early release (0.1).** The interface may change. It is tested with a stand-in model; it has had only a short run
-on a real one, and how well it recalls has not been measured against plain search. See [Limitations](#limitations).
+**Early release (0.2).** The interface may change. It is tested with a stand-in model and with scripted scenarios on
+Claude Sonnet and Haiku (`bench/scenarios.mjs`); how well it recalls has not been measured against plain search. See
+[Limitations](#limitations).
 
 Node 22.13 or later.
-
-> **This page describes the repository.** Version 0.1.0 on npm does not yet include the Postgres store, the browser
-> store, the Claude Code hooks, forgetting by topic, asking about guesses, or conditions other than project.
 
 ## Quickstart (Vercel AI SDK with Claude)
 
@@ -64,6 +62,8 @@ await memory.why(id, { filters })                                             //
 await memory.search('invoice', { filters, since: '2026-11-01' })
 await memory.delete(id, { filters })                                          // forgotten
 await memory.delete(id, { filters, erase: true })                             // and removed for good
+await memory.changes({ filters, limit: 20 })                                  // newest changes; undo takes a seq
+await memory.neverLearn(['…'], { filters })                                   // a forgotten list from elsewhere
 ```
 
 What the person states plainly is used at once. Inferences wait, and an ordinary one from their own words is still
@@ -164,6 +164,8 @@ newest first. Size has not been measured on Postgres.
   not match the memory "lives in Gdansk" (the recorded message it came from usually still does). A small memory can
   also recall a note that shares a common word.
 - The Claude connector has been tested against a stand-in server, not the live API.
+- A smaller model reads conversations less reliably. On Haiku a correction or a move was sometimes missed until the
+  instructions and a rule were changed; run `bench/scenarios.mjs` with the model you plan to use.
 - Meaning search over 100,000 memories took about 400 ms on a development machine; the other sizes tried stayed
   near 100 ms. Meaning search over the record covers the newest 20,000 entries.
 - With SQLite, one process should write to a database at a time. The server or MCP process and the review commands can share a

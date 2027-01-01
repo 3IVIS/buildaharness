@@ -150,6 +150,7 @@ import {
   chatModeBox,
   chatModeOf,
 } from '@buildaharness/runtime'
+import { IndexedDbStore } from '@buildaharness/memory/indexeddb'
 import { TauriClaudeCliLLMClient } from './tauri-claude-cli-llm-client'
 import { tauriExecuteShellCommand } from './tauri-shell-executor'
 import { createTauriFetch } from './tauri-http'
@@ -397,6 +398,7 @@ async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (
       workspaceRoot,
       features: DESKTOP_FEATURES,
       memory: new FileSystemAdapter({ backend, baseDir, namespace: 'transcripts' }),
+      memoryStore: () => new IndexedDbStore('personal-assistant-memory'),
       experienceStore: await FileSystemExperienceStore.create({ backend, baseDir, namespace: 'experience' }),
       checkpointStore: new FileSystemAdapter({ backend, baseDir, namespace: 'checkpoints' }),
       // The same folder name the terminal app uses, under this app's data folder.
@@ -431,6 +433,7 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
     ...buildAssistantOptions(config, {
       llmClient: sendingAttachments(createLlmClient(config, { isDesktop: false }), config, new IndexedDBAdapter({ namespace: 'personal-assistant-images' })),
       features: WEB_FEATURES,
+      memoryStore: () => new IndexedDbStore('personal-assistant-memory'),
       // Kept in this browser, so a reminder is still there after a reload.
       reminderStore: keepReminderStore(new InMemoryReminderStore(new IndexedDBAdapter({ namespace: 'personal-assistant-reminders' }))),
       // No fileTools/shellTools in a plain browser build (no filesystem/process access at all); the test hook injects an in-memory backend.

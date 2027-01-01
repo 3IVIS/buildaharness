@@ -26,11 +26,11 @@ export const LAYERS = {
   'packages/app-node': { name: '@buildaharness/app-node', mayImport: ['spec', 'packages/harness', 'packages/runtime'] },
   'packages/aielia': {
     name: '@buildaharness/aielia',
-    mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/app-node'],
+    mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/app-node', 'packages/memory'],
   },
   'packages/chat-ui': {
     name: '@buildaharness/chat-ui',
-    mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/aielia'],
+    mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/aielia', 'packages/memory'],
   },
   // Beside the stack. Nothing in the stack imports these.
   'packages/node-service': {

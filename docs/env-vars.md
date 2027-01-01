@@ -236,6 +236,7 @@ Aielia reads its own variables, separate from the Docker stack. In the CLI they 
 | `ASSISTANT_DANGEROUSLY_SKIP_PERMISSIONS` | off | `1` or `true` skips approval prompts. Dangerous. |
 | `ASSISTANT_NON_INTERACTIVE_APPROVAL` | — | `decline` or `require-tty`; controls approval gates when stdin is not a TTY. |
 | `ASSISTANT_SESSION_COST_LIMIT_USD`, `ASSISTANT_SESSION_CALL_LIMIT` | — | Per-session spending/call ceilings. A non-numeric value is refused at startup. |
+| `ASSISTANT_MEMORY_ENGINE` (V) | `classic` | `package` keeps facts with `@buildaharness/memory` instead (new; today's facts are copied across on first use). |
 | `ASSISTANT_MEMORY_BUDGET_CHARS`, `ASSISTANT_MEMORY_WRITE_MODE` (V) | `4000`, — | Memory render budget; write mode `auto`/`staged`/`user_only`. |
 | `ASSISTANT_ONE_LOOP` (V) | `enabled` | `disabled` restores the pre-rewire tool loop. |
 | `ASSISTANT_ASK_MODE` (V), `ASSISTANT_AMBIGUITY_GUARD` | `disabled` | Ask-question mechanism and ambiguity guard. |
