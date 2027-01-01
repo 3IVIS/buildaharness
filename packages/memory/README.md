@@ -11,6 +11,9 @@ on a real one, and how well it recalls has not been measured against plain searc
 
 Node 22.13 or later.
 
+> **This page describes the repository.** Version 0.1.0 on npm does not yet include the Postgres store, the browser
+> store, the Claude Code hooks, forgetting by topic, asking about guesses, or conditions other than project.
+
 ## Quickstart (Vercel AI SDK with Claude)
 
 ```bash
