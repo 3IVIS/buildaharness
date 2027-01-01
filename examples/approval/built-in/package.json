@@ -1,0 +1,14 @@
+{
+  "name": "built-in-approval-example",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node ai-sdk-state.mjs && node ai-sdk-subagent.mjs && node langgraph-state.mjs && node mastra-state.mjs" },
+  "engines": { "node": ">=22.13" },
+  "dependencies": {
+    "@langchain/core": "1.5.7",
+    "@langchain/langgraph": "1.8.2",
+    "@mastra/core": "1.91.0",
+    "ai": "7.1.21",
+    "zod": "4.6.7"
+  }
+}

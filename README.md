@@ -57,6 +57,16 @@ Runs entirely in your browser tab. No accounts, sharing or hosted runs yet. [Wha
 npm install @buildaharness/runtime
 ```
 
+Most approval steps check that the tool and its arguments are the ones approved. This one also checks that the facts behind
+the question still hold. From the [Vercel AI SDK example](examples/approval/ai-sdk/), which runs without a key:
+
+```
+3. A changed state is refused
+   shown: Refund 10 on o2 (already refunded: 0)
+   meanwhile refunded elsewhere: 85
+   result: refused changed | refunded: 85
+```
+
 Hold an action until a person approves it, and refuse the approval if the action changes afterwards:
 
 ```ts
@@ -84,7 +94,7 @@ console.log(result.status)
 
 The fingerprint covers the action's kind, its payload, `basis` and what was shown (summary, details, warnings,
 reversibility and items). Put state that must not change into `basis`, and keep the preview's words stable: a preview with a
-clock or a random id in it can never be approved. (In published 0.5.x it covers kind, payload and `basis` only.)
+clock or a random id in it can never be approved.
 
 | Package | What it holds |
 |:--|:--|

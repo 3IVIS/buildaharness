@@ -56,12 +56,33 @@ same one again:    refused unknown
 
 The fingerprint covers the action's kind, its payload, `basis` and what was shown (summary, details, warnings,
 reversibility and items): put into `basis` any outside state that must not change between the question and the yes, and
-keep the preview's words stable (no clock or random id), or it can never be approved. (0.5.x covers kind, payload and
-`basis` only.)
+keep the preview's words stable (no clock or random id), or it can never be approved. (Before 0.5.3 it covered
+kind, payload and `basis` only.)
 
 [Developer guide](https://buildaharness.com/build) · [Part catalogue](https://buildaharness.com/parts) ·
 [Examples for LangGraph.js, Vercel AI SDK, Mastra and MCP](https://github.com/3IVIS/buildaharness/tree/main/examples/approval) ·
 [Source](https://github.com/3IVIS/buildaharness). Public alpha.
+
+## With the Vercel AI SDK
+
+`@buildaharness/runtime/ai-sdk` connects approvals to the SDK's own approval flow. `ai` 7 is an optional peer dependency.
+
+```ts
+import { createToolApprovals, spendCap } from '@buildaharness/runtime/ai-sdk'
+
+const gate = createToolApprovals(approvals, { refund: 'refund' })   // tool name -> approval kind; one per conversation
+const tools = { refund: tool({ description: 'Refund an order', inputSchema, execute: gate.execute('refund') }) }
+
+const result = await generateText({ model, messages, tools, toolApproval: gate.toolApproval })
+const [call] = await gate.hold(result.content)                      // show call.pending.shown to the person
+const answer = await gate.respond(call, true)                       // add { role: 'tool', content: [answer] } and call again
+```
+
+`execute` applies what was held and nothing else: a replayed approval, a changed order, an approval after a restart, or a call
+from a subagent nobody was asked about is refused. Do not accept `approved` from a client you have not authenticated.
+
+`wrapLanguageModel({ model, middleware: spendCap({ meter, getCapUsd }) })` starts no model call once the cap is reached, for
+`generateText` and `streamText`. A stream abandoned before its end is not counted.
 
 ## What the safety parts guarantee, and where they stop
 
@@ -300,6 +321,7 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 | `@buildaharness/runtime` | the FlowSpec executor, storage, LLM clients, budget and the shared parts |
 | `/app` | the app-to-screen interface (`AppInterface`, jobs, decisions) |
 | `/approval`, `/changes` | held actions and their approval; the undo log |
+| `/ai-sdk` | the same approval, and a spending cap, for tools and models of the Vercel AI SDK 7 |
 | `/tool-args`, `/tool-server` | model tool arguments checked against a declared input; the tool server a model process calls back |
 | `/browser` | the browser's ports for an app: IndexedDB files, a settings store, a session-only key holder, safe upload and export of files |
 | `/web` | fetch and search with a pinned address and a size limit |
@@ -307,6 +329,8 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 | `/testkit`, `/plan-viewer/testkit` | scripted model and test stores; sample plans for a plan viewer |
 
 ## Release notes
+
+**0.6.2**: new `/ai-sdk` subpath: approval and a spending cap for the Vercel AI SDK 7. `ai` is an optional peer dependency. No export was removed.
 
 **0.6.1**: what was forgotten or undone no longer comes back through digests, the memory reviewer, consolidation or the goal tree (new parts for this), and a reminder saved under `claude-cli` is recorded. No export was removed.
 

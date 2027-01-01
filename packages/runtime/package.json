@@ -1,6 +1,6 @@
 {
   "name": "@buildaharness/runtime",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Framework-agnostic client-side FlowSpec executor for Build A Harness \u2014 storage adapters (in-memory, IndexedDB/Dexie), experience store, and LLM clients (proxy, Anthropic, OpenAI-compatible).",
   "license": "Apache-2.0",
   "homepage": "https://buildaharness.com",
@@ -15,7 +15,10 @@
     "ai-agent",
     "llm",
     "flowspec",
-    "indexeddb"
+    "indexeddb",
+    "human-in-the-loop",
+    "approval",
+    "vercel-ai-sdk"
   ],
   "type": "module",
   "files": [
@@ -66,6 +69,10 @@
       "import": "./dist/app.js",
       "types": "./dist/app.d.ts"
     },
+    "./ai-sdk": {
+      "import": "./dist/ai-sdk.js",
+      "types": "./dist/ai-sdk.d.ts"
+    },
     "./testkit": {
       "import": "./dist/testkit.js",
       "types": "./dist/testkit.d.ts"
@@ -85,8 +92,17 @@
     "zod": "^4.6.6",
     "@buildaharness/flow-spec": "^2.0.0"
   },
+  "peerDependencies": {
+    "ai": "^7.0.0"
+  },
+  "peerDependenciesMeta": {
+    "ai": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@types/node": "^20.14.0",
+    "ai": "^7.1.23",
     "fake-indexeddb": "^6.2.5",
     "typescript": "^5.4.5",
     "vite": "^6.4.6",
