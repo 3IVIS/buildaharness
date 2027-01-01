@@ -138,6 +138,16 @@ describe.each(stores)('the record (%s)', (_name, open) => {
 })
 
 describe('the SQLite file', () => {
+  it('says which layout it has and refuses a newer one', async () => {
+    const path = join(tempDir(), 'memory.db')
+    await createMemory({ store: new SqliteStore(path) }).close()
+    const db = new DatabaseSync(path)
+    expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(1)
+    db.exec('PRAGMA user_version = 2')
+    db.close()
+    expect(() => new SqliteStore(path)).toThrow(/newer version/)
+  })
+
   const bytes = (dir: string): string => readdirSync(dir).map((f) => readFileSync(join(dir, f)).toString('latin1')).join('')
 
   it('keeps what was stored after it is reopened', async () => {

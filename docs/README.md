@@ -26,7 +26,7 @@
 [app-exporter](../packages/app-exporter/README.md) · [react](../packages/react/README.md) ·
 [canvas](../packages/canvas/README.md) · [proxy](../packages/proxy/README.md) ·
 [compiler](../packages/compiler/README.md) · [node-service](../packages/node-service/README.md) ·
-[memory-service](../packages/memory-service/README.md) · [nodes](../packages/nodes/README.md) ·
+[memory](../packages/memory/README.md) · [memory-service](../packages/memory-service/README.md) · [nodes](../packages/nodes/README.md) ·
 [aielia](../packages/aielia/README.md) · [chat-ui](../packages/chat-ui/README.md) ·
 [desktop](../packages/desktop/README.md) · [flow-spec](../spec/README.md)
 

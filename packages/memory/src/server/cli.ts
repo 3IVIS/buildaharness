@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // buildaharness-memory: run the server, or issue a token for it.
-import { resolve } from 'node:path'
+import { mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { createMemory } from '../memory.js'
 import { openaiCompatible } from '../openai-compatible.js'
@@ -9,19 +11,26 @@ import type { Model } from '../types.js'
 import { serve } from './rest.js'
 import { issueToken, readTokens, saveTokens } from './tokens.js'
 
-const USAGE = `buildaharness-memory serve [--db memory.db] [--tokens tokens.json] [--port 8787] [--host 127.0.0.1]
-buildaharness-memory mcp [--db memory.db]            MCP on stdin/stdout; MEMORY_USER_ID names the person
-buildaharness-memory review --user <id> [--db memory.db]
+const USAGE = `buildaharness-memory serve [--db <file>] [--tokens <file>] [--port 8787] [--host 127.0.0.1]
+buildaharness-memory mcp [--db <file>]              MCP on stdin/stdout; MEMORY_USER_ID names the person
+buildaharness-memory review --user <id> [--db <file>]
 buildaharness-memory confirm <memory id> --user <id> | reject <memory id> --user <id>
-buildaharness-memory token --kind host|agent --user <id> [--user <id> ...] [--agent <id>] [--tokens tokens.json]
+buildaharness-memory token --kind host|agent --user <id> [--user <id> ...] [--agent <id>] [--tokens <file>]
   --user '*' gives a host token every user.
+
+Files default to ~/.buildaharness/memory/ (MEMORY_STORE and MEMORY_TOKENS override).
 
 The model that reads conversations: MEMORY_MODEL_URL, MEMORY_MODEL and MEMORY_MODEL_KEY for an OpenAI-style server,
 or MEMORY_ANTHROPIC_MODEL for Claude. Without one, only stated facts become memories.`
 
 async function modelFromEnv(): Promise<Model | undefined> {
   const { MEMORY_MODEL_URL, MEMORY_MODEL, MEMORY_MODEL_KEY, MEMORY_ANTHROPIC_MODEL } = process.env
-  if (MEMORY_ANTHROPIC_MODEL) return (await import('../anthropic.js')).anthropic({ model: MEMORY_ANTHROPIC_MODEL })
+  if (MEMORY_ANTHROPIC_MODEL) {
+    const connector = await import('../anthropic.js').catch(() => {
+      throw new Error('to use Claude, install its SDK beside this package: npm install @anthropic-ai/sdk')
+    })
+    return connector.anthropic({ model: MEMORY_ANTHROPIC_MODEL })
+  }
   if (MEMORY_MODEL_URL && MEMORY_MODEL) return openaiCompatible({ baseUrl: MEMORY_MODEL_URL, model: MEMORY_MODEL, apiKey: MEMORY_MODEL_KEY })
   return undefined
 }
@@ -30,8 +39,9 @@ async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      db: { type: 'string', default: 'memory.db' },
-      tokens: { type: 'string', default: 'tokens.json' },
+      // In the home folder, not the current one: desktop apps start programs wherever they like.
+      db: { type: 'string', default: process.env.MEMORY_STORE ?? join(homedir(), '.buildaharness', 'memory', 'memory.db') },
+      tokens: { type: 'string', default: process.env.MEMORY_TOKENS ?? join(homedir(), '.buildaharness', 'memory', 'tokens.json') },
       port: { type: 'string', default: '8787' },
       host: { type: 'string', default: '127.0.0.1' },
       kind: { type: 'string' },
@@ -40,6 +50,7 @@ async function main(): Promise<void> {
     },
   })
   const tokensPath = resolve(values.tokens!)
+  for (const file of [tokensPath, resolve(values.db!)]) mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
   if (positionals[0] === 'token') {
     const users = values.user?.includes('*') ? '*' : (values.user ?? [])
     const { token, stored } = issueToken({ kind: values.kind as 'host' | 'agent', users, ...(values.agent && { agentId: values.agent }) })

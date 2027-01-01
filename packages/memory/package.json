@@ -1,7 +1,6 @@
 {
   "name": "@buildaharness/memory",
   "version": "0.1.0",
-  "private": true,
   "description": "Memory for agents: a record of what was said and done, and memories worked out from it",
   "license": "Apache-2.0",
   "type": "module",
@@ -9,7 +8,8 @@
     "node": ">=22.13"
   },
   "files": [
-    "dist"
+    "dist",
+    "!dist/**/*.test.*"
   ],
   "exports": {
     ".": {
@@ -44,7 +44,6 @@
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
-    "@modelcontextprotocol/sdk": "^1.32.3",
     "@types/node": "^22.19.0",
     "ai": "^7.1.23",
     "typescript": "^5.4.5",
@@ -53,8 +52,7 @@
   },
   "peerDependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
-    "ai": "^7.0.0",
-    "@modelcontextprotocol/sdk": "^1.32.0"
+    "ai": "^7.0.0"
   },
   "peerDependenciesMeta": {
     "@anthropic-ai/sdk": {
@@ -62,12 +60,30 @@
     },
     "ai": {
       "optional": true
-    },
-    "@modelcontextprotocol/sdk": {
-      "optional": true
     }
   },
   "bin": {
     "buildaharness-memory": "./dist/server/cli.js"
-  }
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://buildaharness.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3IVIS/buildaharness.git",
+    "directory": "packages/memory"
+  },
+  "keywords": [
+    "buildaharness",
+    "agent-memory",
+    "ai-agent",
+    "llm",
+    "mcp",
+    "memory",
+    "vercel-ai-sdk"
+  ]
 }

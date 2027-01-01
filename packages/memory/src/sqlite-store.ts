@@ -63,6 +63,8 @@ CREATE TABLE IF NOT EXISTS conversation (
 
 /** Meaning search over the record compares with this many of the newest entries; older ones are found by their words. */
 export const VECTOR_SCAN = 20_000
+/** The layout of the file. A release that changes it raises this and upgrades older files. */
+export const SCHEMA_VERSION = 1
 /** A query word in more than this share of entries says too little to be worth ranking them all. */
 const COMMON = 0.05
 const COMMON_AT_LEAST = 5_000
@@ -83,7 +85,13 @@ export class SqliteStore implements RecordStore {
     this.db = new DatabaseSync(path)
     // secure_delete overwrites removed rows, so erased text does not stay in the file.
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;')
+    const version = Number(this.db.prepare('PRAGMA user_version').get()!.user_version)
+    if (version > SCHEMA_VERSION) {
+      this.db.close()
+      throw new MemoryError('NotSupported', `this file was written by a newer version (layout ${version}); update the package`)
+    }
     this.db.exec(SCHEMA)
+    this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
     this.db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS record_words USING fts5vocab(record_text, 'row')")
     // The same for the word index, which otherwise keeps removed words until it next merges.
     this.db.exec("INSERT INTO record_text (record_text, rank) VALUES ('secure-delete', 1)")

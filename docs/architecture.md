@@ -488,6 +488,7 @@ These packages are in the workspace (`chat-ui`, `desktop`, `compiler`, `nodes`, 
 | `@buildaharness/app-exporter` | Writes a framework project (LangGraph, CrewAI, MS Agent Framework) from a design file |
 | `@buildaharness/runtime` | Framework-agnostic TypeScript runtime — executes FlowSpec flows without a server |
 | `@buildaharness/react` | React hook (`useHarness`) for embedding runtime-driven flows in React apps |
+| `@buildaharness/memory` | Agent memory for any app: record, memories, search, Vercel AI SDK adapter, MCP and REST servers — see [Agent memory package](#buildaharnessmemory) |
 | `@buildaharness/proxy` | LLM proxy that keeps API keys server-side — ships as a Cloudflare Worker or Docker service |
 | `@buildaharness/aielia` | Everyday chat assistant (Aielia) that runs the full harness client-side every turn; one shared implementation for the `aielia` CLI, `chat-ui` (Chat and Write) and the desktop app — see [Aielia (the assistant)](#aielia-the-assistant) and `packages/aielia/README.md`. Also ships a standalone CLI binary (installers at myaielia.com) |
 
@@ -498,6 +499,20 @@ The harness. Its pure-data constants are generated from `spec/harness-core.json`
 A `toolFn` can additionally report an `ExecutionStatus` of `'continue'` (not just `'complete'`/`'failed'`) via a `ContinuableExecutionOutcome` return value (`{ __harnessExecutionStatus, output?, error? }`) — `driveMainLoop` keeps the task RUNNING and re-suspends at the same `action_gate` point instead of marking it COMPLETE, so a task can signal "more work to do" across a real process restart. This bumped the checkpoint schema to v2 (`CHECKPOINT_MIGRATIONS[1]` upgrades a v1 checkpoint in place) and added an `onGateDecision` callback surfacing what used to be a silent BLOCK/ESCALATE outcome. A `toolFn` can also throw a `HarnessPauseSignal`-marked object (`{ __harnessPause: true }`) to signal a non-failure pause — rethrown untouched, no SYSTEM_ERROR evidence recorded — and `toolExecutors`' values may return a plain value or a `Promise` (`execute()` is `async`). `execute()` additionally passes a `ToolExecutorContext` (`worldModel`, `evidenceStore`, and optional live `controlState` / `diagnostics` / `failureDiagnostics`) to each `toolFn`, so a proposer can gate its own tool calls against the harness's own resolved `ControlState`; a zero-arg `toolFn` written before this ignores the argument.
 
 These primitives are what Aielia's one-loop design drives: `AgentLoop`'s proposers run one tool iteration per `driveMainLoop` step, gated by `ASSISTANT_ONE_LOOP` (default `enabled`; `=disabled` is the byte-identical escape hatch, INV-19). See [Aielia (the assistant)](#aielia-the-assistant) and `packages/harness/README.md`.
+
+### `@buildaharness/memory`
+
+A memory for agents that depends on nothing else in this repository. It is **not** the memory Aielia uses today (above),
+nor the `/memory/*` service; moving Aielia onto it is planned, not done.
+
+- **Two layers.** The record holds every message and action, numbered per conversation. Memories are claims worked out from
+  it, each with statements pointing back to the messages. Strength and status are computed by rule, not by the model.
+- **Ports.** `Model` (reads conversations), `Embedder` (optional), `Reranker` (optional) and `RecordStore` (SQLite or in
+  memory). The core imports no Node module; the SQLite store does.
+- **Ways in.** The library, Vercel AI SDK middleware, an MCP server and a REST server. Agents, through any of them, cannot
+  approve or delete, and what they add waits. REST tokens name the users they reach.
+
+Details and limitations: [the package README](../packages/memory/README.md).
 
 ### `@buildaharness/runtime`
 

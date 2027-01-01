@@ -48,6 +48,7 @@ Runs entirely in your browser tab. No accounts, sharing or hosted runs yet. [Wha
 | Put approval, a spending limit and an audit record in front of an agent you did not build | [`bah gateway`](docs/platform/gateway.md) (the `bah` command is not released yet; it runs from this repository) |
 | Generate a standalone app from a design file, or export it to LangGraph / CrewAI / MS Agent Framework | [Build an app from shared parts](docs/app-from-parts/README.md) |
 | Draw a flow and compile it for LangGraph, CrewAI, Mastra or MS Agent Framework | [Getting started](docs/getting-started.md) (needs the full stack: `docker compose up`) |
+| Give your agent memory that shows where each memory came from | [`@buildaharness/memory`](packages/memory/README.md) (early release): a library, an MCP server and a REST server |
 | Use an assistant built this way | `npx @buildaharness/aielia` ([Aielia](https://myaielia.com)) |
 
 ## Use the libraries
@@ -91,6 +92,7 @@ clock or a random id in it can never be approved. (In published 0.5.x it covers 
 | [`@buildaharness/harness`](packages/harness/README.md) | The 11-layer control loop: world model, control state, verification, recovery |
 | [`@buildaharness/app-generator`](packages/app-generator/README.md) · [`app-exporter`](packages/app-exporter/README.md) | A standalone TypeScript app, or a LangGraph / CrewAI / MS Agent Framework project, from a design file |
 | [`@buildaharness/canvas`](packages/canvas/README.md) | The embeddable flow canvas |
+| [`@buildaharness/memory`](packages/memory/README.md) | Agent memory: a record of what was said and done, and memories worked out from it, with approval, history and forgetting. 0.1, early |
 | [`@buildaharness/aielia`](packages/aielia/README.md) | The assistant, as a library |
 
 Every shared part, with inputs, outputs and failure behaviour, is in the [part catalogue](https://buildaharness.com/parts).
