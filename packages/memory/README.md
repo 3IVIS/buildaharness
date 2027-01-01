@@ -12,7 +12,8 @@ Claude Sonnet and Haiku (`bench/scenarios.mjs`); recall has had only a small mea
 
 Node 22.13 or later.
 
-> **This page describes the repository.** Version 0.2.0 on npm does not yet include [mem0 support](#with-mem0).
+> **This page describes the repository.** Version 0.2.0 on npm does not yet include [mem0 support](#with-mem0), or
+> `infer`, `metadata` and `expirationDate` on `add`.
 
 ## Quickstart (Vercel AI SDK with Claude)
 
@@ -57,6 +58,8 @@ const filters = { userId: 'alice' }
 const { text } = await memory.buildContext(question, { filters: scope })      // a block for your prompt, or ''
 await memory.add(turn, scope)                                                 // read in batches of 10
 await memory.add(turn, { ...scope, extract: 'now' })                          // "remember this"
+await memory.add(note, { ...scope, infer: false })                            // kept word for word, not read
+await memory.add(turn, { ...scope, metadata: { source: 'form' }, expirationDate: '2027-06-01' })
 
 await memory.pending({ filters })                                             // waiting for the person
 await memory.confirm(id, { filters })                                         // never a tool for the model

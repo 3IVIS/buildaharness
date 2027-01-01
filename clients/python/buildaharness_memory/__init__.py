@@ -52,10 +52,13 @@ class MemoryClient:
 
     # what was said
     def add(self, messages: Union[str, List[Json]], userId: str, runId: Optional[str] = None, extract: Optional[str] = None,
-            project: Optional[str] = None, facts: Optional[List[Json]] = None) -> Json:
-        """With a host token. `extract="now"` reads the messages into memories before returning."""
+            project: Optional[str] = None, facts: Optional[List[Json]] = None, infer: Optional[bool] = None,
+            metadata: Optional[Json] = None, expirationDate: Optional[str] = None) -> Json:
+        """With a host token. `extract="now"` reads the messages into memories before returning; `infer=False` keeps
+        each user message word for word."""
         said = {"text": messages} if isinstance(messages, str) else {"messages": messages}
-        return self._call("POST", "/v1/memories", body={**said, "userId": userId, "runId": runId, "extract": extract, "project": project, "facts": facts})
+        return self._call("POST", "/v1/memories", body={**said, "userId": userId, "runId": runId, "extract": extract, "project": project, "facts": facts,
+                                                     "infer": infer, "metadata": metadata, "expirationDate": expirationDate})
 
     def propose(self, text: str, userId: str, runId: Optional[str] = None) -> Json:
         """With an agent token: something the agent suggests remembering. It waits for the person."""

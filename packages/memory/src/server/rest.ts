@@ -94,7 +94,7 @@ export function createHandler(memory: MemoryClient, tokens: () => readonly Store
           return memory.propose(body.text, { ...filters, project: body.project })
         }
         if (!Array.isArray(body.messages) && typeof body.text !== 'string') throw new HttpError(400, 'send "messages" or "text"')
-        return memory.add(body.messages ?? body.text, { ...filters, extract: body.extract, facts: body.facts, project: body.project })
+        return memory.add(body.messages ?? body.text, { ...filters, extract: body.extract, facts: body.facts, project: body.project, infer: body.infer, metadata: body.metadata, expirationDate: body.expirationDate })
       }
       if (method === 'POST' && second === 'search') return memory.search(String(body.query ?? ''), search())
       if (method === 'GET' && !second) {
