@@ -140,6 +140,18 @@ export function createHandler(memory: MemoryClient, tokens: () => readonly Store
         return third === 'confirm' ? memory.confirm(second, { filters }) : memory.reject(second, { filters }).then(() => ({}))
       }
     }
+    if (first === 'forget' && method === 'POST' && !second) {
+      host()
+      return memory.forgetMatching(String(body.topic ?? ''), { filters: scope(), dryRun: body.dryRun !== false, erase: body.erase === true })
+    }
+    if (first === 'questions') {
+      host()
+      if (method === 'POST' && !second) return memory.openQuestions({ filters: scope(), topic: String(body.topic ?? '') })
+      if (method === 'POST' && second && third === 'answer') {
+        const { filters } = await visible(second)
+        return { answer: await memory.answer(second, String(body.reply ?? ''), { filters }) }
+      }
+    }
     if (first === 'conversations' && method === 'POST' && second && third === 'end') {
       host()
       return memory.endConversation(second, { ...scope(), project: body.project })

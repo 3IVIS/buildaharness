@@ -39,6 +39,10 @@
     "./postgres": {
       "types": "./dist/postgres-store.d.ts",
       "import": "./dist/postgres-store.js"
+    },
+    "./indexeddb": {
+      "types": "./dist/indexeddb-store.d.ts",
+      "import": "./dist/indexeddb-store.js"
     }
   },
   "scripts": {
@@ -54,12 +58,15 @@
     "vitest": "^4.1.12",
     "zod": "^4.6.7",
     "pg": "^8.23.1",
-    "@types/pg": "^8.11.0"
+    "@types/pg": "^8.11.0",
+    "dexie": "^4.4.4",
+    "fake-indexeddb": "^6.2.5"
   },
   "peerDependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
     "ai": "^7.0.0",
-    "pg": "^8.11.0"
+    "pg": "^8.11.0",
+    "dexie": "^4.0.0"
   },
   "peerDependenciesMeta": {
     "@anthropic-ai/sdk": {
@@ -69,6 +76,9 @@
       "optional": true
     },
     "pg": {
+      "optional": true
+    },
+    "dexie": {
       "optional": true
     }
   },

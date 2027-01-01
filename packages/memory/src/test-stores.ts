@@ -3,7 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import pg from 'pg'
+import 'fake-indexeddb/auto'
 import { InMemoryStore } from './in-memory-store.js'
+import { IndexedDbStore } from './indexeddb-store.js'
 import { PostgresStore } from './postgres-store.js'
 import { SqliteStore } from './sqlite-store.js'
 import type { RecordStore } from './store.js'
@@ -33,6 +35,7 @@ export function postgresPool(): pg.Pool {
 
 export const stores: [string, () => RecordStore][] = [
   ['in memory', () => new InMemoryStore()],
+  ['IndexedDB', () => new IndexedDbStore(`m-${Math.random()}`)],
   ['SQLite', () => new SqliteStore(join(tempDir(), 'memory.db'))],
   ...(url ? ([['Postgres', () => new PostgresStore(postgresPool())]] as [string, () => RecordStore][]) : []),
 ]

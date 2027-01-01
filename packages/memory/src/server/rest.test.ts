@@ -37,6 +37,9 @@ describe('a token reaches only its users', () => {
     ['GET', `/v1/pending?userId=${userId}`],
     ['POST', `/v1/pending/${id}/confirm`, { userId }],
     ['POST', '/v1/conversations/c1/end', { userId }],
+    ['POST', '/v1/forget', { userId, topic: 'Gdansk', dryRun: false }],
+    ['POST', '/v1/questions', { userId, topic: 'Gdansk' }],
+    ['POST', `/v1/questions/${id}/answer`, { userId, reply: 'yes' }],
     ['POST', '/v1/undo', { userId, seq: 1 }],
     ['GET', `/v1/export?userId=${userId}`],
   ]
@@ -66,7 +69,7 @@ describe('a token reaches only its users', () => {
   it('an agent token cannot act for the person or as another agent', async () => {
     const { call, id, memory } = await setup()
     for (const [method, url, body] of routes(id, 'alice')) {
-      const hostOnly = method === 'PATCH' || method === 'DELETE' || (method === 'POST' && /actions|pending|conversations|undo/.test(url)) || /pending|export/.test(url)
+      const hostOnly = method === 'PATCH' || method === 'DELETE' || (method === 'POST' && /actions|pending|conversations|undo|forget|questions/.test(url)) || /pending|export/.test(url)
       if (hostOnly) expect((await call(bot.token, method, url, body)).status, `${method} ${url}`).toBe(403)
     }
     const added = await call(bot.token, 'POST', '/v1/memories', { userId: 'alice', agentId: 'someone-else', text: 'loves cigars', messages: [{ role: 'user', content: 'I love cigars' }], facts: [{ claim: 'loves cigars' }] })

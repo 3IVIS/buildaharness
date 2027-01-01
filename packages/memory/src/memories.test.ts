@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createMemory, type MemoryOptions, type Model } from './index.js'
 import { SqliteStore } from './sqlite-store.js'
 import { removeTempDirs, stores, tempDir } from './test-stores.js'
-import { COMPARE_MARKER, EXTRACT_MARKER, type Claim, type Verdict } from './judge.js'
+import { ANSWER_MARKER, COMPARE_MARKER, EXTRACT_MARKER, TOPIC_MARKER, type Claim, type Verdict } from './judge.js'
 
 afterEach(removeTempDirs)
 
@@ -325,6 +325,50 @@ describe.each(stores)('memories (%s)', (_name, open) => {
     expect((await memory.getAll({ filters })).results).toHaveLength(2)
     await memory.delete(tea!.id, { filters })
     expect(await state('likes tea')).toEqual([])
+  })
+
+  it('lists what a topic would remove, and removes it only when told', async () => {
+    const { model } = scripted()
+    const judging: Model = {
+      complete: async (s, input, schema) =>
+        s.startsWith(TOPIC_MARKER) ? { ids: JSON.parse(input).items.filter((i: { text: string }) => /peanut|diet/.test(i.text)).map((i: { id: string }) => i.id) } : model.complete(s, input, schema),
+    }
+    const memory = createMemory({ store: open(), model: judging, policy: { sensitive: 'store' } })
+    const filters = { userId: 'alice' }
+    for (const [run, text] of [['a', 'allergy=peanuts'], ['b', 'diet=vegan'], ['c', 'city=Oslo']]) await memory.add(text!, { userId: 'alice', runId: run!, extract: 'now' })
+    const listed = await memory.forgetMatching('what I eat', { filters })
+    expect(listed.matches.map((m) => m.about!.attribute).sort()).toEqual(['allergy', 'diet'])
+    expect((await memory.getAll({ filters })).results).toHaveLength(3)
+    await memory.forgetMatching('what I eat', { filters, dryRun: false })
+    expect((await memory.getAll({ filters })).results.map((m) => m.memory)).toEqual(['user city is Oslo'])
+    expect((await memory.search('peanuts vegan', { filters })).results).toEqual([])
+  })
+
+  it('asks about one guess per conversation, never again, and takes only a plain answer', async () => {
+    const { model } = scripted()
+    const answering: Model = {
+      complete: async (s, input, schema) => {
+        if (!s.startsWith(ANSWER_MARKER)) return model.complete(s, input, schema)
+        const { reply } = JSON.parse(input)
+        return { answer: reply === 'yes' || reply === 'no' ? reply : 'unclear' }
+      },
+    }
+    const memory = createMemory({ store: open(), model: answering })
+    const filters = { userId: 'alice' }
+    for (const [run, text] of [['a', 'pet=dog?'], ['b', 'drink=tea?'], ['c', 'city=Oslo']]) await memory.add(text!, { userId: 'alice', runId: run!, extract: 'now' })
+    const ask = async (runId: string, topic: string) => (await memory.openQuestions({ filters: { ...filters, runId }, topic })).results[0]
+    expect(await ask('x', 'Oslo city')).toBeUndefined() // stated, nothing to ask
+    const pet = await ask('x', 'my pet dog')
+    expect(pet!.memory).toBe('user pet is dog')
+    expect(await ask('x', 'tea drink')).toBeUndefined() // one per conversation
+    expect(await ask('y', 'my pet dog')).toBeUndefined() // not asked twice
+    expect(await memory.answer(pet!.id, 'what time is it', { filters })).toBe('unclear')
+    expect((await memory.get(pet!.id, { filters }))!.status).toBe('waiting')
+    await memory.answer(pet!.id, 'yes', { filters })
+    expect((await memory.get(pet!.id, { filters }))!.status).toBe('active')
+    const tea = await ask('z', 'tea drink')
+    await memory.answer(tea!.id, 'no', { filters })
+    expect((await memory.get(tea!.id, { filters }))!.status).toBe('rejected')
   })
 
   it('checks the whole forgotten list, however long', async () => {

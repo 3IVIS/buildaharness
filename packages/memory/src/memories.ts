@@ -1,6 +1,6 @@
 // Memories: claims worked out from the record, each with its evidence and history.
 import { at } from './entry.js'
-import { compare, extract, type Claim } from './judge.js'
+import { aboutTopic, compare, extract, readAnswer, type Claim } from './judge.js'
 import { leastTrusted, sensitiveHeld, statusFor, strengthOf, usableWhileWaiting } from './rules.js'
 import { REDACTED, screenText, type Redact } from './screen.js'
 import type { Doc, RecordStore } from './store.js'
@@ -626,6 +626,66 @@ export class Memories {
       await this.write(userId, batch, 'user')
       await this.p.store.hide(userId, sources, true)
     })
+  }
+
+  /**
+   * The memories about a topic. With a model every memory is judged, since a topic need share no word with them; without
+   * one, only word matches are found.
+   */
+  async about(userId: string, topic: string): Promise<Memory[]> {
+    const model = this.p.model
+    if (!model) return (await this.p.store.matchDocs(userId, 'memory', words(topic), 200)).map((r) => r.doc.data as Memory)
+    const found: Memory[] = []
+    let cursor: string | undefined
+    do {
+      const page = await this.page(userId, { limit: FORGOTTEN_PER_CALL, cursor })
+      if (page.results.length === 0) break
+      await this.countCall(userId)
+      const ids = new Set(await aboutTopic(model, topic, page.results.map((m) => ({ id: m.id, text: m.memory }))))
+      found.push(...page.results.filter((m) => ids.has(m.id)))
+      cursor = page.cursor
+    } while (cursor)
+    return found
+  }
+
+  /**
+   * At most one thing worth asking the person about, for the conversation and what is being talked about: a claim that is
+   * waiting, disputed or only inferred, that bears on the topic, and that has not been asked before.
+   */
+  async question(scope: Scope & { runId: string }, topic: string, perConversation: number): Promise<Memory | undefined> {
+    const { userId, runId } = scope
+    return this.locked(userId, async () => {
+      const key = `asked:${runId}`
+      const asked = ((await this.p.store.doc(userId, 'state', key))?.data as { asked: number } | undefined)?.asked ?? 0
+      if (asked >= perConversation) return undefined
+      const near = await this.p.store.matchDocs(userId, 'memory', words(topic), 50)
+      const open = near
+        .map((r) => r.doc.data as Memory)
+        .find(
+          (m) =>
+            (m.status === 'waiting' || m.status === 'disputed' || (m.status === 'active' && (m.strength === 'likely' || m.strength === 'possible'))) &&
+            shownTo(m, scope) && !m.metadata?.asked && !m.instructionLike &&
+            // A sensitive guess the person never raised is not brought up.
+            !(m.sensitive && m.how === 'inferred'),
+        )
+      if (!open) return undefined
+      await this.p.store.commit(userId, [
+        memoryDoc({ ...open, metadata: { ...open.metadata, asked: this.iso() } }),
+        { collection: 'state', id: key, data: { asked: asked + 1 } },
+      ])
+      return open
+    })
+  }
+
+  /** What the person answered: yes confirms, no rejects, anything else leaves it as it was. */
+  async answer(userId: string, id: Id, reply: string): Promise<'yes' | 'no' | 'unclear'> {
+    const memory = await this.must(userId, id)
+    if (!this.p.model) throw new MemoryError('NotSupported', 'reading an answer needs a model; use confirm or reject')
+    await this.countCall(userId)
+    const answer = await readAnswer(this.p.model, memory.memory, reply)
+    if (answer === 'yes') await this.confirm(userId, id)
+    if (answer === 'no') await this.reject(userId, id)
+    return answer
   }
 
   /** Puts back what the change with this number, and the ones made with it, replaced. */
