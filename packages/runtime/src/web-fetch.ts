@@ -28,8 +28,10 @@ export const MAX_REDIRECTS = 5
 // call for the vast majority of real pages.
 export const MAX_FETCH_CHARS = 15_000
 
-// The streamed-read byte ceiling is four times the character cap (worst case for non-ASCII UTF-8): it bounds the download
-// when Content-Length is absent or wrong; the character cap is what produces the truncation marker.
+// The download ceiling is far above the character cap: a web page's head, scripts and menus can take hundreds of KB before
+// its own text starts, and the character cap applies to the text, after the markup is gone. At least four times the
+// character cap (worst case for non-ASCII UTF-8). It bounds the download when Content-Length is absent or wrong.
+const MIN_FETCH_BYTES = 2_000_000
 
 const DEFAULT_TIMEOUT_MS = 10_000
 
@@ -187,7 +189,7 @@ export async function fetchTextSafely(options: FetchTextSafelyOptions): Promise<
   const transport: typeof fetch = options.fetch ?? ((...args) => fetch(...args))
   const maxRedirects = options.maxRedirects ?? MAX_REDIRECTS
   const maxChars = options.maxChars ?? MAX_FETCH_CHARS
-  const maxBytes = options.maxBytes ?? 4 * maxChars
+  const maxBytes = options.maxBytes ?? Math.max(MIN_FETCH_BYTES, 4 * maxChars)
   const allowedContentTypes = options.allowedContentTypes ?? DEFAULT_ALLOWED_CONTENT_TYPES
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
 

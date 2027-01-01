@@ -13,15 +13,21 @@ export interface RoutineStarter {
 
 const weekly = (zone: string): RoutineOperation => ({ op: 'set_schedule', schedule: { rule: { kind: 'weekly', weekday: 1, time: '07:00', zone }, missed: 'run_once' } })
 
+const KEY_POINTS =
+  'Work out what kind of page this is and give, in a few short lines, what someone watching it would most want to know: for a product, its name, ' +
+  'price, any earlier price or offer and whether it is available; for an event, its date, place and whether places are left; for an article or ' +
+  'announcement, what is new. Leave out menus, adverts and other items. Say so if the page does not show it.'
+
 export const ROUTINE_STARTERS: readonly RoutineStarter[] = [
   {
     id: 'watch-page',
     name: 'Watch a page',
-    about: 'Each Monday, say what changed on a page. You give the address.',
+    about: 'Each Monday, tell you when what matters on a page changed. You give the address.',
     ops: (zone) => [
       { op: 'add_step', id: 'page', step: { type: 'fetch_page', title: 'Read the page', url: '' } },
-      { op: 'add_step', id: 'changed', step: { type: 'changed_since_last', title: 'Changed since last run?', input: 'page' } },
-      { op: 'add_step', id: 'tell', step: { type: 'notify', title: 'Tell me', message: 'The page changed.', inputs: ['changed'], onlyIf: 'changed' } },
+      { op: 'add_step', id: 'key', step: { type: 'ask_model', title: 'Pick out what matters', task: 'summarise', instructions: KEY_POINTS, inputs: ['page'] } },
+      { op: 'add_step', id: 'changed', step: { type: 'changed_since_last', title: 'Changed since last run?', input: 'page', about: 'the main information of the page, not its menus, adverts or suggestions' } },
+      { op: 'add_step', id: 'tell', step: { type: 'notify', title: 'Tell me', message: 'The page changed.', inputs: ['key'], onlyIf: 'changed' } },
       weekly(zone),
     ],
   },

@@ -40,6 +40,8 @@ export async function renderRoutineContext(port: RoutineContextPort): Promise<st
   const id = port.routineId()
   const found = id === undefined ? undefined : await port.store.get(id)
   const role = 'You help the person with their routines. This reply cannot change, run, send, approve or turn on anything: never say you did. The buttons on the page do those. ' +
+    'This chat also cannot open web pages, search or read mail, but the steps of a routine can. Asked for that, say so and offer to make a routine for it, ' +
+    'which the person then accepts and starts with its run button; do not tell them to go and look themselves. ' +
     'It also cannot remember or record a setting or preference: never say something was noted or saved. Whether a routine sends email without asking is set only by the person, with the "Allow sending without asking" button on the routine in Aielia on the computer (the web page cannot send email). ' +
     'Answer in plain words: never quote JSON, field names or ids from the data below, and name a step by its number and title. ' +
     'Explain a failed run from its recorded reason only: a refused token or key will fail again until it is fixed, so do not call it temporary.'

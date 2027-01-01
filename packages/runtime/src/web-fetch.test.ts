@@ -98,6 +98,14 @@ describe('fetchTextSafely', () => {
     expect(result.text).toBe('{"ok":true}')
   })
 
+  it('reads text that starts far into a large page', async () => {
+    const html = `<html><body><div class="menu-wrap">${'<i></i>'.repeat(10)}<!--${'x'.repeat(150_000)}--></div><main><h1>Olives</h1><p>EUR 5.89</p></main></body></html>`
+    const fetchImpl = (async () => new Response(html, { headers: { 'content-type': 'text/html' } })) as typeof fetch
+    const result = await fetchTextSafely({ url: 'http://public.example/', resolve: publicDns, fetch: fetchImpl })
+    expect(result.text).toContain('EUR 5.89')
+    expect(result.truncated).toBe(false)
+  })
+
   it('truncates the body when it exceeds the byte cap, marking the result truncated', async () => {
     const fetchImpl = (async () => textResponse('y'.repeat(1000))) as typeof fetch
     const result = await fetchTextSafely({ url: 'http://public.example/', resolve: publicDns, fetch: fetchImpl, maxBytes: 100 })
