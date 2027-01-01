@@ -68,7 +68,8 @@ export function affectedJobs(files, { dependents, lockfile }) {
     else if (pkg) {
       if (!(pkg[1] in dependents)) return ALL
       touched.add(pkg[1])
-    } else if (file.startsWith('adapter/')) touched.add('adapter')
+    } else if (file.startsWith('clients/python/')) touched.add('memory')
+    else if (file.startsWith('adapter/')) touched.add('adapter')
     else if (file.startsWith('mastra-runner/')) touched.add('mastra')
     else if (file.startsWith('src/')) touched.add('studio')
     else return ALL

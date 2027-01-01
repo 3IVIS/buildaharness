@@ -910,6 +910,14 @@ jobs:
       - name: Build
         run: npm run build -w packages/memory
 
+      # The Python client, against the server just built.
+      - name: Python client
+        run: |
+          pip install pytest ./clients/python
+          pytest clients/python/tests -q
+        env:
+          MEMORY_SERVER_REQUIRED: '1'
+
   memory-service-package:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.jobs), 'memory-service-package')
