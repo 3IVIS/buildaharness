@@ -1,4 +1,6 @@
 // Memories: claims worked out from the record, each with its evidence and history.
+import type { ForeignMemory, ImportReport } from './imports.js'
+import type { Indexed } from './index-sync.js'
 import { at } from './entry.js'
 import { applies, FACETS, mayBothApply, situation, written } from './conditions.js'
 import { aboutTopic, compare, extract, readAnswer, type Claim } from './judge.js'
@@ -38,6 +40,8 @@ export interface MemoriesPorts {
   now(): Date
   newId(): Id
   onError?: (error: unknown) => void
+  /** Another framework used as one more way of searching (governed mode). */
+  index?: Indexed
 }
 
 interface Forgotten {
@@ -192,6 +196,60 @@ export class Memories {
     })
   }
 
+  /**
+   * Memories from another framework. Each has one piece of evidence saying only that it was imported: no words or history
+   * come with it, so it is usable but unconfirmed. Screening and the forgotten list apply.
+   */
+  importForeign(userId: string, items: ForeignMemory[], from: string, dryRun: boolean): Promise<Omit<ImportReport, 'truncated'>> {
+    return this.locked(userId, async () => {
+      const forgotten = new Set(await this.forgottenClaims(userId))
+      const batch = new Batch()
+      const added: ImportReport['added'] = []
+      const taken = new Set<Id>()
+      let skipped = 0
+      let blocked = 0
+      const now = this.iso()
+      for (const item of items) {
+        const id = `${from}-${item.id}`
+        if (taken.has(id) || (await this.get(userId, id))) {
+          skipped++
+          continue
+        }
+        const text = screenText(item.memory, this.p.redact)
+        if (!text || forgotten.has(text)) {
+          blocked++
+          continue
+        }
+        taken.add(id)
+        added.push({ id, memory: text })
+        const createdAt = item.createdAt ?? now
+        batch.set(undefined, {
+          id, memory: text, appliesWhen: [], status: 'active', strength: 'possible', lifetime: 'lasting', origin: 'user', how: 'inferred',
+          scope: { userId }, createdAt, updatedAt: item.updatedAt ?? createdAt,
+          metadata: { ...item.metadata, importedFrom: from, importedAt: now, importedId: item.id },
+        }, 'added')
+        batch.statements.push({
+          id: `${id}-source`, memoryId: id, saidBy: 'user', how: 'inferred', stance: 'asserted', effect: 'supports',
+          ref: { conversationId: `${from} import`, seq: 0, entryId: `${id}-not-recorded` }, confidence: 'weak', saidAt: createdAt, recordedAt: now,
+        })
+      }
+      if (!dryRun) await this.write(userId, batch, 'host')
+      return { added, skipped, blocked }
+    })
+  }
+
+  /** Every memory that came from one import source, whatever its status now. */
+  async imported(userId: string, from: string): Promise<Memory[]> {
+    const found: Memory[] = []
+    let cursor: string | undefined
+    do {
+      const page = await this.page(userId, { limit: 1000, cursor })
+      found.push(...page.results.filter((m) => m.metadata?.importedFrom === from))
+      cursor = page.cursor
+    } while (cursor)
+    return found
+  }
+
   /** The memories resting on a record entry. */
   async restingOn(userId: string, entryId: Id): Promise<Memory[]> {
     const docs = await this.p.store.docs(userId, 'statement', { b: entryId, limit: ALL })
@@ -236,6 +294,7 @@ export class Memories {
     batch.puts.push(...batch.statements.map(statementDoc), { collection: 'state', id: 'changes', data: { changes: seq } })
     if (batch.puts.length === 1 && batch.removes.length === 0) return
     await this.p.store.commit(userId, batch.puts, batch.removes)
+    await this.p.index?.sync(userId, changed.map(([id]) => id))
     // Vectors are an index: a failure here loses no memory.
     const reworded = changed.flatMap(([, c]) => (c.after && c.after.memory !== c.before?.memory ? [c.after] : []))
     await this.embedMemories(userId, reworded)
@@ -619,6 +678,10 @@ export class Memories {
       const after: Memory = {
         ...memory,
         ...patch,
+        // Where it was imported from stays with it, whatever the caller does to the rest.
+        ...(patch.metadata !== undefined && {
+          metadata: { ...patch.metadata, ...Object.fromEntries(Object.entries(memory.metadata ?? {}).filter(([k]) => k.startsWith('imported'))) },
+        }),
         ...(patch.memory !== undefined && { memory: screenText(patch.memory, this.p.redact), strength: 'established' as const, status: 'active' as const }),
         updatedAt: this.iso(),
       }
@@ -650,6 +713,8 @@ export class Memories {
           ...history.map((c) => ({ collection: 'change' as const, id: changeDoc(c).id })),
         ])
         await this.p.store.removeEntries(userId, sources, { erase: true })
+        const kept = await this.p.index?.sync(userId, [id])
+        if (kept?.length) throw new MemoryError('NotSupported', 'erased here, but the index backend still holds the text')
         return
       }
       const batch = new Batch()
@@ -767,6 +832,12 @@ export class Memories {
       } catch (error) {
         this.p.onError?.(error)
       }
+    }
+    if (this.p.index) {
+      // Filtered against our records like any other hit, so a failed delete there cannot bring a memory back.
+      const ids = await this.p.index.search(userId, query, pool)
+      const docs = await Promise.all(ids.map((id) => this.p.store.doc(userId, 'memory', id)))
+      add(docs.flatMap((doc) => (doc ? [{ doc, score: 1 }] : [])))
     }
     for (const status of ['active!', 'waiting!']) {
       for (const doc of await this.p.store.docs(userId, 'memory', { a: status, limit: ALL })) {

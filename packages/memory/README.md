@@ -12,6 +12,8 @@ Claude Sonnet and Haiku (`bench/scenarios.mjs`); how well it recalls has not bee
 
 Node 22.13 or later.
 
+> **This page describes the repository.** Version 0.2.0 on npm does not yet include [mem0 support](#with-mem0).
+
 ## Quickstart (Vercel AI SDK with Claude)
 
 ```bash
@@ -132,6 +134,34 @@ curl -X POST localhost:8787/v1/context -H "authorization: Bearer $TOKEN" -d '{"f
 Every token names the users it reaches. A **host** token relays the conversation and does what the person does. An
 **agent** token, for anything a model drives, is tied to one user and one agent, and what it adds waits. There is no
 TLS: keep the server on this machine or put it behind something that has it.
+
+## With mem0
+
+Use mem0 as one more way of searching (**governed**: our records are the truth), or behind our method names with its
+own records (**direct**), or move its memories over.
+
+```ts
+import { Memory } from 'mem0ai/oss'
+import { createMemory, directMemory, fromMem0, mem0Backend } from '@buildaharness/memory'
+
+const mem0 = new Memory({ /* your config */ disableHistory: true })
+
+const governed = createMemory({ store, model, index: mem0Backend(mem0) })   // approved text only goes to mem0
+const direct = directMemory(mem0Backend(mem0))                              // approval, why and undo: NotSupported
+
+await governed.importMemories(await fromMem0(mem0, 'alice'), { filters: { userId: 'alice' }, from: 'mem0' })
+```
+
+- In governed mode mem0 receives the text of memories in use, nothing else, and what it returns is checked against our
+  records. If it is down, writes still succeed and it catches up later (or with `reindex`).
+- Keep `disableHistory: true`: otherwise mem0 keeps deleted text, and `delete(..., { erase: true })` says so by
+  failing after it has erased our side. Even then, mem0's SQLite files are not overwritten, so the bytes stay in them
+  until reused.
+- Imported memories are used at once, marked unconfirmed and tagged `metadata.importedFrom`. `confirmImported`,
+  `imported` and `removeImported` act on them as a group. On the command line:
+  `npx @buildaharness/memory import mem0 --user alice --dry-run`.
+- Tested against mem0ai 3.3.1. The hosted service works for import only (its adds return no id to keep), and that path
+  has not been run against it. mem0 returns at most 10,000 memories per user here, and says when it may have more.
 
 ## In a browser
 
