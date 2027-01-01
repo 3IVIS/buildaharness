@@ -73,7 +73,8 @@ describe.each(stores)('the record (%s)', (_name, open) => {
       { tool: 'fetch', summary: 'fetched', args: { url: 'https://u:hunter2@example.com/x', apiKey: 'abc123' }, outcome: 'succeeded', observedBy: 'runtime' },
       alice,
     )
-    const stored = JSON.stringify((await memory.export({ filters: alice })).entries)
+    // Without the ids: a random one can contain the card's digits.
+    const stored = JSON.stringify((await memory.export({ filters: alice })).entries.map(({ id: _id, ...entry }) => entry))
     for (const gone of ['sk-abc', 'surprise', '4111', 'Gdansk', 'not for you', 'hunter2', 'abc123']) expect(stored).not.toContain(gone)
     expect(stored).toContain('1234 5678 9012 3456')
     expect((await memory.readRecord({ filters: alice })).results).toHaveLength(2)
