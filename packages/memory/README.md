@@ -69,6 +69,40 @@ is put to the agent as something to ask about.
 Word search has no list of common words, so in a small memory a note can match on a word like "a". Set an embedder
 where that matters.
 
+## Server
+
+```bash
+npm run build -w packages/memory
+node packages/memory/dist/server/cli.js token --kind host --user alice      # printed once; only its hash is saved
+node packages/memory/dist/server/cli.js token --kind agent --user alice --agent support-bot
+node packages/memory/dist/server/cli.js serve                                # http://127.0.0.1:8787
+curl -X POST localhost:8787/v1/context -H "authorization: Bearer $TOKEN" -d '{"filters":{"userId":"alice"},"query":"dinner"}'
+```
+
+Every token names the users it reaches. A **host** token relays the conversation and does what the person does
+(confirm, correct, forget, record actions, export). An **agent** token, for anything a model drives, is tied to one user
+and one agent: what it adds is stored as the agent's own words and waits for the person. There is no TLS: keep it on
+this machine or put it behind something that has it.
+
+## MCP (coding agents and desktop apps)
+
+```json
+{ "mcpServers": { "memory": {
+  "command": "node", "args": ["/path/to/packages/memory/dist/server/cli.js", "mcp", "--db", "/path/to/memory.db"],
+  "env": { "MEMORY_USER_ID": "me" } } } }
+```
+
+Tools: `memory_search`, `memory_add`, `memory_read`, `memory_why`, `memory_actions`. What the agent saves **waits**:
+it is not used in other conversations until you approve it.
+
+```bash
+node packages/memory/dist/server/cli.js review --user me --db memory.db     # what is waiting
+node packages/memory/dist/server/cli.js confirm <id> --user me --db memory.db
+```
+
+An MCP server cannot see the conversation, so on its own it learns only what the agent chooses to save. Hook scripts
+that feed it the real transcript are not written yet.
+
 ## Limits and size
 
 Recall gives up after one second and returns nothing (`limits.contextTimeoutMs`). `limits.modelCallsPerDay` caps the
