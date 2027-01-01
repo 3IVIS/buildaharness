@@ -19,6 +19,14 @@
     "./sqlite": {
       "types": "./dist/sqlite-store.d.ts",
       "import": "./dist/sqlite-store.js"
+    },
+    "./anthropic": {
+      "types": "./dist/anthropic.d.ts",
+      "import": "./dist/anthropic.js"
+    },
+    "./vercel-ai": {
+      "types": "./dist/vercel-ai.d.ts",
+      "import": "./dist/vercel-ai.js"
     }
   },
   "scripts": {
@@ -27,8 +35,23 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@types/node": "^22.19.0",
+    "ai": "^7.1.23",
     "typescript": "^5.4.5",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "ai": "^7.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@anthropic-ai/sdk": {
+      "optional": true
+    },
+    "ai": {
+      "optional": true
+    }
   }
 }
