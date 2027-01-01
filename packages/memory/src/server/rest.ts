@@ -72,6 +72,7 @@ export function createHandler(memory: MemoryClient, tokens: () => readonly Store
       topK: body.topK,
       threshold: body.threshold,
       project: body.project,
+      context: body.context,
       budgetChars: body.budgetChars,
     })
     /** A memory this caller may see, or "not found": another user's or agent's id says nothing. */

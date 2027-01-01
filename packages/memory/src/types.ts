@@ -110,7 +110,15 @@ export interface Reranker {
   score(query: string, texts: string[]): Promise<number[]>
 }
 
+/** The situation of a request, or a condition of a claim. */
+export interface Condition {
+  facet: 'place' | 'activity' | 'role' | 'audience'
+  name: string
+}
+
 export interface SearchOptions {
+  /** What the host knows about the situation. A memory whose condition is of a facet not given here is kept and shown. */
+  context?: Condition[]
   filters: Scope
   since?: Iso
   until?: Iso
@@ -139,7 +147,10 @@ export interface Memory {
   id: Id
   memory: string
   about?: { subject: string; attribute: string }
-  /** Projects this applies in; empty means everywhere. */
+  /**
+   * When this applies; empty means everywhere. A plain string is a project; others are written "facet:name". Different
+   * facets must all hold; several names of one facet mean any of them.
+   */
   appliesWhen: string[]
   valid?: { from?: Iso; to?: Iso }
   status: Status

@@ -371,6 +371,31 @@ describe.each(stores)('memories (%s)', (_name, open) => {
     expect((await memory.get(tea!.id, { filters }))!.status).toBe('rejected')
   })
 
+  it('keeps values for different places apart and recalls by the place', async () => {
+    const { model } = scripted()
+    // A value written "x@place" was stated as holding there.
+    const placed: Model = {
+      complete: async (s, input, schema) => {
+        const out = (await model.complete(s, input, schema)) as { claims?: Claim[] }
+        for (const c of out.claims ?? []) {
+          const [claim, place] = c.claim.split('@')
+          Object.assign(c, { claim, conditions: place ? [{ facet: 'place', name: place }] : [] })
+        }
+        return out
+      },
+    }
+    const memory = createMemory({ store: open(), model: placed })
+    const filters = { userId: 'alice' }
+    await memory.add('drink=coffee@office', { userId: 'alice', runId: 'a', extract: 'now' })
+    await memory.add('drink=tea@home', { userId: 'alice', runId: 'b', extract: 'now' })
+    expect((await memory.getAll({ filters })).results.map((m) => [m.appliesWhen[0], m.status]).sort()).toEqual([['place:home', 'active'], ['place:office', 'active']])
+    const at = async (name?: string) =>
+      (await memory.search('drink', { filters, context: name ? [{ facet: 'place', name }] : undefined })).memories.map((m) => m.memory).sort()
+    expect(await at('Office')).toEqual(['user drink is coffee'])
+    expect(await at()).toEqual(['user drink is coffee', 'user drink is tea'])
+    expect((await memory.buildContext('drink', { filters })).text).toContain('only for place "office"')
+  })
+
   it('checks the whole forgotten list, however long', async () => {
     const seen: number[] = []
     const store = open()

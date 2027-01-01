@@ -74,6 +74,11 @@ const { results: [guess] } = await memory.openQuestions({ filters: scope, topic:
 if (guess) await memory.answer(guess.id, theirReply, { filters })             // 'yes' | 'no' | 'unclear'
 ```
 
+A memory can carry conditions the person stated: a project, a place, an activity, a role or an audience. Pass what you
+know about the situation (`project`, `context: [{ facet: 'place', name: 'office' }]`). A different project or place
+leaves the memory out; activity, role and audience are compared by meaning when there is an embedder; a facet you say
+nothing about is kept, with the condition shown.
+
 `forgetMatching` removes memories and the messages they rest on, not every message that touches the topic.
 
 Search matches words in any language and, with an `embedder` (`{ model, minSimilarity, embed(texts) }`), meaning.
