@@ -116,6 +116,17 @@ Every token names the users it reaches. A **host** token relays the conversation
 **agent** token, for anything a model drives, is tied to one user and one agent, and what it adds waits. There is no
 TLS: keep the server on this machine or put it behind something that has it.
 
+## In a browser
+
+```ts
+import { createMemory } from '@buildaharness/memory'
+import { IndexedDbStore } from '@buildaharness/memory/indexeddb'          // npm install dexie
+const memory = createMemory({ store: new IndexedDbStore(), model: openaiCompatible({ baseUrl, model }) })
+```
+
+The main entry imports nothing from Node. `erase` removes the rows, but the browser decides when their bytes are
+overwritten.
+
 ## Postgres
 
 ```ts
@@ -141,7 +152,7 @@ newest first. Size has not been measured on Postgres.
 - With SQLite, one process should write to a database at a time. The server or MCP process and the review commands can share a
   file, but writes made at the same moment are not checked against each other.
 - `endConversation` reads what has not been read; it does not judge the whole conversation again.
-- No browser store yet. A [Python client](../../clients/python/README.md) for the server, with
+- A [Python client](../../clients/python/README.md) for the server, with
   LangChain middleware, is in the repository, not on PyPI.
 
 Limits: recall gives up after one second and returns nothing (`limits.contextTimeoutMs`);
