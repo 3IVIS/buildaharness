@@ -219,8 +219,8 @@ export function createMemory(options: MemoryOptions) {
     },
 
     get: async (id: Id, o: { filters: Scope }): Promise<Memory | undefined> => memories.get(user(o.filters), id),
-    getAll: async (o: { filters: Scope; status?: Status[] }): Promise<{ results: Memory[] }> => ({ results: await memories.all(user(o.filters), o.status) }),
-    pending: async (o: { filters: Scope }): Promise<{ results: Memory[] }> => ({ results: await memories.all(user(o.filters), ['waiting', 'disputed']) }),
+    getAll: async (o: { filters: Scope; status?: Status[] } & PageOptions): Promise<Page<Memory>> => memories.page(user(o.filters), o),
+    pending: async (o: { filters: Scope } & PageOptions): Promise<Page<Memory>> => memories.page(user(o.filters), { ...o, status: ['waiting', 'disputed'] }),
     /** For the person, never a tool the model can call. */
     confirm: async (id: Id, o: { filters: Scope }): Promise<Memory> => memories.confirm(user(o.filters), id),
     reject: async (id: Id, o: { filters: Scope }): Promise<void> => memories.reject(user(o.filters), id),
@@ -241,8 +241,8 @@ export function createMemory(options: MemoryOptions) {
     /** Memories and record entries that bear on the query, best first. Nothing is a valid answer. */
     async search(query: string, o: SearchOptions & { project?: string }): Promise<{ memories: (Memory & { score: number; confirmed: boolean })[]; results: SearchHit[] }> {
       const narrowed = searchOptions(o)
-      const found = await memories.recall(narrowed.filters, query, { project: o.project, limit: o.topK ?? 10, threshold: o.threshold })
-      return { memories: found.map((f) => ({ ...f.memory, score: f.score, confirmed: f.confirmed })), results: await searchRecord(options, query, narrowed) }
+      const found = await memories.recall(narrowed.filters, query, { project: o.project, limit: o.topK ?? 10, threshold: o.threshold, since: narrowed.since, until: narrowed.until })
+      return { memories: found.map(({ memory, ...how }) => ({ ...memory, ...how })), results: await searchRecord(options, query, narrowed) }
     },
 
     /**
@@ -254,7 +254,7 @@ export function createMemory(options: MemoryOptions) {
       const nothing: Context = { text: '', memories: [], entries: [], ask: [] }
       const build = async (): Promise<Context> => {
         const current = narrowed.filters.runId
-        const found = await memories.recall(narrowed.filters, query, { project: o.project, limit: o.topK ?? 10, threshold: o.threshold })
+        const found = await memories.recall(narrowed.filters, query, { project: o.project, limit: o.topK ?? 10, threshold: o.threshold, since: narrowed.since, until: narrowed.until })
         const hits = await searchRecord(options, query, { ...narrowed, filters: { ...narrowed.filters, runId: undefined } }, current)
         // A message that a replaced memory rests on says so, and gives the value that holds now.
         const replaced = new Map<Id, string>()
@@ -345,10 +345,18 @@ export function createMemory(options: MemoryOptions) {
       await store.remove({ userId: user(o.filters), agentId: o.filters.agentId, conversationId: o.filters.runId }, { erase: o.erase })
     },
 
+    /** The record first, then the memories with their evidence, a page at a time. */
     async export(o: RecordFilters): Promise<MemoryExport> {
-      const { results, cursor } = await page(o)
-      const derived = o.cursor === undefined ? await memories.exportAll(user(o.filters)) : undefined
-      return { schemaVersion: 1, entries: results, ...(cursor !== undefined && { cursor }), ...derived }
+      const userId = user(o.filters)
+      let entries: TimelineEntry[] = []
+      // A cursor starting with "m" is past the record.
+      if (!o.cursor?.startsWith('m')) {
+        const record = await page(o)
+        if (record.cursor !== undefined) return { schemaVersion: 1, entries: record.results, cursor: record.cursor }
+        entries = record.results
+      }
+      const { memories: found, statements, cursor } = await memories.exportPage(userId, { limit: o.limit, cursor: o.cursor?.startsWith('m') ? o.cursor.slice(1) : undefined })
+      return { schemaVersion: 1, entries, memories: found, statements, ...(cursor !== undefined && { cursor: `m${cursor}` }) }
     },
 
     /** Brings exported entries into one user's memory. Running it again adds nothing twice. */

@@ -67,6 +67,23 @@ describe('the Vercel AI SDK adapter', () => {
   })
 })
 
+describe('through the adapter', () => {
+  it('a secret is not stored and an inference still waits', async () => {
+    const extraction: Model = {
+      complete: async (_s, input) => {
+        const e = JSON.parse(input).entries?.find((x: { who: string }) => x.who === 'user')
+        return { redact: [], claims: e ? [{ claim: 'user may like tea', subject: 'user', attribute: 'drink', from: [e.number], how: 'inferred', stance: 'asserted', direct: true, lasting: true, sensitive: false }] : [] }
+      },
+    }
+    const memory = createMemory({ store: new InMemoryStore(), model: extraction })
+    const model = new MockLanguageModelV4({ doGenerate: async () => reply('ok') })
+    await generateText({ model: wrapLanguageModel({ model, middleware: memoryMiddleware(memory, scope) }), prompt: 'tea? key sk-abcdefghijklmnopqrstuvwx' })
+    await memory.endConversation('now', scope)
+    expect(JSON.stringify((await memory.export({ filters: scope })).entries)).not.toContain('sk-abc')
+    expect((await memory.pending({ filters: scope })).results.map((m) => m.memory)).toEqual(['user may like tea'])
+  })
+})
+
 const schema = { type: 'object', properties: { kind: { enum: ['a', 'b'] }, list: { type: 'array', items: { type: 'object', properties: {} } } } }
 
 /** A stand-in for the network: keeps what was sent, answers with `body`. */

@@ -248,6 +248,84 @@ describe.each(stores)('memories (%s)', (_name, open) => {
     expect((await to.why(city!.id, mine)).entries).toHaveLength(1)
   })
 
+  it('keeps two values that apply in different projects, whatever the model says', async () => {
+    const { model } = scripted()
+    const projects: Model = {
+      complete: async (system, input, schema) => {
+        const out = (await model.complete(system, input, schema)) as { claims?: Claim[] }
+        out.claims?.forEach((c) => (c.projectOnly = true))
+        return out
+      },
+    }
+    const memory = createMemory({ store: open(), model: projects })
+    await memory.add('indent=tabs', { userId: 'alice', runId: 'c1', extract: 'now', project: 'web' })
+    await memory.add('indent=spaces', { userId: 'alice', runId: 'c2', extract: 'now', project: 'app' })
+    const all = (await memory.getAll({ filters: { userId: 'alice' } })).results
+    expect(all.map((m) => [m.memory, m.status, m.appliesWhen[0]]).sort()).toEqual([['user indent is spaces', 'active', 'app'], ['user indent is tabs', 'active', 'web']])
+  })
+
+  it('shows the model what was said before, oldest first', async () => {
+    const seen: any[] = []
+    const { model } = scripted()
+    const spy: Model = { complete: (s, i, sc) => (s.startsWith(COMPARE_MARKER) && seen.push(JSON.parse(i)), model.complete(s, i, sc)) }
+    const memory = createMemory({ store: open(), model: spy })
+    for (const [run, text] of [['c1', 'city=Gdansk'], ['c2', 'city=Gdansk'], ['c3', 'city=Oslo']]) await memory.add(text!, { userId: 'alice', runId: run!, extract: 'now' })
+    expect(seen.at(-1).remembered[0].said.map((s: { words: string }) => s.words)).toEqual(['city=Gdansk', 'city=Gdansk'])
+    expect(seen.at(-1).claims[0].saidAt).toBeDefined()
+  })
+
+  it('shows a conflict instead of dropping it', async () => {
+    const { memory, say, filters } = setup()
+    await say('city=Oslo')
+    await say('city=Rome?', 'c3')
+    const block = await memory.buildContext('city', { filters: { ...filters, runId: 'new' } })
+    expect(block.text).toContain('user city is Oslo (conflicts with: user city is Rome)')
+    expect(block.text).toContain('user city is Rome (unconfirmed; worked out, not said; conflicts with: user city is Oslo)')
+  })
+
+  it('finds by subject and narrows by time', async () => {
+    const { memory, filters } = setup()
+    await memory.add('x', { userId: 'alice', runId: 'c1', facts: [{ claim: 'prefers mornings', subject: 'Bartek' }] })
+    expect((await memory.search('Bartek', { filters })).memories).toHaveLength(1)
+    expect((await memory.search('Bartek', { filters, until: '2020-01-01' })).memories).toEqual([])
+  })
+
+  it('does not count a repeat of a remembered note as new evidence', async () => {
+    const { model } = scripted()
+    let claimed = 0
+    // The second time, the model says the message only repeats what was remembered.
+    const echoing: Model = {
+      complete: async (system, input, schema) => {
+        const out = (await model.complete(system, input, schema)) as { claims?: Claim[] }
+        out.claims?.forEach((c) => (c.echo = claimed++ > 0))
+        return out
+      },
+    }
+    const memory = createMemory({ store: open(), model: echoing })
+    for (const run of ['c1', 'c2']) await memory.add('pet=dog?', { userId: 'alice', runId: run, extract: 'now' })
+    expect((await memory.getAll({ filters: { userId: 'alice' } })).results.map((m) => m.strength)).toEqual(['possible'])
+  })
+
+  it('pages through memories and through an export', async () => {
+    const { memory, filters } = setup()
+    for (let i = 0; i < 5; i++) await memory.add(`n${i}`, { userId: 'alice', runId: `c${i}`, facts: [{ claim: `fact ${i}` }] })
+    const first = await memory.getAll({ filters, limit: 2 })
+    const rest = await memory.getAll({ filters, limit: 10, cursor: first.cursor })
+    expect([first.results.length, rest.results.length, rest.cursor]).toEqual([2, 3, undefined])
+    const to = createMemory({ store: open() })
+    let cursor: string | undefined
+    let pages = 0
+    do {
+      const page = await memory.export({ filters, limit: 2, cursor })
+      await to.import(page, { filters: { userId: 'dora' } })
+      cursor = page.cursor
+      pages++
+    } while (cursor)
+    expect(pages).toBeGreaterThan(3)
+    expect((await to.getAll({ filters: { userId: 'dora' } })).results).toHaveLength(5)
+    expect((await to.readRecord({ filters: { userId: 'dora' } })).results).toHaveLength(5)
+  })
+
   it('checks the whole forgotten list, however long', async () => {
     const seen: number[] = []
     const store = open()

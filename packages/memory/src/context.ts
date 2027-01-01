@@ -28,18 +28,19 @@ export interface Context {
 }
 
 /** Never more certain than it was said. */
-function memoryLine({ memory, confirmed }: { memory: Memory; confirmed: boolean }): string {
+function memoryLine({ memory, confirmed, conflictsWith }: { memory: Memory; confirmed: boolean; conflictsWith?: string }): string {
   const notes = [
     confirmed ? '' : 'unconfirmed',
     memory.how === 'inferred' ? 'worked out, not said' : '',
     memory.appliesWhen.length ? `only in ${memory.appliesWhen.map(inert).join(', ')}` : '',
     memory.origin === 'user' ? '' : `from ${memory.origin} results`,
+    conflictsWith ? `conflicts with: ${inert(conflictsWith)}` : '',
   ].filter(Boolean)
   return `- ${inert(memory.memory)}${notes.length ? ` (${notes.join('; ')})` : ''}`
 }
 
 export function wrapNotes(
-  input: { memories: { memory: Memory; confirmed: boolean }[]; hits: SearchHit[]; replaced: Map<string, string>; ask: Memory[] },
+  input: { memories: { memory: Memory; confirmed: boolean; conflictsWith?: string }[]; hits: SearchHit[]; replaced: Map<string, string>; ask: Memory[] },
   budgetChars: number,
 ): Context {
   const out: Context = { text: '', memories: [], entries: [], ask: [] }
@@ -54,7 +55,11 @@ export function wrapNotes(
   // Safety first: pinned memories come first in `memories`, and these questions before anything ranked.
   for (const m of input.ask) if (take(`- Not confirmed, and it could matter for safety. Ask before relying on it either way: ${inert(m.memory)}`)) out.ask.push(m)
   for (const m of input.memories) if (take(memoryLine(m))) out.memories.push(m.memory)
+  // What is not the person's or the assistant's own words takes at most a third of the record lines.
+  const others = (hit: SearchHit): boolean => hit.kind === 'action' || hit.role === 'tool'
+  let left = Math.max(1, Math.floor(input.hits.length / 3))
   for (const hit of input.hits) {
+    if (others(hit) && left-- <= 0) continue
     const now = input.replaced.get(hit.id)
     // Only what changed is out of date: the same message may hold things that still stand.
     const note = now === undefined ? '' : now ? ` (partly out of date; since then: ${inert(now)})` : ' (partly out of date)'

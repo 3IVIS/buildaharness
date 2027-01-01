@@ -79,7 +79,7 @@ export interface MemoryExport {
   schemaVersion: 1
   entries: TimelineEntry[]
   cursor?: string
-  /** All of them come with the first page. */
+  /** These follow the record, on the last of its pages and after. */
   memories?: Memory[]
   statements?: Statement[]
 }

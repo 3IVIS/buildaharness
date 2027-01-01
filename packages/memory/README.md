@@ -56,7 +56,7 @@ await memory.add(turn, scope)                                     // read in bat
 await memory.add(turn, { ...scope, extract: 'now' })              // "remember this"
 await memory.endConversation('conversation-1', scope)
 const filters = { userId: 'alice' }
-await memory.pending({ filters })                                 // waiting for the person
+await memory.pending({ filters })                                 // waiting for the person, a page at a time
 await memory.confirm(id, { filters })                             // never a tool for the model
 await memory.why(id, { filters })                                 // evidence and the messages behind it
 await memory.delete(id, { filters })                              // forgotten: not used, found or learned again
