@@ -198,7 +198,9 @@ newest first. Size has not been measured on Postgres.
   because safety facts are always included; "recommend a laptop" needing "saving for a deposit" often is not).
   Irrelevant notes come along, about 9 a question; in 8 unrelated questions answered by Claude Sonnet they changed
   no answer.
-- Memories have not been shown to recall better than plain search over the record.
+- Where facts change, memories did better than plain search over the record (`bench/changes.mjs`: 12 changed facts,
+  Claude Sonnet, one run): answers from recall never gave an old value as current, and asked about the one change it
+  could not settle; answers from search over the messages gave the old city as current and an outdated manager.
 - **Set an embedder for real use.** Without one, search matches whole words, with no stemming: "Where do I live?" does
   not match the memory "lives in Gdansk" (the recorded message it came from usually still does). A small memory can
   also recall a note that shares a common word.

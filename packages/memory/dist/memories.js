@@ -335,6 +335,7 @@ export class Memories {
                 entries: shown.map((e) => ({
                     number: e.seq,
                     new: e.seq > read && !asIs.has(e.id),
+                    said: at(e).slice(0, 10),
                     who: e.kind === 'action' ? `action (${e.outcome}, ${e.observedBy})` : e.role,
                     text: e.kind === 'action' ? `${e.summary} ${e.result ?? ''}` : e.text,
                 })),
@@ -636,7 +637,7 @@ export class Memories {
                 else if (relation === 'replaces' && memory.status === 'active') {
                     batch.set(target, { ...target, status: 'replaced', updatedAt: this.iso(), metadata: { ...target.metadata, replacedBy: id } }, 'replaced');
                 }
-                else if (target.status === 'active' && target.strength === 'established') {
+                else if (target.status === 'active' && target.strength === 'established' && (memory.status !== 'active' || memory.strength !== 'established')) {
                     // A weaker claim does not unseat what the person stated: it waits beside it.
                     memory = { ...memory, status: 'waiting', metadata: { disputes: target.id } };
                     batch.set(target, { ...target, metadata: { ...target.metadata, disputedBy: id } }, 'disputed');
