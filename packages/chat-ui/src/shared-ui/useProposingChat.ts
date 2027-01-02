@@ -159,7 +159,7 @@ export function useProposingChat(o: ProposingChatOptions) {
     suggestions: o.suggestions,
     onModel: o.onModel,
     emptyText: o.emptyText,
-    inputPlaceholder: 'Message Aielia',
+    inputPlaceholder: t('messageAielia'),
     longNote: o.longNote,
   })
   useEffect(() => setJobRunning(column.busy), [column.busy])

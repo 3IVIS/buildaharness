@@ -21,7 +21,7 @@ function plain(value: unknown): string {
   if (typeof value === 'string') return value
   if (!value || typeof value !== 'object') return String(value)
   const v = value as { subject?: unknown; body?: unknown; text?: unknown }
-  if (typeof v.subject === 'string' && typeof v.body === 'string') return `Subject: ${v.subject}\n\n${v.body}`
+  if (typeof v.subject === 'string' && typeof v.body === 'string') return t('emailText', { subject: v.subject, body: v.body })
   return typeof v.text === 'string' ? v.text : stepOutputText(JSON.stringify(value))
 }
 /** A record kept only the start of a long value, which no longer parses: the escapes are undone by hand. */

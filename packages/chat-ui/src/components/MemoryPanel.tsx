@@ -96,7 +96,7 @@ function MoreMenu({ busy, items }: { busy: boolean; items: { label: string; run:
  * to confirm a staged write.
  */
 export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget, onUndo, onForgetArchived, onConsolidate, onExport, onImport, onAcceptProposal, onDismissProposal, onRestoreArchived, onForgetDigests, onSetEnabled, onSetMode, onClose }: Props): React.JSX.Element {
-  const picker = useFilePicker({ accept: '.json,application/json', label: 'Choose a memory export', onFile: (file) => onImport?.(file) })
+  const picker = useFilePicker({ accept: '.json,application/json', label: t('chooseMemoryExport'), onFile: (file) => onImport?.(file) })
   if (!data) {
     return (
       <div className="memory-panel">

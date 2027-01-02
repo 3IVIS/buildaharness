@@ -71,7 +71,7 @@ function Root(): React.JSX.Element {
   if (error) return <p role="alert">{t('couldNotStart', { error })}</p>
   if (!opened) return <p>{t('openingYourRoutines')}</p>
   const note = opened.sample ? (
-    <SampleNote long="Changes here are not kept. Add your AI key in Settings to use Aielia on your own routines." short="Not kept."
+    <SampleNote long={t('sampleLong')} short={t('sampleShort')}
       action={!phone && <button type="button" className="write__sample-add" onClick={() => { safeStorage.setItem(OWN_KEY, '1'); setOpened(undefined); setGeneration((n) => n + 1) }}>{t('startMyOwnRoutine')}</button>} />
   ) : undefined
   return (

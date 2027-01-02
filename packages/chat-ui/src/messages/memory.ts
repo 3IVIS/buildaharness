@@ -2,6 +2,7 @@ import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of the Memory panel. */
 export const english = {
+  chooseMemoryExport: 'Choose a memory export',
   did_add: 'Saved',
   did_replace: 'Changed',
   did_retire: 'Set aside',

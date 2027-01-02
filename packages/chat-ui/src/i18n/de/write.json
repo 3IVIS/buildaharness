@@ -422,6 +422,39 @@
 "unitSentence": "Satz",
 "unitParagraph": "Absatz",
 "unitSection": "Abschnitt",
-"unitArticle": "Artikel"
+"unitArticle": "Artikel",
+"countUnsourced": "{count} ohne Quelle",
+"countDoubtful": "{count} fraglich",
+"countStale": "{count} veraltet oder nicht belegt",
+"countNotChecked": "{count} nicht geprüft",
+"countUnchecked": "{count} ungeprüft",
+"countComments": {
+"one": "{count} Kommentar",
+"other": "{count} Kommentare"
+},
+"countOpenComments": {
+"one": "{count} offener Kommentar",
+"other": "{count} offene Kommentare"
+},
+"countSections": {
+"one": "{count} Abschnitt zu prüfen",
+"other": "{count} Abschnitte zu prüfen"
+},
+"countToReview": "{count} zu prüfen",
+"sentenceTitle": "Satz",
+"paragraphTitle": "Absatz",
+"sectionTitle": "Abschnitt",
+"articleTitle": "Artikel",
+"jobNotFinished": "{job} wurde nicht fertig: {reason}",
+"jobNotWork": "{job} hat nicht geklappt",
+"reviewerComments": {
+"one": "{count} Anmerkung steht unter Probleme.",
+"other": "{count} Anmerkungen stehen unter Probleme."
+},
+"itIsOpen": "Er ist geöffnet.",
+"textTab": "Text",
+"untitledWord": "Ohne Titel",
+"chooseExported": "Exportierten Artikel wählen",
+"otherGroup": "Sonstiges"
 }
 }

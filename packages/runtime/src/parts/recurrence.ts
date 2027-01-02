@@ -1,3 +1,4 @@
+import { messages } from '../i18n'
 /**
  * Part: when something that repeats is due. A rule (by hand, once, every N hours, or daily / weekdays / weekly / monthly at a time in an
  * IANA time zone), the time up to which it has been dealt with and the current time give: run now or not, and when it comes next. Times are
@@ -176,17 +177,34 @@ export function dueRun(rule: RecurrenceRule, input: DueRunInput): DueRun {
   return { action: late && missed === 'skip' ? 'miss' : 'run', at, late, through: at, next: nextOccurrence(rule, now, at) }
 }
 
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const english = {
+  byHand: 'by hand only',
+  everyHour: { one: 'every hour', other: 'every {count} hours' },
+  onceOn: 'once on {date} at {time} {zone}',
+  sunday: 'every Sunday at {time} {zone}',
+  monday: 'every Monday at {time} {zone}',
+  tuesday: 'every Tuesday at {time} {zone}',
+  wednesday: 'every Wednesday at {time} {zone}',
+  thursday: 'every Thursday at {time} {zone}',
+  friday: 'every Friday at {time} {zone}',
+  saturday: 'every Saturday at {time} {zone}',
+  monthlyOn: 'monthly on day {day} at {time} {zone}',
+  daily: 'daily at {time} {zone}',
+  weekdays: 'weekdays at {time} {zone}',
+}
+const t = messages('runtime.recurrence', english)
 
-/** A rule in English words, for showing to a person. */
+const DAY_KEYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
+
+/** A rule in words, for showing to a person. */
 export function recurrenceWords(rule: RecurrenceRule): string {
   switch (rule.kind) {
-    case 'manual': return 'by hand only'
-    case 'hours': return rule.every === 1 ? 'every hour' : `every ${rule.every} hours`
-    case 'once': return `once on ${rule.date} at ${rule.time} ${rule.zone}`
-    case 'weekly': return `every ${DAY_NAMES[rule.weekday] ?? `weekday ${rule.weekday}`} at ${rule.time} ${rule.zone}`
-    case 'monthly': return `monthly on day ${rule.day} at ${rule.time} ${rule.zone}`
-    default: return `${rule.kind} at ${rule.time} ${rule.zone}`
+    case 'manual': return t('byHand')
+    case 'hours': return t('everyHour', { count: rule.every })
+    case 'once': return t('onceOn', { date: rule.date, time: rule.time, zone: rule.zone })
+    case 'weekly': return t(DAY_KEYS[rule.weekday] ?? 'sunday', { time: rule.time, zone: rule.zone })
+    case 'monthly': return t('monthlyOn', { day: String(rule.day), time: rule.time, zone: rule.zone })
+    default: return t(rule.kind, { time: rule.time, zone: rule.zone })
   }
 }
 

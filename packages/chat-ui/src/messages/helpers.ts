@@ -2,6 +2,13 @@ import { messages } from '@buildaharness/runtime/i18n'
 
 /** Words the app's helper modules put on screen. */
 export const english = {
+  aiDisclosure: 'You are talking to an AI assistant, not a person. It can make mistakes, so verify anything important.',
+  leftOutPictures: '{file} was left out: one message takes {max} pictures.',
+  scannedAttached: { one: '{file} looks scanned, so its page was attached as a picture.', other: '{file} looks scanned, so its {count} pages were attached as pictures.' },
+  stoppedReply: 'Stopped.',
+  underIssues: '{text} They are under Issues.',
+  needsKey: 'Aielia needs your model key to do this.',
+  messageAielia: 'Message Aielia',
   cannotReadPictures: '{file}: the model you picked cannot read pictures. Pick one that can, or attach a text file.',
   pictureNotRead: '{file} could not be read. PNG, JPEG, GIF and WebP pictures work.',
   notSupported: '{file} is not a text, PDF, Word or PowerPoint file.',

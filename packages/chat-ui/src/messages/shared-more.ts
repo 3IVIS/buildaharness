@@ -2,6 +2,8 @@ import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of further shared screen parts. */
 export const english = {
+  undoWord: 'Undo',
+  panelsLabel: 'Panels',
   howYouHaveUsed: 'How you have used {app}',
   yourUseOf: 'Your use of {app}',
   copy: 'Copy',

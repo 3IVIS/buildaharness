@@ -27,9 +27,9 @@ export function headline(plan: Workplan, today = localDay()): string {
   const overdue = view.findings.filter((f) => f.check === 'overdue').length
   const late = view.findings.filter((f) => f.check === 'late').length
   const { finish, finishDay, lateBy, spare } = view.schedule
-  const the = plan.deadline ? `the ${shortDay(plan.deadline)} deadline` : ''
+  const day = plan.deadline ? shortDay(plan.deadline) : ''
   // With work overdue the computed end and the room to spare no longer hold: they are said as what was planned.
-  const room = lateBy !== undefined ? `${days(lateBy)} past ${the}` : spare === undefined ? '' : overdue ? `deadline ${shortDay(plan.deadline!)}` : spare === 0 ? `on ${the}` : `${days(spare)} to spare before ${the}`
+  const room = lateBy !== undefined ? (day ? t('daysPastDeadline', { days: days(lateBy), day }) : t('daysPast', { days: days(lateBy) })) : spare === undefined ? '' : overdue ? t('deadlineOn', { day }) : spare === 0 ? t('onDeadline', { day }) : t('daysToSpare', { days: days(spare), day })
   const ends = overdue ? t('plannedEnd') : t('ends')
   return [finish ? `${ends} ${shortDay(finish)}` : t('endsDay', { ends, day: finishDay }), room, overdue ? t('countOverdue', { count: overdue }) : '', late ? t('countLate', { count: late }) : '', t('countReady', { count: view.ready.length })].filter(Boolean).join(' · ')
 }
@@ -41,7 +41,7 @@ export function refusal(plan: Workplan, view: WorkplanView, from: string, to: st
   if (check.ok) return undefined
   if (check.reason === 'circle') return t('wouldCircle', { tasks: check.circle.map((c) => nameOf(plan, view, c)).join(' → ') })
   if (check.reason === 'ancestor') return t('aboveOrBelow')
-  return 'is this task'
+  return t('isThisTask')
 }
 
 interface BoxProps {

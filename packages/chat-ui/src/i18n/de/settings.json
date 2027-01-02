@@ -234,7 +234,8 @@
 "digests": "Sitzungszusammenfassungen",
 "digestsTitle": "Sitzungszusammenfassungen ({count})",
 "forgetDigest": "Zusammenfassung {id} vergessen",
-"forgetAllDigests": "Alle Zusammenfassungen vergessen"
+"forgetAllDigests": "Alle Zusammenfassungen vergessen",
+"chooseMemoryExport": "Gedächtnis-Export wählen"
 },
 "chat.connection": {
 "connection": "Verbindung",
@@ -439,6 +440,16 @@
 "freqDaily": "täglich",
 "freqWeekday": "werktäglich",
 "freqWeekly": "wöchentlich",
-"freqMonthly": "monatlich"
+"freqMonthly": "monatlich",
+"leftOutPictures": "{file} wurde weggelassen: Eine Nachricht nimmt {max} Bilder auf.",
+"scannedAttached": {
+"one": "{file} sieht gescannt aus, deshalb wurde die Seite als Bild angehängt.",
+"other": "{file} sieht gescannt aus, deshalb wurden die {count} Seiten als Bilder angehängt."
+},
+"stoppedReply": "Gestoppt.",
+"underIssues": "{text} Sie stehen unter Probleme.",
+"needsKey": "Dafür braucht Aielia deinen Modellschlüssel.",
+"messageAielia": "Nachricht an Aielia",
+"aiDisclosure": "Du sprichst mit einem KI-Assistenten, nicht mit einem Menschen. Er kann Fehler machen, prüfe also alles Wichtige."
 }
 }

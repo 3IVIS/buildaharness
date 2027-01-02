@@ -53,7 +53,7 @@ const ACTION: Record<IssueCategory, { label: string; asks: boolean }> = {
 
 type Open = IssueCategory | 'corrections'
 
-const sentence = (t: string): string => (t ? t.charAt(0).toUpperCase() + t.slice(1) : 'Other')
+const sentence = (t: string): string => (t ? t.charAt(0).toUpperCase() + t.slice(1) : say('otherGroup'))
 
 /** Items that share a reason (twenty claims with "no source") are listed once under that reason. */
 function groupByReason<T extends { detail?: string }>(items: T[]): { reason: string; items: T[] }[] {
@@ -202,7 +202,7 @@ export function IssuesPanel(p: Props): React.JSX.Element {
                 </ul>
                 {(b.category === 'checkable' || b.category === 'unsupported') && groupByReason(b.items).map((g) => (
                   <div key={g.reason} className="write__reasongroup">
-                    <h4 className="write__reasonhead">{sentence(g.reason || 'Other')} <span className="write__badge">{g.items.length}</span></h4>
+                    <h4 className="write__reasonhead">{sentence(g.reason || say('otherGroup'))} <span className="write__badge">{g.items.length}</span></h4>
                     <ul className="write__rows">{g.items.map(claimItem)}</ul>
                   </div>
                 ))}

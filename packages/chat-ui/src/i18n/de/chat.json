@@ -103,7 +103,8 @@
 "couldNotReplace": "Deine letzte Nachricht konnte nicht ersetzt werden. {reason}",
 "couldNotProject": "Das Projekt konnte nicht gespeichert werden. {reason}",
 "couldNotVersion": "Diese Version konnte nicht angezeigt werden. {reason}",
-"couldNotUndo": "Das konnte nicht rückgängig gemacht werden. {reason}"
+"couldNotUndo": "Das konnte nicht rückgängig gemacht werden. {reason}",
+"approvalLabel": "Freigabe"
 },
 "chat.shared": {
 "yes": "Ja",
@@ -439,6 +440,8 @@
 "useTheSavedOne": "Das Gespeicherte verwenden",
 "redo": "Wiederholen",
 "keepMine": "Meines behalten",
-"codeWord": "Code"
+"codeWord": "Code",
+"undoWord": "Rückgängig",
+"panelsLabel": "Bereiche"
 }
 }

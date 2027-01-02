@@ -979,7 +979,7 @@ function ChatApp(): React.JSX.Element {
     }
     const entry: ChatEntry = pending.status === 'pending'
       ? { id: `pending-${pending.pendingActionId}`, kind: 'approval', pendingMessage: pending.userMessage, reason: pending.reason, riskLevel: 'HIGH', pendingActionId: pending.pendingActionId, pendingActionKind: pending.pendingActionKind }
-      : { id: `pending-note-${id}`, kind: 'explain', command: 'Approval', lines: [pending.note] }
+      : { id: `pending-note-${id}`, kind: 'explain', command: t('approvalLabel'), lines: [pending.note] }
     setEntries((prev) => (prev.some((e) => e.id === entry.id || (e.kind === 'approval' && entry.kind === 'approval' && e.pendingActionId === entry.pendingActionId)) ? prev : [...prev, entry]))
   }
 

@@ -1,4 +1,5 @@
 import { AIELIA_IDENTITY, createRoutineFiles, DESKTOP_FEATURES, type AssistantConfig } from '@buildaharness/aielia'
+import { t } from '../messages/routines'
 import { IndexedDBAdapter, type ILLMClient, type LockFiles, type MemoryAdapter } from '@buildaharness/runtime'
 import { createWebTools } from '../web-context'
 import { desktopRoutineMail, type RoutineMail } from './desktop-mail'
@@ -46,7 +47,7 @@ export function desktopRoutinesServices(config: AssistantConfig, kit: RoutinesKi
       chat: (counted) => routinesChat(config, counted(kit.llm), DESKTOP_FEATURES),
       canSend: mail.canSend,
       ...(mail.address && { ownAddress: mail.address }),
-      emailMeFailed: async (reason) => { await kit.notify?.('Aielia could not email you', reason).catch(() => {}) },
+      emailMeFailed: async (reason) => { await kit.notify?.(t('couldNotEmailYou'), reason).catch(() => {}) },
       steps: {
         ...(web.dns && { web: { resolve: web.dns, ...(web.fetchImpl && { fetch: web.fetchImpl }) } }),
         ...(config.enableWeb && config.braveApiKey && { search: web.search }),
@@ -56,7 +57,7 @@ export function desktopRoutinesServices(config: AssistantConfig, kit: RoutinesKi
         ...(mail.mailRead && { mailRead: mail.mailRead }),
         ...(mail.mailSend && { mailSend: mail.mailSend }),
       },
-      switchedOff: async (routine, reason) => { await kit.notify?.(routine.name, `This routine was ${reason}.`).catch(() => {}) },
+      switchedOff: async (routine, reason) => { await kit.notify?.(routine.name, t('routineWas', { state: reason })).catch(() => {}) },
     },
   )
   if (!kit.switched) return services

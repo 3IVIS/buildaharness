@@ -390,7 +390,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     const { added, refused } = await store.importItems(await file.text())
     await refresh()
     if (added[0]) openRoutine(added[0].id)
-    const why = refused.length ? ` Refused: ${refused.join('; ')}` : ''
+    const why = refused.length ? t('refusedWhy', { reasons: refused.join('; ') }) : ''
     setNotice(added.length ? t('importedSwitchedOff', { length: added.length, why }) : t('nothingWasImported', { why }))
   })
   const exportAll = (): void => exportRoutines(undefined, 'aielia-routines.json')
@@ -417,8 +417,8 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
         </RowMenu>
       )}
       store={safeStorage}
-      tabs={[{ id: 'routines', label: 'Routines', icon: LIST_ICON }, { id: 'waiting', label: view?.waiting ? `Waiting (${view.waiting})` : 'Waiting', icon: WAITING_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
-      mainTab={{ label: 'Routine', icon: ROUTINE_ICON }}
+      tabs={[{ id: 'routines', label: t('tabRoutines'), icon: LIST_ICON }, { id: 'waiting', label: view?.waiting ? t('tabWaitingCount', { count: view.waiting }) : t('tabWaiting'), icon: WAITING_ICON }, { id: 'settings', label: t('tabSettings'), icon: SETTINGS_ICON }]}
+      mainTab={{ label: t('tabRoutine'), icon: ROUTINE_ICON }}
       className="routines"
       spend={view && <SpendBadge usd={loaded!.spend.usd} byType={loaded!.spend.byType} hostName={desktop ? 'app' : 'browser'} />}
       // nothing on, waiting or paused: the status line has nothing to say and is not drawn; the badge is the one spend figure

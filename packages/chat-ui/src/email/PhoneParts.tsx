@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { swipeOutcome, SWIPE_THRESHOLD, type SwipeAction } from '@buildaharness/runtime'
 
 /** A row that can be swiped: right archives, left sets aside for later. Buttons give the same two actions without a gesture. */
-export function SwipeRow({ onAction, children, labels = { archive: 'Archive', later: 'Later' }, style }: {
+export function SwipeRow({ onAction, children, labels = { archive: t('archiveWord'), later: t('laterWord') }, style }: {
   onAction: (a: SwipeAction) => void
   children: React.ReactNode
   /** What a swipe to the right ("archive") and to the left ("later") do here. A side with no label does nothing. */

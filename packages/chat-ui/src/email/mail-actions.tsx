@@ -162,7 +162,7 @@ export function MailActionButtons({ can, folders, here, onDo, compact = false, u
   const snoozeItems = (): React.JSX.Element[] => snoozeChoices(new Date()).map((c) => item(c.label, { type: 'snooze', until: c.until }))
   return (
     <span className="mail-actions__icons">
-      {has('archive') && button('archive', 'Archive', { type: 'archive' })}
+      {has('archive') && button('archive', say('archiveWord'), { type: 'archive' })}
       {can.trash && has('trash') && button('trash', say('deleteToTrash'), { type: 'trash' })}
       {!compact && canSnooze && (
         <RowMenu lazy className="mail-actions__more" label={say('snooze')} title={say('snooze')} summary={<MailIcon name="snooze" />}>

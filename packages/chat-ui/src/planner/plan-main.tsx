@@ -53,7 +53,7 @@ function Root(): React.JSX.Element {
   if (error) return <p role="alert">{t('couldNotStart', { error })}</p>
   if (!opened) return <p>{t('openingYourPlans')}</p>
   const note = opened.sample ? (
-    <SampleNote long="Changes here are not kept. Add your AI key in Settings to use Aielia on your own plans." short="Not kept."
+    <SampleNote long={t('sampleLong')} short={t('sampleShort')}
       action={<button type="button" className="write__sample-add" onClick={() => { safeStorage.setItem(OWN_KEY, '1'); rebuild() }}>{t('startMyOwnPlan')}</button>} />
   ) : undefined
   return (

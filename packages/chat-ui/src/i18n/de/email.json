@@ -593,6 +593,29 @@
 "threadCount": {
 "one": "{count} Unterhaltung",
 "other": "{count} Unterhaltungen"
-}
+},
+"thisAccount": "dieses Konto",
+"savingWord": "Wird gespeichert…",
+"doneDot": "Fertig.",
+"rowNeedsReply": "Antwort nötig",
+"rowWaiting": "Wartet",
+"rowImportant": "Wichtig",
+"catNewsletter": "Newsletter",
+"catReceipt": "Beleg",
+"catNotification": "Mitteilung",
+"catPromotion": "Werbung",
+"archiveWord": "Archivieren",
+"laterWord": "Später",
+"foldersTab": "Ordner",
+"emailTab": "E-Mail",
+"openCount": "{count} offen",
+"toList": "An: {names}",
+"noRecipientNamed": "(kein Empfänger)",
+"accountNumbered": "Konto {number}",
+"recentCount": "{count} neue",
+"notStored": "Dieses Gerät wollte es nicht speichern (sein Speicher ist voll oder gesperrt).",
+"mailChatNotConnected": "Der Mail-Chat von Aielia ist hier mit keinem Modell verbunden und kann deshalb nichts zu diesem Postfach beantworten. Lesen und durchsuchen kannst du es weiterhin.",
+"groupToday": "Heute",
+"groupEarlier": "Früher"
 }
 }

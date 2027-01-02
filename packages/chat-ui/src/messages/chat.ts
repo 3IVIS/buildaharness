@@ -2,6 +2,7 @@ import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of the chat screen itself. */
 export const english = {
+  approvalLabel: 'Approval',
   spendLimit: '{problems} Fix it under Settings → Limits (empty means no limit).',
   modeAuto: 'Auto',
   modeAnswer: 'Just answer',

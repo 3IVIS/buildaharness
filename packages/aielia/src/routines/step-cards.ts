@@ -1,6 +1,7 @@
 // What a screen says about each step of a routine, and which earlier steps a step can be pointed at. Pure, so every surface
 // says the same about what asks first and what leaves the device (plans/aielia_routines_plan.html, section 7).
 import { messages } from '@buildaharness/runtime/i18n'
+import { messages } from '@buildaharness/runtime/i18n'
 import { allAllowed, grantAllowance } from '@buildaharness/runtime'
 import { gives } from './checks.js'
 import { unattendedRecipients } from './model.js'
@@ -54,6 +55,25 @@ export interface StepCard {
   choices: { yesNo: StepRefChoice[]; text: StepRefChoice[]; draft: StepRefChoice[]; output: StepRefChoice[] }
 }
 
+const english = {
+  fromSender: 'from {from}',
+  lastHours: { one: 'last {count} hour', other: 'last {count} hours' },
+  yesOrNo: 'Yes or no: {question}',
+  toRecipients: 'to {to}',
+  onlyPartAbout: 'only the part about {about}',
+  diffLeaves: 'When the text differs, the old and new text go to the model provider.',
+  addressLeaves: 'The address is requested from the web.',
+  queryLeaves: 'The query goes to the search service.',
+  modelLeaves: 'The instructions and the chosen outputs go to the model provider.',
+  draftLeaves: 'The draft goes to the recipients.',
+  yesAssumed: 'yes (assumed, because this is a test)',
+  yes: 'yes',
+  no: 'no',
+  onlyIfRemoved: 'only if a removed step says yes (choose another)',
+  onlyIfStep: 'only if step {number} says yes',
+}
+const t = messages('aielia.routine-step-cards', english)
+
 const sorted = (routine: Routine): RoutineStep[] => [...routine.steps].sort((a, b) => a.order - b.order)
 const titleOf = (step: RoutineStep): string => step.title.trim() || ROUTINE_STEP_LABELS[step.type]
 
@@ -61,24 +81,24 @@ function detail(step: RoutineStep): string {
   switch (step.type) {
     case 'fetch_page': return step.url
     case 'web_search': return step.query
-    case 'read_mail': return [step.folder, step.from && `from ${step.from}`, step.sinceHours && `last ${step.sinceHours} hours`].filter(Boolean).join(', ')
-    case 'ask_model': return step.task === 'judge' ? step.instructions && `Yes or no: ${step.instructions}` : step.instructions
+    case 'read_mail': return [step.folder, step.from && t('fromSender', { from: step.from }), step.sinceHours && t('lastHours', { count: step.sinceHours })].filter(Boolean).join(', ')
+    case 'ask_model': return step.task === 'judge' ? step.instructions && t('yesOrNo', { question: step.instructions }) : step.instructions
     case 'write_email': return step.instructions
-    case 'send_email': return step.to.length ? `to ${step.to.join(', ')}` : ''
+    case 'send_email': return step.to.length ? t('toRecipients', { to: step.to.join(', ') }) : ''
     case 'notify': return step.message
     case 'save_note': return step.noteTitle
-    case 'changed_since_last': return step.about ? `only the part about ${step.about}` : ''
+    case 'changed_since_last': return step.about ? t('onlyPartAbout', { about: step.about }) : ''
   }
 }
 
 function leaves(step: RoutineStep): string | undefined {
   switch (step.type) {
-    case 'changed_since_last': return step.about?.trim() ? 'When the text differs, the old and new text go to the model provider.' : undefined
-    case 'fetch_page': return 'The address is requested from the web.'
-    case 'web_search': return 'The query goes to the search service.'
+    case 'changed_since_last': return step.about?.trim() ? t('diffLeaves') : undefined
+    case 'fetch_page': return t('addressLeaves')
+    case 'web_search': return t('queryLeaves')
     case 'ask_model':
-    case 'write_email': return 'The instructions and the chosen outputs go to the model provider.'
-    case 'send_email': return 'The draft goes to the recipients.'
+    case 'write_email': return t('modelLeaves')
+    case 'send_email': return t('draftLeaves')
     default: return undefined
   }
 }
@@ -95,7 +115,7 @@ export function stepsUsing(routine: Routine, stepId: string): number[] {
 export function stepOutputText(output: string): string {
   // the start of the part's own JSON, which is still there when a long output was clipped
   const answer = /^\{"yes":(true|false)(,"assumed":true)?/.exec(output)
-  if (answer) return answer[2] ? 'yes (assumed, because this is a test)' : answer[1] === 'true' ? 'yes' : 'no'
+  if (answer) return answer[2] ? t('yesAssumed') : answer[1] === 'true' ? t('yes') : t('no')
   try {
     const { text } = JSON.parse(output) as { text?: unknown }
     return typeof text === 'string' ? text : output
@@ -126,7 +146,7 @@ export function routineStepCards(routine: Routine): StepCard[] {
       number: i + 1,
       title: titleOf(step),
       detail: detail(step) ?? '',
-      ...(step.onlyIf !== undefined && { condition: at < 0 ? 'only if a removed step says yes (choose another)' : `only if step ${at + 1} says yes` }),
+      ...(step.onlyIf !== undefined && { condition: at < 0 ? t('onlyIfRemoved') : t('onlyIfStep', { number: at + 1 }) }),
       asksFirst: step.type === 'send_email' && !allAllowed(allowed, routine.revision, step.to),
       ...(out && { leaves: out }),
       choices: { yesNo: of('yes_no'), text: of('text'), draft: of('draft'), output: of('text', 'yes_no', 'draft') },

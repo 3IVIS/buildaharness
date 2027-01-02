@@ -226,6 +226,26 @@
 "missingToTurnOn": "Fehlt, bevor sie eingeschaltet werden kann",
 "missingToRun": "Fehlt, bevor sie laufen kann",
 "aboutRoutineComputer": "Eine Routine ist eine feste Folge von Schritten mit einem Zeitplan. Sie wird auf diesem Computer aufbewahrt.",
-"aboutRoutineBrowser": "Eine Routine ist eine feste Folge von Schritten mit einem Zeitplan. Sie wird in diesem Browser aufbewahrt."
+"aboutRoutineBrowser": "Eine Routine ist eine feste Folge von Schritten mit einem Zeitplan. Sie wird in diesem Browser aufbewahrt.",
+"sampleLong": "Änderungen hier bleiben nicht erhalten. Füge in den Einstellungen deinen KI-Schlüssel hinzu, um Aielia für eigene Routinen zu nutzen.",
+"sampleShort": "Nicht gespeichert.",
+"tabRoutines": "Routinen",
+"tabWaiting": "Wartet",
+"tabWaitingCount": "Wartet ({count})",
+"tabSettings": "Einstellungen",
+"tabRoutine": "Routine",
+"refusedWhy": " Abgelehnt: {reasons}",
+"emailText": "Betreff: {subject}\n\n{body}",
+"capNone": "ohne Grenze",
+"capARun": "{amount} je Lauf",
+"capADay": "{amount} je Tag",
+"dateField": "Datum",
+"couldNotRun": "Routinen konnten nicht laufen",
+"aRoutine": "Eine Routine",
+"runFailedWhy": "Fehlgeschlagen: {reason}",
+"seeRunRecord": "siehe Laufprotokoll",
+"waitsForYes": "Sie wartet in Routines auf dein Ja.",
+"couldNotEmailYou": "Aielia konnte dir keine E-Mail senden",
+"routineWas": "Diese Routine wurde {state}."
 }
 }
