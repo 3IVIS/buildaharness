@@ -1,7 +1,6 @@
 // What a screen says about each step of a routine, and which earlier steps a step can be pointed at. Pure, so every surface
 // says the same about what asks first and what leaves the device (plans/aielia_routines_plan.html, section 7).
 import { messages } from '@buildaharness/runtime/i18n'
-import { messages } from '@buildaharness/runtime/i18n'
 import { allAllowed, grantAllowance } from '@buildaharness/runtime'
 import { gives } from './checks.js'
 import { unattendedRecipients } from './model.js'
