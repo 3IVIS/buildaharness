@@ -5,6 +5,9 @@ import { messages } from '../i18n'
 import { layerGroupState, layerIsOn, prepareSettingsSave, withLayerChoice } from './settings-view'
 
 const english = {
+  needsOff: 'Needs {layers}, which is off, so this has no effect.',
+  alsoControls: 'Also controls: {layers}.',
+  costEvidence: 'Cost: {cost}. Evidence: {evidence}.',
   sessionMessages: { one: '{count} message this session', other: '{count} messages this session' },
 }
 const t = messages('runtime.session', english)
@@ -145,9 +148,9 @@ export function layerGroupViews<L extends LayerLike>(args: {
         pinnedBy: layer.flag,
         summary: layer.summary,
         caution: layer.caution,
-        needs: unmet.length > 0 ? `Needs ${unmet.map((u) => u.id).join(', ')}, which is off, so this has no effect.` : null,
-        cost: `Cost: ${layer.cost}. Evidence: ${layer.evidence}.`,
-        controls: followers.length > 0 ? `Also controls: ${followers.map((f) => f.id).join(', ')}.` : null,
+        needs: unmet.length > 0 ? t('needsOff', { layers: unmet.map((u) => u.id).join(', ') }) : null,
+        cost: t('costEvidence', { cost: layer.cost, evidence: layer.evidence }),
+        controls: followers.length > 0 ? t('alsoControls', { layers: followers.map((f) => f.id).join(', ') }) : null,
       }
     })
     return { group, title, on: state.on, total: state.total, needsAttention: state.needsAttention, rows }
