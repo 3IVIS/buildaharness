@@ -1,3 +1,4 @@
+import { t } from '../messages/helpers'
 import { createEmailAccountsApp, resultOf, type AccountSettings, type MailInvoke } from '@buildaharness/aielia'
 import { createTransportProvider } from '@buildaharness/runtime/mail'
 import type { RoutinesHost } from './routines-services'
@@ -10,7 +11,7 @@ export type RoutineMail = Pick<NonNullable<RoutinesHost['steps']>, 'mailRead' | 
   problem?: string
 }
 
-const NO_ACCOUNT = 'no mail account is connected (connect one on the Email screen)'
+const noAccount = (): string => t('noMailAccount')
 
 /** A send that cannot happen still has a preview, so the step is there and says why it fails. */
 const noSending = (reason: string): RoutineMail => ({
@@ -28,10 +29,10 @@ export async function desktopRoutineMail(invoke: MailInvoke, settings: AccountSe
   try {
     const { saved } = await view()
     const record = saved.find((r) => r.aieliaMayRead) ?? saved[0]
-    if (!record) return noSending(NO_ACCOUNT)
+    if (!record) return noSending(noAccount())
     await resultOf(accounts.app.start('reopenImap', { id: record.id }))
     const provider = accounts.providerOf(record.id)
-    if (!provider) return noSending(NO_ACCOUNT)
+    if (!provider) return noSending(noAccount())
     return {
       canSend: true,
       address: record.address,

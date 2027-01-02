@@ -1,3 +1,4 @@
+import { t } from './messages/helpers'
 import { fitAttachment, isLongAttachment, ATTACHMENT_MAX_PICTURES, LONG_FILE_MAX_CHARS, type AttachedFile, type AttachedPicture } from '@buildaharness/aielia'
 import { NOT_TEXT_REASON } from '@buildaharness/runtime'
 import { documentFormatForFile } from '@buildaharness/aielia'
@@ -17,14 +18,14 @@ export async function attachFiles(files: readonly File[], already: readonly Atta
   const problems: string[] = []
   for (const file of files) {
     if (file.type.startsWith('image/')) {
-      if (!intake?.accepted) problems.push(`${file.name}: the model you picked cannot read pictures. Pick one that can, or attach a text file.`)
+      if (!intake?.accepted) problems.push(t('cannotReadPictures', { file: file.name }))
       else if (intake.already + pictures.length >= ATTACHMENT_MAX_PICTURES) problems.push(`${file.name} was left out: one message takes ${ATTACHMENT_MAX_PICTURES} pictures.`)
       else {
         try {
           pictures.push({ name: file.name || 'picture', id: await intake.keep(file) })
         } catch (error) {
           console.error('[could not read a picture]', error)
-          problems.push(`${file.name} could not be read. PNG, JPEG, GIF and WebP pictures work.`)
+          problems.push(t('pictureNotRead', { file: file.name }))
         }
       }
       continue
@@ -34,27 +35,27 @@ export async function attachFiles(files: readonly File[], already: readonly Atta
       text = await read(file)
     } catch (error) {
       console.error('[could not read a file]', error)
-      problems.push(error instanceof Error && error.message === NOT_TEXT_REASON ? `${file.name} is not a text, PDF, Word or PowerPoint file.` : `${file.name} could not be read.`)
+      problems.push(error instanceof Error && error.message === NOT_TEXT_REASON ? t('notSupported', { file: file.name }) : t('fileNotRead', { file: file.name }))
       continue
     }
     // A zero byte means this is not a text file.
-    if (text.includes('\u0000')) { problems.push(`${file.name} is not a text, PDF, Word or PowerPoint file.`); continue }
+    if (text.includes('\u0000')) { problems.push(t('notSupported', { file: file.name })); continue }
     if (!text.trim()) {
       // A PDF without text is a scan: its pages can still be read as pictures, by a model that reads them.
-      if (documentFormatForFile(file) !== 'pdf') { problems.push(`${file.name} has no text in it.`); continue }
+      if (documentFormatForFile(file) !== 'pdf') { problems.push(t('noText', { file: file.name })); continue }
       const room = ATTACHMENT_MAX_PICTURES - (intake?.already ?? 0) - pictures.length
-      if (!intake?.accepted) problems.push(`${file.name} has no text in it (it looks scanned). Pick a model that reads pictures, and its pages can be attached as pictures.`)
+      if (!intake?.accepted) problems.push(t('scannedNeedsModel', { file: file.name }))
       else if (room <= 0) problems.push(`${file.name} was left out: one message takes ${ATTACHMENT_MAX_PICTURES} pictures.`)
       else {
         try {
           const { pages, total } = await draw(file, room)
           for (const page of pages) pictures.push({ name: page.name, id: await intake.keep(page) })
           problems.push(total > pages.length
-            ? `${file.name} looks scanned, so only its first ${pages.length} of ${total} pages were attached, as pictures.`
+            ? t('scannedFirstPages', { file: file.name, pages: pages.length, total })
             : `${file.name} looks scanned, so its ${total === 1 ? 'page was' : `${total} pages were`} attached as ${total === 1 ? 'a picture' : 'pictures'}.`)
         } catch (error) {
           console.error('[could not draw a PDF]', error)
-          problems.push(`${file.name} has no text in it, and its pages could not be drawn as pictures.`)
+          problems.push(t('pagesNotDrawn', { file: file.name }))
         }
       }
       continue
@@ -65,17 +66,17 @@ export async function attachFiles(files: readonly File[], already: readonly Atta
         added.push({ name: file.name, text: '', document: { id: await keepLong(whole), chars: whole.length } })
       } catch (error) {
         console.error('[could not keep a long file]', error)
-        problems.push(`${file.name} could not be kept on this device, so it was not attached.`)
+        problems.push(t('notKept', { file: file.name }))
         continue
       }
-      if (text.length > whole.length) problems.push(`Only the first ${whole.length.toLocaleString('en-US')} characters of ${file.name} were kept.`)
-      problems.push(`${file.name} is long (${text.length.toLocaleString('en-US')} characters). ${text.length > whole.length ? 'That part' : 'All of it'} is kept on this device, but each question sends only the parts that match it, not the whole file. Ask about a section or use its words for the best answer.`)
+      if (text.length > whole.length) problems.push(t('onlyKept', { count: whole.length, file: file.name }))
+      problems.push(text.length > whole.length ? t('longPart', { file: file.name, count: text.length }) : t('longWhole', { file: file.name, count: text.length }))
       continue
     }
     const fitted = fitAttachment({ name: file.name, text }, [...already, ...added])
-    if (!fitted) { problems.push(`${file.name} was left out: the files already fill one message.`); continue }
+    if (!fitted) { problems.push(t('leftOutFull', { file: file.name })); continue }
     added.push(fitted.file)
-    if (fitted.cut) problems.push(`Only the first ${fitted.file.text.length.toLocaleString('en-US')} characters of ${file.name} were attached.`)
+    if (fitted.cut) problems.push(t('onlyAttached', { count: fitted.file.text.length, file: file.name }))
   }
   return { added, pictures, problems }
 }

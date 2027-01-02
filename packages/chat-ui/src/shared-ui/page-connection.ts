@@ -1,8 +1,9 @@
+import { t } from '../messages/helpers'
 import { cleanConnection, clearOwnConnection, loadOwnConnection, saveOwnConnection } from '@buildaharness/runtime'
 import { keyStorage } from './key-lock'
 import type { Connection } from './connection'
 
-const NOT_STORED = 'This browser would not store the key: its storage is blocked or full. Allow site storage (cookies and site data) or free some space, then save again.'
+const notStored = (): string => t('keyNotStored')
 
 /** A page's own model connection under its own key: seeded once from the chat page's, and not again after it was forgotten. */
 export function pageConnection(key: string, fromChat: () => Connection | undefined = () => undefined, markShared: () => void = () => undefined) {
@@ -16,7 +17,7 @@ export function pageConnection(key: string, fromChat: () => Connection | undefin
   }
   /** The same for a form that shows why it failed: throws, in words for the person. */
   const saveOrThrow = (c: Connection): void => {
-    if (!save(c)) throw new Error(NOT_STORED)
+    if (!save(c)) throw new Error(notStored())
   }
   return {
     load,

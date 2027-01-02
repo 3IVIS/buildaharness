@@ -1,3 +1,4 @@
+import { t } from './messages/helpers'
 import { isTauri } from '@tauri-apps/api/core'
 import { routineFromReminder, type AssistantConfig, type ReminderRepeat } from '@buildaharness/aielia'
 import type { ReminderRecord } from '@buildaharness/runtime'
@@ -25,9 +26,9 @@ export async function makeReminderRoutine(config: AssistantConfig, reminder: Rem
     const services = desktopRoutinesServices(config, await desktopRoutinesKit(config))
     await services.store.update(routine.id, () => routine)
     await services.setOn(routine.id, true)
-    return { said: `Now a ${word} routine: “${routine.name}”.`, replaced: true }
+    return { said: t('nowRoutine', { frequency: word, name: routine.name }), replaced: true }
   }
   const { webRoutinesServices } = await import('./routines/routines-services')
   await webRoutinesServices().store.update(routine.id, () => routine)
-  return { said: `Saved to Routines as a ${word} routine, switched off: a browser page cannot run it on schedule, so this reminder stays.`, replaced: false }
+  return { said: t('savedRoutineOff', { frequency: word }), replaced: false }
 }
