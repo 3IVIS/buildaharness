@@ -20,6 +20,22 @@
 在这里，它是一组共享且经过测试的部件：与用户所见内容绑定的审批、撤销、花费上限、不可信文本处理、记忆与验证。[这些部件保证什么、不保证什么](packages/runtime/README.md#what-the-safety-parts-guarantee-and-where-they-stop)（英文）。
 你可以在浏览器里的 Studio 中使用它们，也可以作为库使用，或者放在你已有的智能体前面。
 
+## 能发现事实已经改变的审批
+
+多数审批只检查执行的工具和参数是否就是批准过的那一个。这里还会检查提问时所依据的事实是否仍然成立。以下输出来自
+[Vercel AI SDK 示例](examples/approval/ai-sdk/)，无需密钥即可运行：
+
+```
+3. A changed state is refused
+   shown: Refund 10 on o2 (already refunded: 0)
+   meanwhile refunded elsewhere: 85
+   result: refused changed | refunded: 85
+```
+
+只用 SDK 自带的审批、不用任何库时，[同样的退款会照常执行](examples/approval/built-in/)。
+另有 [LangGraph.js、Vercel AI SDK、Mastra 和 MCP 的示例](examples/approval/)；
+`npm install @buildaharness/runtime` 后即可[在自己的代码里使用](#使用这些库)。
+
 [![Aielia Chat 在设置三个提醒之前先征求批准，然后列出做过的事，每项都可撤销](docs/assets/chat-approval.gif)](https://myaielia.com/chat/)
 
 <sub>用这些部件构建的 Aielia Chat：一段录制好的示例，<a href="https://myaielia.com/chat/">无需密钥</a>即可点击体验。</sub>
