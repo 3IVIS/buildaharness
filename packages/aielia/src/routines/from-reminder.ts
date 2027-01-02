@@ -1,15 +1,24 @@
 // A reminder made into a routine: it says the reminder's words on a repeating schedule, at the reminder's own time (and weekday or day of
 // the month). Made of the ordinary routine operations, so it is checked like any other routine and starts off. Pure.
+import { messages } from '@buildaharness/runtime/i18n'
 import { createRoutine, type Routine } from './model.js'
 import { applyRoutineOperations } from './operations.js'
 
 export type ReminderRepeat = 'daily' | 'weekdays' | 'weekly' | 'monthly'
 
+const repeatsEnglish = {
+  daily: 'Every day',
+  weekdays: 'Every weekday',
+  weekly: 'Every week',
+  monthly: 'Every month',
+}
+const repeats = messages('aielia.reminder-repeats', repeatsEnglish)
+
 export const REMINDER_REPEATS: ReadonlyArray<{ value: ReminderRepeat; label: string }> = [
-  { value: 'daily', label: 'Every day' },
-  { value: 'weekdays', label: 'Every weekday' },
-  { value: 'weekly', label: 'Every week' },
-  { value: 'monthly', label: 'Every month' },
+  { value: 'daily', get label() { return repeats('daily') } },
+  { value: 'weekdays', get label() { return repeats('weekdays') } },
+  { value: 'weekly', get label() { return repeats('weekly') } },
+  { value: 'monthly', get label() { return repeats('monthly') } },
 ]
 
 /** `due` is read in the local time of the machine that runs this, which `zone` must name. */

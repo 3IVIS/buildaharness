@@ -1,4 +1,5 @@
 // The code checks before a routine can be turned on (plans/aielia_routines_plan.html, section 8). Pure: no node:* and no DOM imports.
+import { messages } from '@buildaharness/runtime/i18n'
 import { recurrenceProblem, stepRefProblems } from '@buildaharness/runtime'
 import type { RecurrenceProblem, StepRef } from '@buildaharness/runtime'
 import type { Routine, RoutineStep } from './model.js'
@@ -46,7 +47,7 @@ function refs(step: RoutineStep): StepRef[] {
   return found
 }
 
-const SCHEDULE_WORDS: Record<RecurrenceProblem, string> = {
+const english = {
   bad_kind: 'that kind of schedule is not one there is',
   bad_time: 'the time is not a time of day',
   bad_date: 'the date is not a date',
@@ -54,38 +55,56 @@ const SCHEDULE_WORDS: Record<RecurrenceProblem, string> = {
   bad_day: 'the day of the month must be from 1 to 31',
   bad_interval: 'the hours between runs must be a whole number, at least 1',
   bad_zone: 'there is no time zone with that name',
+  stepNumber: 'step {number}',
+  noSteps: 'the routine has no steps',
+  badSchedule: 'the schedule cannot be used: {why}',
+  noAddress: '{step} has no page address',
+  badAddress: '{step}: "{address}" is not a web address',
+  noQuery: '{step} has no search query',
+  noInstructions: '{step} has no instructions',
+  noFields: '{step} does not say what to extract',
+  noMessage: '{step} has no message',
+  noRecipient: '{step} has no recipient',
+  badRecipient: '{step}: "{address}" is not an email address',
+  removedStep: '{step} depends on a step that was removed; open it and choose another, or undo',
+  noDraft: '{step} sends without a draft written by an earlier step',
+  badOnlyIf: '{step}: "only if" must name an earlier step that answers yes or no',
+  badInput: '{step} uses the output of a step that comes after it or has none',
+  noSpendCap: 'a routine that uses a model needs a spend cap per run and per day',
 }
-export const scheduleProblemWords = (problem: RecurrenceProblem): string => SCHEDULE_WORDS[problem]
+const t = messages('aielia.routine-checks', english)
+
+export const scheduleProblemWords = (problem: RecurrenceProblem): string => t(problem)
 
 /** Why the routine cannot be turned on; empty when it can. */
 export function routineProblems(routine: Routine): RoutineProblem[] {
   const problems: RoutineProblem[] = []
   const add = (code: RoutineProblemCode, message: string, stepId?: string) => problems.push({ code, message, ...(stepId && { stepId }) })
   const steps = [...routine.steps].sort((a, b) => a.order - b.order)
-  const label = (stepId: string) => `step ${steps.findIndex((s) => s.id === stepId) + 1}`
+  const label = (stepId: string) => t('stepNumber', { number: steps.findIndex((s) => s.id === stepId) + 1 })
 
-  if (steps.length === 0) add('no_steps', 'the routine has no steps')
+  if (steps.length === 0) add('no_steps', t('noSteps'))
   const schedule = recurrenceProblem(routine.schedule.rule)
-  if (schedule) add('bad_schedule', `the schedule cannot be used: ${scheduleProblemWords(schedule)}`)
+  if (schedule) add('bad_schedule', t('badSchedule', { why: scheduleProblemWords(schedule) }))
 
   for (const step of steps) {
     const at = label(step.id)
-    const need = (value: string, code: RoutineProblemCode, what: string) => { if (!value.trim()) add(code, `${at} has no ${what}`, step.id) }
+    const need = (value: string, code: RoutineProblemCode, sentence: string) => { if (!value.trim()) add(code, sentence, step.id) }
     switch (step.type) {
       case 'fetch_page':
-        if (!step.url.trim()) add('missing_address', `${at} has no page address`, step.id)
-        else if (!isWebAddress(step.url)) add('bad_address', `${at}: "${step.url}" is not a web address`, step.id)
+        if (!step.url.trim()) add('missing_address', t('noAddress', { step: at }), step.id)
+        else if (!isWebAddress(step.url)) add('bad_address', t('badAddress', { step: at, address: step.url }), step.id)
         break
-      case 'web_search': need(step.query, 'missing_query', 'search query'); break
+      case 'web_search': need(step.query, 'missing_query', t('noQuery', { step: at })); break
       case 'ask_model':
-        need(step.instructions, 'missing_instructions', 'instructions')
-        if (step.task === 'extract' && !step.fields?.length) add('missing_fields', `${at} does not say what to extract`, step.id)
+        need(step.instructions, 'missing_instructions', t('noInstructions', { step: at }))
+        if (step.task === 'extract' && !step.fields?.length) add('missing_fields', t('noFields', { step: at }), step.id)
         break
-      case 'write_email': need(step.instructions, 'missing_instructions', 'instructions'); break
-      case 'notify': need(step.message, 'missing_message', 'message'); break
+      case 'write_email': need(step.instructions, 'missing_instructions', t('noInstructions', { step: at })); break
+      case 'notify': need(step.message, 'missing_message', t('noMessage', { step: at })); break
       case 'send_email':
-        if (step.to.length === 0) add('missing_recipient', `${at} has no recipient`, step.id)
-        for (const to of step.to) if (!isRecipient(to)) add('bad_recipient', `${at}: "${to}" is not an email address`, step.id)
+        if (step.to.length === 0) add('missing_recipient', t('noRecipient', { step: at }), step.id)
+        for (const to of step.to) if (!isRecipient(to)) add('bad_recipient', t('badRecipient', { step: at, address: to }), step.id)
         break
       default: break
     }
@@ -94,14 +113,14 @@ export function routineProblems(routine: Routine): RoutineProblem[] {
   for (const p of stepRefProblems(steps, { refs, gives })) {
     const at = label(p.stepId)
     const code = p.name === 'draft' ? 'send_without_draft' : p.name === 'onlyIf' ? 'bad_only_if' : 'bad_input'
-    if (p.code === 'missing') add(code, `${at} depends on a step that was removed; open it and choose another, or undo`, p.stepId)
-    else if (p.name === 'draft') add('send_without_draft', `${at} sends without a draft written by an earlier step`, p.stepId)
-    else if (p.name === 'onlyIf') add('bad_only_if', `${at}: "only if" must name an earlier step that answers yes or no`, p.stepId)
-    else add('bad_input', `${at} uses the output of a step that comes after it or has none`, p.stepId)
+    if (p.code === 'missing') add(code, t('removedStep', { step: at }), p.stepId)
+    else if (p.name === 'draft') add('send_without_draft', t('noDraft', { step: at }), p.stepId)
+    else if (p.name === 'onlyIf') add('bad_only_if', t('badOnlyIf', { step: at }), p.stepId)
+    else add('bad_input', t('badInput', { step: at }), p.stepId)
   }
 
   if (steps.some(usesModel) && (routine.limits.perRunUsd === undefined || routine.limits.perDayUsd === undefined)) {
-    add('no_spend_cap', 'a routine that uses a model needs a spend cap per run and per day')
+    add('no_spend_cap', t('noSpendCap'))
   }
   return problems
 }

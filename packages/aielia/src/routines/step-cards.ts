@@ -1,11 +1,12 @@
 // What a screen says about each step of a routine, and which earlier steps a step can be pointed at. Pure, so every surface
 // says the same about what asks first and what leaves the device (plans/aielia_routines_plan.html, section 7).
+import { messages } from '@buildaharness/runtime/i18n'
 import { allAllowed, grantAllowance } from '@buildaharness/runtime'
 import { gives } from './checks.js'
 import { unattendedRecipients } from './model.js'
 import type { Routine, RoutineStep, RoutineStepType } from './model.js'
 
-export const ROUTINE_STEP_LABELS: Record<RoutineStepType, string> = {
+const labelsEnglish = {
   fetch_page: 'Fetch a page',
   changed_since_last: 'Changed since last run?',
   web_search: 'Search the web',
@@ -15,6 +16,19 @@ export const ROUTINE_STEP_LABELS: Record<RoutineStepType, string> = {
   send_email: 'Send an email',
   notify: 'Notify me',
   save_note: 'Save a note',
+}
+const labels = messages('aielia.routine-steps', labelsEnglish)
+
+export const ROUTINE_STEP_LABELS: Record<RoutineStepType, string> = {
+  get fetch_page() { return labels('fetch_page') },
+  get changed_since_last() { return labels('changed_since_last') },
+  get web_search() { return labels('web_search') },
+  get read_mail() { return labels('read_mail') },
+  get ask_model() { return labels('ask_model') },
+  get write_email() { return labels('write_email') },
+  get send_email() { return labels('send_email') },
+  get notify() { return labels('notify') },
+  get save_note() { return labels('save_note') },
 }
 
 export interface StepRefChoice {
