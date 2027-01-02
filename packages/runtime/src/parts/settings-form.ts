@@ -1,7 +1,13 @@
 // The state of a settings form, as a reducer and a few selectors: the edited copy of the configuration, the message shown above Save, whether a save
 // is running, the folder just picked, how a number field reads its text, how each layer row and group is drawn. The screen holds the reducer's state
 // and draws the fields; the validation rule is the app's (it goes into `submitSettingsForm`). Generic over the configuration type.
+import { messages } from '../i18n'
 import { layerGroupState, layerIsOn, prepareSettingsSave, withLayerChoice } from './settings-view'
+
+const english = {
+  sessionMessages: { one: '{count} message this session', other: '{count} messages this session' },
+}
+const t = messages('runtime.session', english)
 
 export interface SettingsFormState<C> {
   form: C
@@ -52,7 +58,7 @@ export function positiveIntegerOrUndefined(text: string): number | undefined {
 export const saveButtonLabel = (s: { saving: boolean; busy: boolean }): string => (s.saving ? 'Saving…' : s.busy ? 'Save after reply' : 'Save')
 
 /** The line under the diagnostics heading. */
-export const sessionMessagesLine = (count: number): string => `${count} message${count === 1 ? '' : 's'} this session`
+export const sessionMessagesLine = (count: number): string => t('sessionMessages', { count })
 
 /** The timeout shown next to its field: seconds, and whether it is the default. */
 export function timeoutView(ms: number | undefined, defaultMs: number): { seconds: number; isDefault: boolean } {

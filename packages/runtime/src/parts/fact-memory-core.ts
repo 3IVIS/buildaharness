@@ -6,6 +6,14 @@
 // The rules are pinned by the conformance tests in packages/aielia/src/memory-core-conformance.test.ts (the Python twin they were
 // once compared with was deleted on 2026-12-09).
 
+import { messages } from '../i18n'
+
+const english = {
+  waiting: 'not saved yet: waiting for your confirmation',
+  thisChatOnly: 'this conversation only, not saved',
+}
+const t = messages('runtime.fact-status', english)
+
 /** The model's per-candidate verdict, produced by the same call that produced the fact. Transient: never stored. */
 export interface FactJudgement {
   containsSecret?: boolean
@@ -65,8 +73,8 @@ export function certaintyLabel<C extends string>(fact: { confidence?: C }): C | 
 
 /** What to say next to a remembered fact that is not stored: held for confirmation, or kept for this conversation only. A stored (durable) fact needs no note: undefined. */
 export function factStatusLabel(fact: { text: string; durable: boolean }, pending: readonly { text: string }[] = []): string | undefined {
-  if (pending.some((p) => p.text === fact.text)) return 'not saved yet: waiting for your confirmation'
-  if (!fact.durable) return 'this conversation only, not saved'
+  if (pending.some((p) => p.text === fact.text)) return t('waiting')
+  if (!fact.durable) return t('thisChatOnly')
   return undefined
 }
 
