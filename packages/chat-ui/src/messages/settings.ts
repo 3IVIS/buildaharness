@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of Chat's Settings screen. */
 export const english = {
@@ -138,4 +138,4 @@ export const english = {
   saveFirst: 'Save or discard your other changes first, so they are not lost.',
 }
 
-export const t = messages(english)
+export const t = messages('chat.settings', english)

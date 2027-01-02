@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of chat search. */
 export const english = {
@@ -13,4 +13,4 @@ export const english = {
   openChat: 'Open this chat',
 }
 
-export const t = messages(english)
+export const t = messages('chat.search', english)

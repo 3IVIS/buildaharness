@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of the reminder bar. */
 export const english = {
@@ -16,4 +16,4 @@ export const english = {
   openRoutines: 'Open Routines',
 }
 
-export const t = messages(english)
+export const t = messages('chat.reminders', english)

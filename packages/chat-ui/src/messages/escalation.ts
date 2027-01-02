@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of the halted banner. */
 export const english = {
@@ -7,4 +7,4 @@ export const english = {
   tryAgain: 'Try again',
 }
 
-export const t = messages(english)
+export const t = messages('chat.escalation', english)

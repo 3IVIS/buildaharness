@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of the plan approval card. */
 export const english = {
@@ -22,4 +22,4 @@ export const english = {
   decline: 'Decline',
 }
 
-export const t = messages(english)
+export const t = messages('chat.plan-approval', english)

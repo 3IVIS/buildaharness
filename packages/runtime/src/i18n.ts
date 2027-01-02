@@ -113,3 +113,27 @@ export function translationProblems(source: MessageCatalog, translation: Message
   for (const key of Object.keys(translation)) if (!(key in source)) problems.push(`${key}: not in the English catalog`)
   return problems
 }
+
+let current: { language: LanguageCode; catalogs: Record<string, MessageCatalog> } = { language: 'en', catalogs: {} }
+
+/**
+ * The language of everything `messages` returns from now on, with the translated catalog of each area. One language per
+ * process: an app serving several people at once builds its own translators with `createTranslator` instead.
+ */
+export function setMessageLanguage(language: LanguageCode, catalogs: Record<string, MessageCatalog> = {}): void {
+  current = { language, catalogs }
+}
+
+export const messageLanguage = (): LanguageCode => current.language
+
+/**
+ * `t` for one area's English catalog, in the language in use when it is called: call it while drawing or answering, not
+ * while a module loads. `area` names the catalog among the translations.
+ */
+export function messages<Source extends MessageCatalog>(area: string, english: Source): Translator<Source> {
+  let made: { from: typeof current; t: Translator<Source> } | undefined
+  return (key, params) => {
+    if (made?.from !== current) made = { from: current, t: createTranslator(english, current.language, current.catalogs[area] as Translation<Source> | undefined) }
+    return made.t(key, params)
+  }
+}

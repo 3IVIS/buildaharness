@@ -1,4 +1,4 @@
-import { isLanguageCode, languageInfo, matchLanguage, type LanguageCode } from '@buildaharness/runtime/i18n'
+import { isLanguageCode, languageInfo, matchLanguage, setMessageLanguage, type LanguageCode } from '@buildaharness/runtime/i18n'
 import { safeStorage } from './safe-storage'
 
 /** The languages this app has a catalog for. A language is added here together with its catalog. */
@@ -22,6 +22,7 @@ export function currentLanguage(available: readonly LanguageCode[] = AVAILABLE_L
 
 /** Sets the page's language and reading direction, which styles, fonts and screen readers go by. */
 export function applyLanguage(language: LanguageCode = currentLanguage()): void {
+  setMessageLanguage(language)
   document.documentElement.lang = language
   document.documentElement.dir = languageInfo(language).direction
 }

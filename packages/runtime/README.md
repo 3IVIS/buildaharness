@@ -331,7 +331,7 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 
 ## Release notes
 
-**Unreleased**: new `/i18n` subpath for messages in more than one language. No export was removed.
+**0.6.3** (not yet published): new `/i18n` subpath for messages in more than one language. No export was removed.
 
 **0.6.2**: new `/ai-sdk` subpath: approval and a spending cap for the Vercel AI SDK 7. `ai` is an optional peer dependency. No export was removed.
 

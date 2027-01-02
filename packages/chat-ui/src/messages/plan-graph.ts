@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words around the plan graph. */
 export const english = {
@@ -12,4 +12,4 @@ export const english = {
   none: 'No plan yet.',
 }
 
-export const t = messages(english)
+export const t = messages('chat.plan-graph', english)

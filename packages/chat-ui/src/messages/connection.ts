@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of the connection and spending settings, and the spend badge. */
 export const english = {
@@ -44,4 +44,4 @@ export const english = {
   noLimit: 'no limit',
 }
 
-export const t = messages(english)
+export const t = messages('chat.connection', english)

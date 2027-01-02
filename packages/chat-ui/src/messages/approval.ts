@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of the approval card. What is approved is worded by the shared code. */
 export const english = {
@@ -17,4 +17,4 @@ export const english = {
   deny: 'Deny',
 }
 
-export const t = messages(english)
+export const t = messages('chat.approval', english)

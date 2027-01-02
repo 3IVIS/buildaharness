@@ -26,7 +26,7 @@
   "dependencies": {
     "@buildaharness/memory": "^0.3.0",
     "@buildaharness/aielia": "^0.3.19",
-    "@buildaharness/runtime": "^0.6.1",
+    "@buildaharness/runtime": "^0.6.3",
     "@dagrejs/dagre": "^3.0.0",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-fs": "^2.0.0",
