@@ -434,5 +434,39 @@
  },
  "runtime.mail-mailbox": {
   "readOff": "Aielia aún no tiene permiso para leer el correo de esta cuenta, así que no se envió nada a la IA. Activa «Permitir que Aielia lea este correo» para preguntar por él."
+ },
+ "runtime.mail-followup": {
+  "someone": "alguien",
+  "noSubject": "(sin asunto)",
+  "waitingOn": "Esperando a {who}: {subject}",
+  "noAnswer": {
+   "one": "Escribiste hace {count} día y no tienes respuesta.",
+   "other": "Escribiste hace {count} días y no tienes respuesta."
+  }
+ },
+ "runtime.mail-context": {
+  "thisMessage": "Este mensaje",
+  "thisMessageNamed": "Este mensaje: {label}",
+  "thisThread": "Este hilo",
+  "thisThreadNamed": "Este hilo: {label}",
+  "selected": {
+   "one": "{count} mensaje seleccionado",
+   "other": "{count} mensajes seleccionados"
+  },
+  "search": "Búsqueda: {text}",
+  "everythingIn": "Todo en {folder}",
+  "everythingInView": "Todo en esta vista",
+  "wholeAccount": "Toda la cuenta"
+ },
+ "runtime.mail-app": {
+  "noAnswer": {
+   "one": "La IA no respondió (falló {count} llamada), así que no se revisó nada. No es un resultado vacío. {error}",
+   "other": "La IA no respondió (fallaron {count} llamadas), así que no se revisó nada. No es un resultado vacío. {error}"
+  }
+ },
+ "runtime.mail-todo-titles": {
+  "reply": "Responder: {subject}",
+  "waitingOn": "Esperando a {who}: {subject}",
+  "someone": "alguien"
  }
 }

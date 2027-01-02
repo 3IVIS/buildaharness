@@ -31,7 +31,7 @@ export function BatchPreview<S>({ preview, describe, onApply, onCancel, busy = f
           {changes.overCeiling && <p role="alert">{t('tooManyChangesToApply')}</p>}
         </>
       )}
-      {changes && count > 0 && !changes.overCeiling && <button type="button" disabled={busy} onClick={() => onApply(changes.needsConfirmation)}>{t('applyChange', { count })}{count === 1 ? '' : 's'}</button>}
+      {changes && count > 0 && !changes.overCeiling && <button type="button" disabled={busy} onClick={() => onApply(changes.needsConfirmation)}>{t('applyChange', { count })}</button>}
       <button type="button" disabled={busy} onClick={onCancel}>{changes && count > 0 ? t('cancel') : t('close')}</button>
     </section>
   )

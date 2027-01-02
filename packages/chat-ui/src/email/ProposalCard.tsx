@@ -5,7 +5,7 @@ import { BatchPreview } from '../shared-ui/BatchPreview'
 
 export type ProposalState = { status: 'applying' | 'cancelled' } | { status: 'nothing'; why?: string } | { status: 'done'; actionId: string; count: number; threads: string[]; why?: string }
 
-const count = (n: number): string => `${n} message${n === 1 ? '' : 's'}`
+const count = (n: number): string => t('messageCount', { count: n })
 
 /** An address may wrap after its @ and its dots, so it is not cut in the middle of a word. */
 const breakable = (address: string): React.ReactNode => address.split(/(?<=[@.])/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)

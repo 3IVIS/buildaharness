@@ -15,7 +15,7 @@ export const english = {
   nothingWouldChange: 'Nothing would change.',
   itemSNoLongerExist: '{length} item(s) no longer exist.',
   tooManyChangesToApply: 'Too many changes to apply at once.',
-  applyChange: 'Apply {count} change',
+  applyChange: { one: 'Apply {count} change', other: 'Apply {count} changes' },
   cancel: 'Cancel',
   close: 'Close',
   commandsAndShortcuts: 'Commands and shortcuts',

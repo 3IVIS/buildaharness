@@ -1,3 +1,4 @@
+import { messages } from '../i18n'
 import { z } from 'zod'
 import { createAppSession, resultOf } from '../parts/app'
 import { createApprovals, memoryStore } from '../parts/approval'
@@ -14,6 +15,10 @@ import type { RunOrganise } from './mail-rules-apply'
 import type { EmailProvider } from './provider'
 import { REVIEW_WINDOW_DAYS, TASK_DAYS } from './mail-review-window'
 import type { MailWorkbench, FilingMoveReport, WorkbenchOrganiseDeps } from './mail-workbench'
+
+const words = messages('runtime.mail-app', {
+  noAnswer: { one: 'The AI did not answer ({count} call failed), so nothing was reviewed. This is not an empty result. {error}', other: 'The AI did not answer ({count} calls failed), so nothing was reviewed. This is not an empty result. {error}' },
+})
 
 /**
  * The part `mail_app`. Email behind the shared app-to-screen interface (runtime, parts/app): one list of action names and inputs for the screens, the
@@ -105,7 +110,7 @@ async function watched<T>(wb: MailWorkbench<unknown>, ctx: AppActionContext, wor
     const result = await work()
     // Every task swallows a failed model call and carries on with what it has, so with no answer at all its result would read as "nothing found".
     // Say that the model did not answer instead of returning that result.
-    if (failed > 0 && answered === 0) throw new Error(`The AI did not answer (${failed} call${failed === 1 ? '' : 's'} failed), so nothing was reviewed. This is not an empty result. ${lastError}`.trim())
+    if (failed > 0 && answered === 0) throw new Error(words('noAnswer', { count: failed, error: lastError }).trim())
     return result
   } finally { stop(); release() }
 }

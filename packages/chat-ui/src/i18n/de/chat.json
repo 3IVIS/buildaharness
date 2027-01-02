@@ -401,7 +401,7 @@
 "nothingWouldChange": "Nichts würde sich ändern.",
 "itemSNoLongerExist": "{length} Einträge gibt es nicht mehr.",
 "tooManyChangesToApply": "Zu viele Änderungen auf einmal.",
-"applyChange": "{count} Änderung(en) übernehmen",
+"applyChange": {"one": "{count} Änderung übernehmen", "other": "{count} Änderungen übernehmen"},
 "cancel": "Abbrechen",
 "close": "Schließen",
 "commandsAndShortcuts": "Befehle und Tastenkürzel",

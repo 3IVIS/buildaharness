@@ -179,7 +179,7 @@ export const english = {
   theMessageCouldNotBe: 'The message could not be saved.',
   message: 'Message',
   probablySpamDoNotFollow: 'Probably spam. {spamReason} Do not follow its links or reply with anything private.',
-  ltGt: '&lt;{address}&gt;',
+  ltGt: '<{address}>',
   to: 'To {names}',
   cc: 'Cc {names}',
   senderDoesNotMatch: 'Sender does not match. {detail}',
