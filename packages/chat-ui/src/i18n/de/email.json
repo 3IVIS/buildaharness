@@ -379,11 +379,20 @@
 "couldNotSave": "Speichern nicht möglich.",
 "toDoHeading": "Zu erledigen",
 "toDoOpen": "Zu erledigen, {count} offen",
-"movedColon": { "one": "{count} Nachricht verschoben:", "other": "{count} Nachrichten verschoben:" },
-"moveEmails": { "one": "{count} E-Mail verschieben", "other": "{count} E-Mails verschieben" },
+"movedColon": {
+"one": "{count} Nachricht verschoben:",
+"other": "{count} Nachrichten verschoben:"
+},
+"moveEmails": {
+"one": "{count} E-Mail verschieben",
+"other": "{count} E-Mails verschieben"
+},
 "showNamed": "{name} anzeigen",
 "hideNamed": "{name} ausblenden",
-"needYou": { "one": "{count} braucht dich und bleibt unberührt.", "other": "{count} brauchen dich und bleiben unberührt." },
+"needYou": {
+"one": "{count} braucht dich und bleibt unberührt.",
+"other": "{count} brauchen dich und bleiben unberührt."
+},
 "permissionTitle": "Aielia braucht die Erlaubnis, den Ordner von Apple Mail zu lesen",
 "permissionBody": "macOS hält die Dateien von Mail privat. Damit diese App sie lesen kann, schalte dafür den Festplattenvollzugriff ein. Diese Berechtigung ist weitreichend und deshalb freiwillig: Du kannst dich stattdessen an einem Konto anmelden.",
 "noAppleMailTitle": "Auf diesem Computer wurden keine E-Mails von Apple Mail gefunden",
@@ -395,7 +404,10 @@
 "readFailedTitle": "Aielia konnte Apple Mail nicht lesen",
 "readFailedBody": "Nichts wurde gelesen. Du kannst dich stattdessen an einem Konto anmelden.",
 "nothingRecent": "nichts in den letzten 30 Tagen",
-"messageCount": { "one": "{count} Nachricht", "other": "{count} Nachrichten" },
+"messageCount": {
+"one": "{count} Nachricht",
+"other": "{count} Nachrichten"
+},
 "archivedN": "{messages} archiviert.",
 "movedTrash": "{messages} in den Papierkorb verschoben.",
 "movedJunk": "{messages} in den Spam-Ordner verschoben.",
@@ -404,7 +416,10 @@
 "markedRead": "{messages} als gelesen markiert.",
 "markedUnread": "{messages} als ungelesen markiert.",
 "snoozedUntil": "{messages} zurückgestellt bis {when}. Dann wieder da, oder wenn Aielia das nächste Mal geöffnet wird.",
-"changedLeft": { "one": "{count} Nachricht wurde inzwischen geändert und unverändert gelassen.", "other": "{count} Nachrichten wurden inzwischen geändert und unverändert gelassen." },
+"changedLeft": {
+"one": "{count} Nachricht wurde inzwischen geändert und unverändert gelassen.",
+"other": "{count} Nachrichten wurden inzwischen geändert und unverändert gelassen."
+},
 "couldNotBeDone": "Das ließ sich nicht ausführen: {reason}",
 "couldNotBeUndone": "Das ließ sich nicht rückgängig machen: {reason}",
 "deleteToTrash": "Löschen (in den Papierkorb)",
@@ -434,7 +449,10 @@
 "suggestsAllowing": "Aielia schlägt vor zuzulassen: {reason}",
 "blockAndJunk": "Blockieren und in den Spam-Ordner",
 "block": "Blockieren",
-"newSenderCount": { "one": "{count} neuer Absender", "other": "{count} neue Absender" },
+"newSenderCount": {
+"one": "{count} neuer Absender",
+"other": "{count} neue Absender"
+},
 "unreadHere": "{count} ungelesen in diesem Ordner.",
 "nothingUnread": "Hier ist nichts Ungelesenes.",
 "askOnRight": "Frage rechts Aielia, um E-Mails zu finden, zusammenzufassen oder zu sortieren.",
@@ -445,8 +463,14 @@
 "howYouWrite": "Wie du schreibst",
 "greeting": "Anrede",
 "signOff": "Grußformel",
-"lookedAtFiled": { "one": "{count} abgelegte Nachricht angesehen.", "other": "{count} abgelegte Nachrichten angesehen." },
-"rulesProposed": { "one": "{count} Regel vorgeschlagen.", "other": "{count} Regeln vorgeschlagen." },
+"lookedAtFiled": {
+"one": "{count} abgelegte Nachricht angesehen.",
+"other": "{count} abgelegte Nachrichten angesehen."
+},
+"rulesProposed": {
+"one": "{count} Regel vorgeschlagen.",
+"other": "{count} Regeln vorgeschlagen."
+},
 "factsUnbacked": "Fakten gegen die Unterhaltung geprüft: {count} nicht belegt, im Text markiert.",
 "factsBacked": "Fakten gegen die Unterhaltung geprüft: nichts Unbelegtes gefunden.",
 "factsNotChecked": "Fakten nicht geprüft: {reason}",
@@ -466,8 +490,14 @@
 "conversationNotOpened": "Diese Unterhaltung konnte nicht geöffnet werden: {reason}",
 "notStartedWorking": "Nicht gestartet: Aielia arbeitet noch an {job}. Stoppe das oder warte, bis es fertig ist.",
 "notStartedAnswering": "Nicht gestartet: Aielia antwortet noch. Stoppe das oder warte, bis es fertig ist.",
-"sendersSorted": { "one": "{count} Absender sortiert.", "other": "{count} Absender sortiert." },
-"spamOfThreads": { "one": "{spam} wahrscheinlich Spam von {count} Unterhaltung.", "other": "{spam} wahrscheinlich Spam von {count} Unterhaltungen." },
+"sendersSorted": {
+"one": "{count} Absender sortiert.",
+"other": "{count} Absender sortiert."
+},
+"spamOfThreads": {
+"one": "{spam} wahrscheinlich Spam von {count} Unterhaltung.",
+"other": "{spam} wahrscheinlich Spam von {count} Unterhaltungen."
+},
 "toDoUpdated": "To-do-Liste aktualisiert: {count} offen.",
 "someNotReviewed": "Einige E-Mails konnten nicht geprüft werden (die KI gab keine brauchbare Antwort), der Liste kann also etwas fehlen. Starte es erneut.",
 "movesOnConfirm": "Aielia verschiebt E-Mails nur mit deiner Bestätigung, und du kannst es rückgängig machen.",
@@ -522,8 +552,47 @@
 "subjectTo": "„{subject}“ an {to}",
 "askAieliaThis": "Aielia fragen: {text}",
 "fromToDo": "Aus der To-do-Liste von Email. {reason}",
-"dayCount": { "one": "{count} Tag", "other": "{count} Tage" },
+"dayCount": {
+"one": "{count} Tag",
+"other": "{count} Tage"
+},
 "moreGroup": "Mehr",
-"period": "Zeitraum"
+"period": "Zeitraum",
+"reviewMoves": {
+"one": "{count} Verschiebung prüfen",
+"other": "{count} Verschiebungen prüfen"
+},
+"willMove": {
+"one": "{count} E-Mail wird verschoben:",
+"other": "{count} E-Mails werden verschoben:"
+},
+"wouldMove": {
+"one": "{count} E-Mail würde verschoben:",
+"other": "{count} E-Mails würden verschoben:"
+},
+"notYetTried": "(noch nicht erprobt)",
+"smtpExample": "smtp.example.com (optional)",
+"remoteBlocked": {
+"one": "{count} externes Bild blockiert. Es anzuzeigen verrät dem Absender, dass du die Nachricht geöffnet hast.",
+"other": "{count} externe Bilder blockiert. Sie anzuzeigen verrät dem Absender, dass du die Nachricht geöffnet hast."
+},
+"wasNotSent": "wurde nicht gesendet",
+"thatMailbox": "dieses Postfach",
+"spamSummary": {
+"one": "{spam} wahrscheinlich Spam, {unsure} unsicher, {notSpam} kein Spam von {count} Unterhaltung",
+"other": "{spam} wahrscheinlich Spam, {unsure} unsicher, {notSpam} kein Spam von {count} Unterhaltungen"
+},
+"sendersByKind": {
+"one": "{count} Absender",
+"other": "{count} Absender"
+},
+"inLastByKind": {
+"one": "in den letzten {count} Tag, nach Art.",
+"other": "in den letzten {count} Tagen, nach Art."
+},
+"threadCount": {
+"one": "{count} Unterhaltung",
+"other": "{count} Unterhaltungen"
+}
 }
 }

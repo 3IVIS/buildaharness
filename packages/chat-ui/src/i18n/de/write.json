@@ -309,7 +309,10 @@
 "howPublishable": "Wie nah der Artikel an der Veröffentlichung ist",
 "editOutline": "Gliederung bearbeiten",
 "editArticle": "Artikel bearbeiten",
-"searchFoundPages": { "one": "Die Suche hat {count} Seite gefunden; sie steht unter der Behauptung.", "other": "Die Suche hat {count} Seiten gefunden; sie stehen unter der Behauptung." },
+"searchFoundPages": {
+"one": "Die Suche hat {count} Seite gefunden; sie steht unter der Behauptung.",
+"other": "Die Suche hat {count} Seiten gefunden; sie stehen unter der Behauptung."
+},
 "resolvingWith": "Wird mit {model} bearbeitet",
 "lookingWith": "Mit {model} wird eine Quelle gesucht",
 "checkingWith": "Wird mit {model} geprüft",
@@ -352,12 +355,18 @@
 "checkAll": "Alle prüfen",
 "confirmAll": "Alle bestätigen",
 "dismissAll": "Alle verwerfen",
-"toDealWith": { "one": "{total} zu bearbeiten, in {count} Gruppe.", "other": "{total} zu bearbeiten, in {count} Gruppen." },
+"toDealWith": {
+"one": "{total} zu bearbeiten, in {count} Gruppe.",
+"other": "{total} zu bearbeiten, in {count} Gruppen."
+},
 "commentNamed": "Kommentar {name}",
 "suggestedWord": "vorgeschlagen",
 "outlineExample": "# Titel\n## Ein Abschnitt\n### Ein Unterabschnitt\n\nBeginne eine Zeile mit #, um eine Überschrift zu machen.",
 "keysForWrite": "die für Write gespeicherten Schlüssel und Tokens",
-"claimCount": { "one": "{count} Behauptung", "other": "{count} Behauptungen" },
+"claimCount": {
+"one": "{count} Behauptung",
+"other": "{count} Behauptungen"
+},
 "fieldAudience": "Zielgruppe",
 "fieldHintAudience": "Für wen ist das?",
 "fieldPurpose": "Zweck",
@@ -371,7 +380,10 @@
 "notFilledBusy": "Der Text konnte zum Ausfüllen nicht gelesen werden: {reason}. Versuche dann „Leere Zeilen aus dem Text ausfüllen“.",
 "noAnswerGiven": "das Modell hat nicht geantwortet",
 "notFilled": "Der Text konnte zum Ausfüllen nicht gelesen werden: {reason}. Prüfe deinen Schlüssel und das Modell in den Einstellungen und versuche dann „Leere Zeilen aus dem Text ausfüllen“.",
-"earlierWordings": { "one": "{count} frühere Fassung dieser Stelle ({unit}):", "other": "{count} frühere Fassungen dieser Stelle ({unit}):" },
+"earlierWordings": {
+"one": "{count} frühere Fassung dieser Stelle ({unit}):",
+"other": "{count} frühere Fassungen dieser Stelle ({unit}):"
+},
 "orEarlier": "oder eine noch frühere",
 "writeComment": "Schreibe einen Kommentar zu diesem Text",
 "pasteBacking": "Füge einen Link oder eine Textstelle ein, die diesen Text belegt",
@@ -389,6 +401,15 @@
 "tabStyle": "Stil",
 "tabIdeas": "Ideen",
 "tabSettings": "Einstellungen",
-"issueCount": { "one": "{count} Problem", "other": "{count} Probleme" }
+"issueCount": {
+"one": "{count} Problem",
+"other": "{count} Probleme"
+},
+"repoExample": "github.com/owner/repo, dann Enter",
+"confirmedWord": "bestätigt",
+"drawnByYou": "von dir angelegt",
+"theGithubToken": "das GitHub-Token",
+"noClaimsYet": "noch keine Behauptungen",
+"noTextKept": "(kein Text aufbewahrt)"
 }
 }

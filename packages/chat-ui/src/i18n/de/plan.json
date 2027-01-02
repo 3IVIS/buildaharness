@@ -172,8 +172,14 @@
 "atLine": "Zeile {line}: {reason}",
 "draftPlanFor": "Entwirf einen Plan für",
 "endsSameDay": "endet am selben Tag",
-"endsLater": { "one": "endet {count} Arbeitstag später", "other": "endet {count} Arbeitstage später" },
-"endsEarlier": { "one": "endet {count} Arbeitstag früher", "other": "endet {count} Arbeitstage früher" },
+"endsLater": {
+"one": "endet {count} Arbeitstag später",
+"other": "endet {count} Arbeitstage später"
+},
+"endsEarlier": {
+"one": "endet {count} Arbeitstag früher",
+"other": "endet {count} Arbeitstage früher"
+},
 "tabTask": "Aufgabe",
 "tabPlans": "Pläne",
 "tabToday": "Heute",
@@ -186,7 +192,10 @@
 "days": "Tage",
 "weeks": "Wochen",
 "months": "Monate",
-"nWorkingDays": { "one": "{count} Arbeitstag", "other": "{count} Arbeitstage" },
+"nWorkingDays": {
+"one": "{count} Arbeitstag",
+"other": "{count} Arbeitstage"
+},
 "bothNamed": "„{first}“ und „{second}“",
 "finished": "erledigt",
 "critical": "kritisch",
@@ -272,6 +281,8 @@
 "onlyOverdue": "Nur Überfälliges",
 "hideDone": "Erledigtes ausblenden",
 "overdueGroup": "Überfällig",
-"addTaskNamed": "Aufgabe „{title}“ hinzufügen"
+"addTaskNamed": "Aufgabe „{title}“ hinzufügen",
+"thenUndone": "dann rückgängig gemacht",
+"aNewPlan": "einem neuen Plan"
 }
 }
