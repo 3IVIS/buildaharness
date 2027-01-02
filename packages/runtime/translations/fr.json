@@ -1,7 +1,7 @@
 {
  "runtime.write-wording": {
   "jobDone": "{job} : terminé.",
-  "stopLate": "« Arrêter » est arrivé alors que la dernière étape était déjà en cours : elle s’est donc terminée. Si tu ne voulais pas de son résultat, la version enregistrée avant est dans l’Historique.",
+  "stopLate": "« Arrêter » est arrivé alors que la dernière étape était déjà en cours : elle s’est donc terminée. Si tu ne voulais pas de son résultat, la version enregistrée avant est dans Versions.",
   "jobStopped": "{job} : arrêté. Ce qui a été fait avant reste ; rien n’a été exécuté ensuite.",
   "jobFailed": "{job} n’a pas abouti : {reason}",
   "editing": "Modification",
@@ -12,7 +12,7 @@
    "other": "Je n’ai pas pu lire {pages} : la modification n’en tient donc pas compte."
   },
   "rewrote": "J’ai réécrit l’article.",
-  "undoHistory": "Annule depuis l’Historique.",
+  "undoHistory": "Annule depuis Versions.",
   "wroteNamed": "J’ai écrit le premier jet et nommé l’article « {name} ».",
   "wrote": "J’ai écrit le premier jet.",
   "rewriteFailed": "Je n’ai pas pu réécrire l’article",
@@ -42,8 +42,8 @@
   "reworked": "J’ai retravaillé le plan.",
   "noEdits": "Je n’ai pas pu traduire cela en modifications.",
   "addedSuggestions": {
-   "one": "J’ai ajouté {count} suggestion. Examine-la dans Points à revoir.",
-   "other": "J’ai ajouté {count} suggestions. Examine-les dans Points à revoir."
+   "one": "J’ai ajouté {count} suggestion. Examine-la dans Problèmes.",
+   "other": "J’ai ajouté {count} suggestions. Examine-les dans Problèmes."
   },
   "draftedStyle": "feuille de style rédigée ({fields})",
   "styleUnread": "impossible de lire un style dans le texte ({reason})",
@@ -84,7 +84,7 @@
    "one": "{count} autre section mérite peut-être un coup d’œil à cause de ce qui a changé.",
    "other": "{count} autres sections méritent peut-être un coup d’œil à cause de ce qui a changé."
   },
-  "detailsInIssues": "Les détails sont dans Points à revoir.",
+  "detailsInIssues": "Les détails sont dans Problèmes.",
   "published": "Publié sous forme d’instantané figé.",
   "stillOpen": {
    "one": "{count} point était encore ouvert ; il est enregistré avec.",
@@ -100,7 +100,7 @@
    "other": "{count} fichiers du dossier ont changé"
   },
   "filesMissing": "{count} introuvables",
-  "frozenCopy": "Une copie figée de cette version se trouve dans l’Historique.",
+  "frozenCopy": "Une copie figée de cette version se trouve dans Versions.",
   "noClaimAffected": "Aucune affirmation ne semble touchée.",
   "claimsAffected": {
    "one": "{count} affirmation est peut-être touchée.",
@@ -310,7 +310,7 @@
   "readingPages": "Lecture des pages que tu as indiquées",
   "newArticle": "Nouvel article",
   "modelFailed": "L’appel au modèle a échoué",
-  "putBackQuestion": "Tu as modifié l’article depuis cette réponse. Le remettre quand même comme avant la réponse ? Ce que tu as maintenant est d’abord enregistré dans l’Historique. Choisis Annuler pour renvoyer le message sans le remettre.",
+  "putBackQuestion": "Tu as modifié l’article depuis cette réponse. Le remettre quand même comme avant la réponse ? Ce que tu as maintenant est d’abord enregistré dans Versions. Choisis Annuler pour renvoyer le message sans le remettre.",
   "putItBack": "Remettre",
   "verifyAgainst": "Vérifier les affirmations avec {address}",
   "verifyAttached": "Vérifier les affirmations avec les dépôts joints",
