@@ -1,6 +1,7 @@
 import { useReducer, useState } from 'react'
 import type { TranscriptSearchHit } from '@buildaharness/aielia'
 import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
+import { t } from '../messages/search'
 import { formatTimestamp } from '@buildaharness/runtime'
 import { highlightSegments, initialSearchState, searchPanelReducer, canSubmitSearch, noResultsText, searchHitView, runSearchFlow } from '@buildaharness/runtime'
 
@@ -54,26 +55,26 @@ export function SearchPanel({ search, onCancel, onOpen }: Props): React.JSX.Elem
   return (
     <div className="search-panel">
       <div className="search-panel__header">
-        <button type="button" className="search-panel__back" onClick={onCancel}>← Back</button>
-        <div className="search-panel__title">Search</div>
+        <button type="button" className="search-panel__back" onClick={onCancel}>← {t('back')}</button>
+        <div className="search-panel__title">{t('title')}</div>
       </div>
 
       <div className="search-panel__body">
         <form className="search-panel__form" onSubmit={(e) => void handleSearch(e)}>
           <input
             className="search-panel__input"
-            aria-label="Search past messages"
-            placeholder="Search past messages…"
+            aria-label={t('inputLabel')}
+            placeholder={t('placeholder')}
             value={query}
             onChange={(e) => dispatch({ type: 'query', query: e.target.value })}
             autoFocus
           />
           <button type="submit" disabled={!canSubmitSearch(state)}>
-            {searching ? 'Searching…' : 'Search'}
+            {searching ? t('searching') : t('search')}
           </button>
         </form>
 
-        {problem && <div className="search-panel__empty" role="alert">The search did not work. Try again.</div>}
+        {problem && <div className="search-panel__empty" role="alert">{t('failed')}</div>}
         {!problem && hits !== null && hits.length === 0 && (
           <div className="search-panel__empty">{noResultsText(query)}</div>
         )}
@@ -87,7 +88,7 @@ export function SearchPanel({ search, onCancel, onOpen }: Props): React.JSX.Elem
                 <button
                   type="button"
                   className="search-panel__result-row"
-                  title={`Session ${hit.sessionId}`}
+                  title={t('session', { id: hit.sessionId })}
                   onClick={() => dispatch({ type: 'toggle', index: i })}
                   aria-expanded={expandedIndex === i}
                   // Explicit, plain-text accessible name — the <mark> highlighting inside is
@@ -110,7 +111,7 @@ export function SearchPanel({ search, onCancel, onOpen }: Props): React.JSX.Elem
                 {expandedIndex === i && (
                   <div className="search-panel__result-detail">
                     {highlightMatches(content, query)}
-                    {onOpen && <div><button type="button" className="write__link" onClick={() => onOpen(hit.sessionId)}>Open this chat</button></div>}
+                    {onOpen && <div><button type="button" className="write__link" onClick={() => onOpen(hit.sessionId)}>{t('openChat')}</button></div>}
                   </div>
                 )}
               </li>

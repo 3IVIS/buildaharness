@@ -4,6 +4,7 @@ import { useButtonMenu } from '../shared-ui/menu'
 import { useFilePicker } from '../shared-ui/useFilePicker'
 import { MEMORY_MODE_OPTIONS, memorySavingLabel, showTidyButton, pendingFactRow, proposalLine, historyRows, canRestoreArchived, digestLine, listSelector, memoryPanelLists, formatTimestamp } from '@buildaharness/runtime'
 import { SAVE_AS_CHOICES, type TextFormat } from '../shared-ui/export-document'
+import { t } from '../messages/memory'
 
 type Fact = MemorySummary['facts'][number]
 
@@ -54,24 +55,22 @@ interface Props {
 
 const MODE_OPTIONS = MEMORY_MODE_OPTIONS
 
-const HISTORY_VERB: Record<AuditEntry['op'], string> = {
-  add: 'Saved', replace: 'Changed', retire: 'Set aside', remove: 'Forgot', confirm: 'Confirmed', reject: 'Rejected', undo: 'Undid a change', archive: 'Set aside', restore: 'Restored',
-}
+const historyVerb = (op: AuditEntry['op']): string => ({
+  add: t('did_add'), replace: t('did_replace'), retire: t('did_retire'), remove: t('did_remove'), confirm: t('did_confirm'), reject: t('did_reject'), undo: t('did_undo'), archive: t('did_archive'), restore: t('did_restore'),
+})[op]
 
 /** A history line in plain words: what happened, when, and to which fact. */
 function historyLine(e: AuditEntry): string {
-  const verb = e.op === 'add' && e.store === 'pending' ? 'Held for you to confirm' : HISTORY_VERB[e.op]
-  const what = e.erased ? '(erased by you)' : (e.after ?? e.before)?.text ?? e.factId
+  const verb = e.op === 'add' && e.store === 'pending' ? t('heldForYou') : historyVerb(e.op)
+  const what = e.erased ? t('erasedByYou') : (e.after ?? e.before)?.text ?? e.factId
   return `${verb} ${formatTimestamp(e.at)}: ${what}`
 }
 
-const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
-
 /** The state of memory in one line. The CLI's `/memory status` has the rest (store size, history, last tidy-up). */
 function summaryLine(off: boolean, saved: number, listed: number, pending: number, unsaved: number): string {
-  const saving = off ? 'Saving is off' : 'Saving is on'
-  if (!saved && !listed && !pending) return `${saving}. Nothing remembered yet.`
-  return [saving, `${count(saved, 'fact', 'facts')} saved`, ...(unsaved ? [`${unsaved} for this chat only`] : []), ...(pending ? [`${pending} waiting for you`] : [])].join(' · ')
+  const saving = off ? t('savingOff') : t('savingOn')
+  if (!saved && !listed && !pending) return t('nothingYet', { saving })
+  return [saving, t('factsSaved', { count: saved }), ...(unsaved ? [t('thisChatOnly', { count: unsaved })] : []), ...(pending ? [t('waiting', { count: pending })] : [])].join(' · ')
 }
 
 /** The rare actions, behind one button. */
@@ -79,7 +78,7 @@ function MoreMenu({ busy, items }: { busy: boolean; items: { label: string; run:
   const { open, setOpen, box, onKeyDown } = useButtonMenu()
   return (
     <div className="memory-panel__menu" ref={box} onKeyDown={onKeyDown}>
-      <button type="button" className="memory-panel__more" aria-label="More memory actions" title="More memory actions" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((was) => !was)}>⋯</button>
+      <button type="button" className="memory-panel__more" aria-label={t('moreActions')} title={t('moreActions')} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((was) => !was)}>⋯</button>
       {open && (
         <ul className="memory-panel__menu-list">
           {items.map((item) => <li key={item.label}><button type="button" disabled={busy} onClick={() => { setOpen(false); item.run() }}>{item.label}</button></li>)}
@@ -101,8 +100,8 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
   if (!data) {
     return (
       <div className="memory-panel">
-        <header className="memory-panel__header"><button type="button" className="memory-panel__back" aria-label="Back to chat" onClick={onClose}>← Back</button><h2>Memory</h2></header>
-        <p>Loading…</p>
+        <header className="memory-panel__header"><button type="button" className="memory-panel__back" aria-label={t('backToChat')} onClick={onClose}>← {t('back')}</button><h2>{t('memory')}</h2></header>
+        <p>{t('loading')}</p>
       </div>
     )
   }
@@ -111,12 +110,12 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
   return (
     <div className="memory-panel">
       <header className="memory-panel__header">
-        <button type="button" className="memory-panel__back" aria-label="Back to chat" onClick={onClose}>← Back</button>
-        <h2>Memory</h2>
+        <button type="button" className="memory-panel__back" aria-label={t('backToChat')} onClick={onClose}>← {t('back')}</button>
+        <h2>{t('memory')}</h2>
         <MoreMenu busy={busy} items={[
-          ...(onImport ? [{ label: 'Import memory', run: picker.pick }] : []),
-          ...(onExport ? [{ label: 'Export memory', run: () => onExport('json') }, ...SAVE_AS_CHOICES.map((c) => ({ label: c.label, run: () => onExport(c.id) }))] : []),
-          ...(showTidyButton(data.writers) ? [{ label: 'Tidy memory', run: onConsolidate }] : []),
+          ...(onImport ? [{ label: t('importMemory'), run: picker.pick }] : []),
+          ...(onExport ? [{ label: t('exportMemory'), run: () => onExport('json') }, ...SAVE_AS_CHOICES.map((c) => ({ label: c.label, run: () => onExport(c.id) }))] : []),
+          ...(showTidyButton(data.writers) ? [{ label: t('tidy'), run: onConsolidate }] : []),
           ...(status.off ? [] : [{ label: memorySavingLabel(false), run: () => onSetEnabled(false) }]),
         ]} />
         {picker.input}
@@ -124,11 +123,11 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
 
       {message && <div className="memory-panel__message" role="status">{message}</div>}
 
-      <section className="memory-panel__section" aria-label="Memory status">
+      <section className="memory-panel__section" aria-label={t('status')}>
         <p className="memory-panel__summary">{summaryLine(status.off, summary.facts.filter((f) => !factStatusLabel(f, summary.pending)).length, summary.facts.length, summary.pending.length, summary.facts.filter((f) => factStatusLabel(f, summary.pending) && !summary.pending.some((q) => q.text === f.text)).length)}</p>
         <label className="memory-panel__field">
-          <span>What may be saved</span>
-          <select aria-label="Memory write mode" value={status.mode} disabled={busy} onChange={(e) => onSetMode(e.target.value as MemoryWriteMode)}>
+          <span>{t('maySave')}</span>
+          <select aria-label={t('writeMode')} value={status.mode} disabled={busy} onChange={(e) => onSetMode(e.target.value as MemoryWriteMode)}>
             {MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label.split(': ')[0]}</option>)}
           </select>
           {/* The explanation is under the box, where it can wrap; inside it, it was cut off. */}
@@ -138,15 +137,15 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
       </section>
 
       {summary.pending.length > 0 && (
-        <section className="memory-panel__section" aria-label="Waiting for your confirmation">
-          <h3>Waiting for your confirmation ({summary.pending.length})</h3>
+        <section className="memory-panel__section" aria-label={t('waitingSection')}>
+          <h3>{t('waitingTitle', { count: summary.pending.length })}</h3>
           <ol className="memory-panel__list">
             {summary.pending.map((f, i) => (
               <li key={`${f.text}|${f.extractedAt}`}>
                 <span>{f.text}</span>
                 {pendingFactRow(f).flags.map((flag) => <span key={flag} className="memory-panel__flag"> {flag}</span>)}
-                <button type="button" disabled={busy} aria-label={`Confirm pending ${i + 1}`} onClick={() => onConfirm(listSelector(i))}>Confirm</button>
-                <button type="button" className="memory-panel__danger" disabled={busy} aria-label={`Reject pending ${i + 1}`} onClick={() => onReject(listSelector(i))}>Reject</button>
+                <button type="button" disabled={busy} aria-label={t('confirmNth', { n: i + 1 })} onClick={() => onConfirm(listSelector(i))}>{t('confirm')}</button>
+                <button type="button" className="memory-panel__danger" disabled={busy} aria-label={t('rejectNth', { n: i + 1 })} onClick={() => onReject(listSelector(i))}>{t('reject')}</button>
               </li>
             ))}
           </ol>
@@ -154,14 +153,14 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
       )}
 
       {proposals.length > 0 && (
-        <section className="memory-panel__section" aria-label="Proposed tidy-ups">
-          <h3>Proposed tidy-ups ({proposals.length}) — nothing changes until you accept</h3>
+        <section className="memory-panel__section" aria-label={t('proposalsSection')}>
+          <h3>{t('proposalsTitle', { count: proposals.length })}</h3>
           <ol className="memory-panel__list">
             {proposals.map((p, i) => (
               <li key={p.id}>
                 <span>{proposalLine(p)}</span>
-                {onAcceptProposal && <button type="button" disabled={busy} aria-label={`Accept proposal ${i + 1}`} onClick={() => onAcceptProposal(listSelector(i))}>Accept</button>}
-                {onDismissProposal && <button type="button" disabled={busy} aria-label={`Dismiss proposal ${i + 1}`} onClick={() => onDismissProposal(listSelector(i))}>Dismiss</button>}
+                {onAcceptProposal && <button type="button" disabled={busy} aria-label={t('acceptNth', { n: i + 1 })} onClick={() => onAcceptProposal(listSelector(i))}>{t('accept')}</button>}
+                {onDismissProposal && <button type="button" disabled={busy} aria-label={t('dismissNth', { n: i + 1 })} onClick={() => onDismissProposal(listSelector(i))}>{t('dismiss')}</button>}
               </li>
             ))}
           </ol>
@@ -169,15 +168,15 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
       )}
 
       {summary.facts.length > 0 && (
-        <section className="memory-panel__section" aria-label="Facts I know">
-          <h3>Facts I know ({summary.facts.length})</h3>
+        <section className="memory-panel__section" aria-label={t('factsSection')}>
+          <h3>{t('factsTitle', { count: summary.facts.length })}</h3>
           <ol className="memory-panel__list">
             {summary.facts.map((f, i) => (
               <li key={`${f.text}|${f.extractedAt}`}>
                 <span>{f.text}</span>
                 {factStatusLabel(f, summary.pending) && <span className="memory-panel__status"> ({factStatusLabel(f, summary.pending)})</span>}
-                <button type="button" disabled={busy} aria-label={`Forget fact ${i + 1}`} onClick={() => onForget(listSelector(i))}>Forget</button>
-                <button type="button" className="memory-panel__danger" disabled={busy} aria-label={`Erase fact ${i + 1} permanently`} title="Forget and remove from history, so it cannot be undone" onClick={() => onForget(listSelector(i), true)}>Erase</button>
+                <button type="button" disabled={busy} aria-label={t('forgetNth', { n: i + 1 })} onClick={() => onForget(listSelector(i))}>{t('forget')}</button>
+                <button type="button" className="memory-panel__danger" disabled={busy} aria-label={t('eraseNth', { n: i + 1 })} title={t('eraseTitle')} onClick={() => onForget(listSelector(i), true)}>{t('erase')}</button>
               </li>
             ))}
           </ol>
@@ -185,14 +184,14 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
       )}
 
       {history.length > 0 && (
-        <section className="memory-panel__section" aria-label="History">
-          <h3>History</h3>
+        <section className="memory-panel__section" aria-label={t('history')}>
+          <h3>{t('history')}</h3>
           <ol className="memory-panel__list" reversed>
             {historyRows(history).map((e) => (
               <li key={e.seq}>
                 <span>{historyLine(history.find((h) => h.seq === e.seq)!)}</span>
                 {e.canUndo && (
-                  <button type="button" disabled={busy} aria-label={`Undo change ${e.seq}`} onClick={() => onUndo(e.seq)}>Undo</button>
+                  <button type="button" disabled={busy} aria-label={t('undoNth', { n: e.seq })} onClick={() => onUndo(e.seq)}>{t('undo')}</button>
                 )}
               </li>
             ))}
@@ -201,14 +200,14 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
       )}
 
       {archive.length > 0 && (
-        <section className="memory-panel__section" aria-label="Archive">
-          <h3>Set aside or replaced ({archive.length})</h3>
+        <section className="memory-panel__section" aria-label={t('archive')}>
+          <h3>{t('archiveTitle', { count: archive.length })}</h3>
           <ol className="memory-panel__list">
             {archive.map((f, i) => (
               <li key={`${f.text}|${f.extractedAt}`}>
                 <span>{f.text}</span>
-                {canRestoreArchived(i, restorable, Boolean(onRestoreArchived)) && onRestoreArchived && <button type="button" disabled={busy} aria-label={`Restore archived fact ${i + 1}`} onClick={() => onRestoreArchived(listSelector(i))}>Restore</button>}
-                <button type="button" className="memory-panel__danger" disabled={busy} aria-label={`Erase archived fact ${i + 1}`} onClick={() => onForgetArchived(listSelector(i))}>Erase</button>
+                {canRestoreArchived(i, restorable, Boolean(onRestoreArchived)) && onRestoreArchived && <button type="button" disabled={busy} aria-label={t('restoreNth', { n: i + 1 })} onClick={() => onRestoreArchived(listSelector(i))}>{t('restore')}</button>}
+                <button type="button" className="memory-panel__danger" disabled={busy} aria-label={t('eraseArchivedNth', { n: i + 1 })} onClick={() => onForgetArchived(listSelector(i))}>{t('erase')}</button>
               </li>
             ))}
           </ol>
@@ -216,17 +215,17 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
       )}
 
       {digests.length > 0 && (
-        <section className="memory-panel__section" aria-label="Session digests">
-          <h3>Session digests ({digests.length})</h3>
+        <section className="memory-panel__section" aria-label={t('digests')}>
+          <h3>{t('digestsTitle', { count: digests.length })}</h3>
           <ol className="memory-panel__list">
             {digests.map((d) => (
               <li key={d.sessionId}>
                 <span>{digestLine(d)}</span>
-                {onForgetDigests && <button type="button" disabled={busy} aria-label={`Forget digest ${d.sessionId}`} onClick={() => onForgetDigests(d.sessionId)}>Forget</button>}
+                {onForgetDigests && <button type="button" disabled={busy} aria-label={t('forgetDigest', { id: d.sessionId })} onClick={() => onForgetDigests(d.sessionId)}>{t('forget')}</button>}
               </li>
             ))}
           </ol>
-          {onForgetDigests && <button type="button" disabled={busy} onClick={() => onForgetDigests()}>Forget all digests</button>}
+          {onForgetDigests && <button type="button" disabled={busy} onClick={() => onForgetDigests()}>{t('forgetAllDigests')}</button>}
         </section>
       )}
     </div>

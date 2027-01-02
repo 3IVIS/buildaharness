@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { localDateTime, REMINDER_REPEATS, type ReminderRepeat } from '@buildaharness/aielia'
 import { RowMenu } from '../shared-ui/RowMenu'
+import { t } from '../messages/reminders'
 import type { ReminderRecord, ReminderStore } from '@buildaharness/runtime'
 
 /** How often an open page looks for reminders that have become due. */
@@ -11,7 +12,7 @@ const when = (iso: string): string => localDateTime(new Date(iso)).replace('T', 
 /** A system notification where the browser already allows one; the bar in the page is shown either way. */
 function notify(text: string): void {
   try {
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('Aielia reminder', { body: text })
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification(t('notificationTitle'), { body: text })
   } catch { /* the page's own bar stands */ }
 }
 
@@ -84,7 +85,7 @@ export function useReminders(store: () => ReminderStore | undefined, makeRoutine
       return true
     } catch (error) {
       console.error('[could not change the reminder]', error)
-      setMade({ said: 'The reminder could not be changed. It is as it was; try again.' })
+      setMade({ said: t('notChanged') })
       return false
     }
   }
@@ -105,12 +106,12 @@ export function useReminders(store: () => ReminderStore | undefined, makeRoutine
       if (result.replaced) await undo(reminder.id)
     } catch (error) {
       console.error('[could not make the routine]', error)
-      setMade({ said: 'The routine could not be made. The reminder is unchanged.' })
+      setMade({ said: t('routineNotMade') })
     }
   }
   const repeatBox = (r: ReminderRecord): React.JSX.Element | null => (makeRoutine && r.dueAt && !repeated.has(r.id) ? (
     // A menu, not a list to choose from: an arrow key on a closed list picks, and picking makes the routine.
-    <RowMenu className="app__repeat" label="Make it a routine" title="Make it a routine that repeats" summary="Repeat…">
+    <RowMenu className="app__repeat" label={t('makeRoutine')} title={t('makeRoutineTitle')} summary={t('repeat')}>
       {REMINDER_REPEATS.map((o) => <button key={o.value} type="button" onClick={() => void repeatReminder(r, o.value)}>{o.label}</button>)}
     </RowMenu>
   ) : null)
@@ -120,24 +121,24 @@ export function useReminders(store: () => ReminderStore | undefined, makeRoutine
     <div className="app__reminders" role="status">
       {due.map((r) => (
         <div key={r.id} className="app__reminder is-due">
-          <span>Reminder: {r.rawText} <small>({when(r.dueAt!)})</small></span>
-          <button type="button" className="write__link" onClick={() => void done(r.id)}>Done</button>
+          <span>{t('due', { text: r.rawText })} <small>({when(r.dueAt!)})</small></span>
+          <button type="button" className="write__link" onClick={() => void done(r.id)}>{t('done')}</button>
           {repeatBox(r)}
         </div>
       ))}
       {set.map((r) => (
         <div key={r.id} className="app__reminder">
-          <span>Reminder set for {when(r.dueAt!)}: {r.rawText}</span>
-          <button type="button" className="write__link" onClick={() => void undo(r.id)}>Undo</button>
+          <span>{t('setFor', { when: when(r.dueAt!), text: r.rawText })}</span>
+          <button type="button" className="write__link" onClick={() => void undo(r.id)}>{t('undo')}</button>
           {repeatBox(r)}
-          <button type="button" className="write__link" onClick={() => setAdded((prev) => prev.filter((x) => x.id !== r.id))}>OK</button>
+          <button type="button" className="write__link" onClick={() => setAdded((prev) => prev.filter((x) => x.id !== r.id))}>{t('ok')}</button>
         </div>
       ))}
       {made && (
         <div className="app__reminder">
           <span>{made.said}</span>
-          {made.open && <button type="button" className="write__link" onClick={made.open}>Open Routines</button>}
-          <button type="button" className="write__link" onClick={() => setMade(undefined)}>OK</button>
+          {made.open && <button type="button" className="write__link" onClick={made.open}>{t('openRoutines')}</button>}
+          <button type="button" className="write__link" onClick={() => setMade(undefined)}>{t('ok')}</button>
         </div>
       )}
     </div>
