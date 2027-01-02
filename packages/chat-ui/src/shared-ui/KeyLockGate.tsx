@@ -1,3 +1,4 @@
+import { t } from '../messages/shared'
 import { useEffect, useState } from 'react'
 import { keyLock } from './key-lock'
 import './key-lock.css'
@@ -22,14 +23,14 @@ function Unlock({ onOpen }: { onOpen: () => void }): React.JSX.Element {
   const [forgetting, setForgetting] = useState(false)
   const [busy, setBusy] = useState(false)
   const can = keyLock.available()
-  const [error, setError] = useState<string | undefined>(can ? undefined : 'This page cannot decrypt here. Open it over https, or remove the keys.')
+  const [error, setError] = useState<string | undefined>(can ? undefined : t('cannotDecrypt'))
 
   async function unlock(): Promise<void> {
     setBusy(true)
     setError(undefined)
     try {
       if (await keyLock.unlock(passphrase)) onOpen()
-      else setError('That passphrase does not open the keys.')
+      else setError(t('wrongPassphrase'))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -39,21 +40,21 @@ function Unlock({ onOpen }: { onOpen: () => void }): React.JSX.Element {
   return (
     <main className="keylock-screen">
       <div className="keylock-screen__card">
-        <h1>Your keys are locked</h1>
+        <h1>{t('keysLocked')}</h1>
         <form className="keylock" onSubmit={(e) => { e.preventDefault(); void unlock() }}>
-          <label className="keylock__field">Passphrase<input aria-label="Passphrase" type="password" autoComplete="current-password" autoFocus disabled={!can} value={passphrase} onChange={(e) => setPassphrase(e.target.value)} /></label>
+          <label className="keylock__field">{t('passphrase')}<input aria-label={t('passphrase')} type="password" autoComplete="current-password" autoFocus disabled={!can} value={passphrase} onChange={(e) => setPassphrase(e.target.value)} /></label>
           {error && <p role="alert" className="keylock__error">{error}</p>}
           <div className="keylock__row">
-            <button type="submit" className="keylock__primary" disabled={!can || busy || !passphrase}>{busy ? 'Unlocking…' : 'Unlock'}</button>
-            {!forgetting && <button type="button" className="keylock__link" onClick={() => setForgetting(true)}>Forgot it? Forget the keys</button>}
+            <button type="submit" className="keylock__primary" disabled={!can || busy || !passphrase}>{busy ? t('unlocking') : t('unlock')}</button>
+            {!forgetting && <button type="button" className="keylock__link" onClick={() => setForgetting(true)}>{t('forgot')}</button>}
           </div>
         </form>
         {forgetting && (
-          <div className="keylock" role="group" aria-label="Forget the keys">
-            <p>This removes the saved keys and the passphrase from this browser. Your articles, plans, chats and other settings stay; you enter a key again to use a model.</p>
+          <div className="keylock" role="group" aria-label={t('forgetGroup')}>
+            <p>{t('forgetExplain')}</p>
             <div className="keylock__row">
-              <button type="button" className="keylock__primary" onClick={() => { keyLock.forget(); onOpen() }}>Forget the keys</button>
-              <button type="button" className="keylock__link" onClick={() => setForgetting(false)}>Keep them</button>
+              <button type="button" className="keylock__primary" onClick={() => { keyLock.forget(); onOpen() }}>{t('forgetKeys')}</button>
+              <button type="button" className="keylock__link" onClick={() => setForgetting(false)}>{t('keepThem')}</button>
             </div>
           </div>
         )}

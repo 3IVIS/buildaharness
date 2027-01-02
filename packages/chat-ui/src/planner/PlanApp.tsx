@@ -462,7 +462,7 @@ function PlanList({ plans, openId, onOpen, onNew, onDelete }: { plans: PlanRef[]
   const dialogs = useDialogs()
   const add = useRef<HTMLButtonElement>(null)
   async function remove(r: PlanRef): Promise<void> {
-    if (await dialogs.confirm(`Delete "${nameOf(r.title)}" with its history and versions? This cannot be undone.`, { yes: 'Delete' })) void onDelete(r.id).then(() => keepFocus(() => add.current))
+    if (await dialogs.confirm(`Delete "${nameOf(r.title)}" with its history and versions? This cannot be undone.`, { yes: 'Delete', danger: true })) void onDelete(r.id).then(() => keepFocus(() => add.current))
   }
   return (
     <>

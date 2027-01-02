@@ -1,3 +1,4 @@
+import { t, english } from '../messages/shared'
 import type { ChatModeBox as ModeOptions } from '@buildaharness/runtime'
 import { ModelPicker } from './ModelPicker'
 import { Markdown } from './Markdown'
@@ -65,7 +66,7 @@ const isAnswer = (l: { from: 'you' | 'aielia'; record?: boolean; text: string })
   l.from === 'aielia' && !l.record && !l.text.includes(NAME_OPEN) && !/^• [A-Za-z ]{3,14}: /m.test(l.text)
 
 /** What hovering a record line says. */
-export const RECORD_HINT = 'A record of an action in the interface, not a chat message'
+export const RECORD_HINT = english.recordHint
 
 export interface ChatLine<U = unknown> {
   /** A richer answer drawn instead of the text, and something drawn after it (cards, links). The text stays as the plain version. */
@@ -198,36 +199,36 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
   return (
     <section
       className={`${p.className ?? 'write__pane write__pane--chat'} ${p.shown ? 'is-shown' : ''}`}
-      aria-label="Chat"
+      aria-label={t('chat')}
       onDragOver={(e) => { if (!p.filesOnlyDrop || e.dataTransfer.types.includes('Files')) e.preventDefault() }}
       onDrop={(e) => { if (p.filesOnlyDrop && e.dataTransfer.files.length === 0) return; e.preventDefault(); e.stopPropagation(); const files = Array.from(e.dataTransfer.files); if (files.length > 0) p.onDropFiles?.(files) }}
     >
       <header className="write__chathead">
-        <h2 className="write__panehead">{p.title ?? 'Chat'}{p.subtitle && <small className="write__panesub">{p.subtitle}</small>}</h2>
-        {p.modelSlot ?? (p.onModel && <ModelPicker label="Model for the chat" value={p.model ?? ''} suggestions={p.suggestions ?? []} onChange={p.onModel} placeholder={CLI_DEFAULT_LABEL} />)}
+        <h2 className="write__panehead">{p.title ?? t('chat')}{p.subtitle && <small className="write__panesub">{p.subtitle}</small>}</h2>
+        {p.modelSlot ?? (p.onModel && <ModelPicker label={t('chatModel')} value={p.model ?? ''} suggestions={p.suggestions ?? []} onChange={p.onModel} placeholder={CLI_DEFAULT_LABEL} />)}
         {p.head}
-        {p.onClose && <IconButton label="Close the chat" icon="close" className="write__chatclose" onClick={p.onClose} />}
+        {p.onClose && <IconButton label={t('closeChat')} icon="close" className="write__chatclose" onClick={p.onClose} />}
       </header>
       <ul key={p.chatId} className="write__chat" aria-live="polite" ref={list} onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
         {p.lines.map((l) => (
-          <li key={l.key ?? l.id} className={`write__line write__line--${l.from}${l.record ? ' write__line--record' : ''}${l.bare ? ' write__line--bare' : ''}`} title={l.record ? RECORD_HINT : undefined}>
+          <li key={l.key ?? l.id} className={`write__line write__line--${l.from}${l.record ? ' write__line--record' : ''}${l.bare ? ' write__line--bare' : ''}`} title={l.record ? t('recordHint') : undefined}>
             {l.node ?? (isAnswer(l) ? <Markdown text={l.text} links="shown" keepLines /> : <LineText text={l.text} answer={l.from === 'aielia'} />)}
             {l.extra}
             {l.id === lastYours && p.onResend && !p.busy && !working && (
-              <IconButton label="Send again: this message and the replies after it leave the chat (if the reply changed the article, it is put back as it was before; the present text is kept in History)" icon="restore" className="write__resend" onClick={p.onResend} />
+              <IconButton label={t('sendAgain')} icon="restore" className="write__resend" onClick={p.onResend} />
             )}
             {l.action && p.onLineAction && <button type="button" className="write__link" onClick={() => p.onLineAction?.(l.action!.id)}>{l.action.label}</button>}
-            {l.usage && <div className="write__lineusage" title="Tokens, time and cost of this request">{l.usage}</div>}
+            {l.usage && <div className="write__lineusage" title={t('usageHint')}>{l.usage}</div>}
             {l.from === 'aielia' && l.model !== undefined && (
               <div className="write__linemeta">
-                <span className="write__linemodel" title="The model that wrote this">{modelLabel(l.model)}</span>
+                <span className="write__linemodel" title={t('wroteHint')}>{modelLabel(l.model)}</span>
               </div>
             )}
           </li>
         ))}
         {p.progress && <WorkTicker progress={p.progress} onStop={p.onStop} onStopByKeyboard={p.onStopByKeyboard} />}
         {p.afterLines}
-        {p.lines.length === 0 && !p.progress && !p.afterLines && <li className="write__muted">{p.empty ?? p.emptyText ?? 'Talk to Aielia.'}</li>}
+        {p.lines.length === 0 && !p.progress && !p.afterLines && <li className="write__muted">{p.empty ?? p.emptyText ?? t('talk')}</li>}
       </ul>
       {p.toolbar}
       <div className={`write__compose${p.progress && !p.progress.finishing ? ' is-working' : ''}`} data-popup-over>
@@ -235,32 +236,32 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
           ref={p.inputRef}
           disabled={p.inputDisabled}
           onPaste={p.onInputPaste}
-          aria-label={p.inputLabel ?? 'Message'}
+          aria-label={p.inputLabel ?? t('message')}
           value={p.input}
           rows={p.inputRows ?? 3}
           onChange={(e) => p.onInput(e.target.value)}
           onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (p.onInputKeyDown?.(e)) return; if (e.key === 'Escape' && p.progress && !p.progress.finishing) { e.preventDefault(); p.onStop?.() } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (canSend) p.onSend() } }}
-          placeholder={p.inputPlaceholder ?? 'Message Aielia. Enter sends, Shift+Enter starts a new line.'}
+          placeholder={p.inputPlaceholder ?? t('placeholder')}
         />
         <div className="write__composebar">
           {p.leading}
           {p.mode && (
             <label className="write__switch2" title={p.mode.hints?.[p.mode.value]}>
-              <select aria-label="When I ask for a change" title={p.mode.hints?.[p.mode.value]} value={p.mode.value} onChange={(e) => p.mode?.onChange(e.target.value)}>
+              <select aria-label={t('changeMode')} title={p.mode.hints?.[p.mode.value]} value={p.mode.value} onChange={(e) => p.mode?.onChange(e.target.value)}>
                 {p.mode.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </label>
           )}
           {p.mode?.help}
           <DictationButton value={p.input} onText={p.onInput} disabled={p.inputDisabled} />
-          {!p.hideSend && <button type="button" className={`${p.sendLabel ? '' : 'write__iconbtn '}write__send${p.progress && !p.progress.finishing ? ' is-working' : ''}`} aria-label={p.sendLabel ? undefined : 'Send'} title={p.sendLabel ? undefined : 'Send'} onClick={p.onSend} disabled={!canSend}>{p.sendLabel ?? <Icon d={ICON_PATHS.write} />}</button>}
+          {!p.hideSend && <button type="button" className={`${p.sendLabel ? '' : 'write__iconbtn '}write__send${p.progress && !p.progress.finishing ? ' is-working' : ''}`} aria-label={p.sendLabel ? undefined : t('send')} title={p.sendLabel ? undefined : t('send')} onClick={p.onSend} disabled={!canSend}>{p.sendLabel ?? <Icon d={ICON_PATHS.write} />}</button>}
         </div>
       </div>
       {p.spend}
       {p.footer}
       <p className="write__disclaimer">
         {AI_DISCLOSURE}{' '}
-        <a href={TERMS_URL} target="_blank" rel="noreferrer">Terms</a> · <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy</a>
+        <a href={TERMS_URL} target="_blank" rel="noreferrer">{t('terms')}</a> · <a href={PRIVACY_URL} target="_blank" rel="noreferrer">{t('privacy')}</a>
       </p>
     </section>
   )
@@ -279,7 +280,7 @@ function WorkTicker({ progress, onStop, onStopByKeyboard }: { progress: WorkProg
   }, [])
   const plan = progress.plan ?? workPlan(progress.kind, progress.label)
   const items = checklistAt(plan, progress.finishing ? plan.steps.length : progress.stage)
-  const sentence = progress.finishing ? 'Done.' : progress.stopping ? 'Stopping after this step…' : stageSentence(plan, progress.stage) ?? `${progress.label}…`
+  const sentence = progress.finishing ? t('done') : progress.stopping ? t('stopping') : stageSentence(plan, progress.stage) ?? `${progress.label}…`
   const elapsed = progress.finishing ? undefined : elapsedText(now - progress.startedAt)
   const long = !progress.finishing && !progress.stopping && now - progress.startedAt > 20000 && progress.streamed === undefined
   const [done, total] = progress.count ?? [0, 0]
@@ -289,33 +290,33 @@ function WorkTicker({ progress, onStop, onStopByKeyboard }: { progress: WorkProg
       <div className="write__workhead">
         <span className="write__pulse" aria-hidden="true"><i /><i /><i /></span>
         <span key={sentence} className="write__worksentence">{sentence}</span>
-        {elapsed && <span className="write__workelapsed" aria-hidden="true" title="How long this has been running">{elapsed}</span>}
-        {onStop && !progress.finishing && !progress.stopping && <button type="button" className="write__stop" title="Stop after the step it is on (Esc)" onClick={(e) => {
+        {elapsed && <span className="write__workelapsed" aria-hidden="true" title={t('runningTime')}>{elapsed}</span>}
+        {onStop && !progress.finishing && !progress.stopping && <button type="button" className="write__stop" title={t('stopHint')} onClick={(e) => {
           // By keyboard, the message box is where to go on: the button goes.
           if (e.detail === 0) { e.currentTarget.closest('section')?.querySelector('textarea')?.focus(); onStopByKeyboard?.() }
           onStop()
-        }}>Stop</button>}
+        }}>{t('stop')}</button>}
       </div>
       {progress.detail && <div className="write__workdetail" key={progress.detail}>{progress.detail}</div>}
       {progress.usually && !progress.finishing && <div className="write__workdetail">{progress.usually}</div>}
       {total > 0 && (
         <div className="write__count">
           <div className="write__countbar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}><div style={{ width: `${Math.min(100, (done / total) * 100)}%` }} /></div>
-          <span>{done} of {total} done</span>
+          <span>{t('counted', { done, total })}</span>
         </div>
       )}
       {progress.results && progress.results.length > 0 && (
-        <ul className="write__results" aria-label="Checked so far">
+        <ul className="write__results" aria-label={t('checked')}>
           {progress.results.map((r, i) => <li key={`${i}-${r.text}`} className={`is-${r.tone}`}>{r.text}</li>)}
         </ul>
       )}
       {items.length > 1 && (
-        <ol className="write__checklist" aria-label="Steps">
+        <ol className="write__checklist" aria-label={t('steps')}>
           {items.map((it) => <li key={it.text} className={`is-${it.state}`}><span className="write__tick" aria-hidden="true">{it.state === 'done' ? '✓' : ''}</span>{it.text}</li>)}
         </ol>
       )}
       {progress.streamed && <div className="write__stream" aria-hidden="true">{progress.streamed}</div>}
-      {long && <div className="write__workdetail">{progress.longNote ?? 'This one takes a while. You can keep working in the meantime.'}</div>}
+      {long && <div className="write__workdetail">{progress.longNote ?? t('longNote')}</div>}
     </li>
   )
 }

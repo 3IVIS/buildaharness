@@ -1,9 +1,11 @@
+import { t } from '../messages/shared'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { openRouterKeyPageUrl } from '@buildaharness/runtime'
 import {
   SUGGESTED_LIMIT_USD, abandonOpenRouterRequest, beginOpenRouterConnect, canConnectOpenRouter, finishOpenRouterConnect, takeOpenRouterReturn,
 } from './openrouter-session'
 import './openrouter-connect.css'
+import { withNodes } from '../messages/with-nodes'
 
 const CREDITS_URL = 'https://openrouter.ai/settings/credits'
 const KEYS_URL = 'https://openrouter.ai/keys'
@@ -41,15 +43,13 @@ export function OpenRouterConnect({ blocked, short }: OpenRouterConnectProps): R
   return (
     <div className="orc">
       <button type="button" className="orc__button" disabled={leaving || Boolean(blocked)} onClick={connect}>
-        {leaving ? 'Opening OpenRouter…' : 'Connect with OpenRouter'}
+        {leaving ? t('openingRouter') : t('connectRouter')}
       </button>
       {blocked && <p className="orc__note">{blocked}</p>}
       {error && <p className="orc__error" role="alert">{error}</p>}
       {!short && (
         <p className="orc__note">
-          The easiest way: sign in on OpenRouter and allow Aielia, with nothing to copy. Its page suggests a ${SUGGESTED_LIMIT_USD} spending
-          limit for this key; keep a limit there. You also need some <a href={CREDITS_URL} target="_blank" rel="noopener noreferrer">credit on your OpenRouter account</a>.
-          Or paste a key yourself.
+          {withNodes(t('routerEasiest', { limit: SUGGESTED_LIMIT_USD }), { credit: <a href={CREDITS_URL} target="_blank" rel="noopener noreferrer">{t('routerCredit')}</a> })}
         </p>
       )}
     </div>
@@ -78,30 +78,30 @@ export function OpenRouterGate({ keep, children }: { keep: (key: string) => unkn
   }, [arrival])
   useEffect(() => {
     const shown = (e: PageTransitionEvent): void => {
-      if (e.persisted && abandonOpenRouterRequest()) setState({ kind: 'failed', message: 'You came back from OpenRouter without connecting. Nothing was changed.' })
+      if (e.persisted && abandonOpenRouterRequest()) setState({ kind: 'failed', message: t('cameBack') })
     }
     window.addEventListener('pageshow', shown)
     return () => window.removeEventListener('pageshow', shown)
   }, [])
 
-  if (state.kind === 'working') return <p className="orc__working" role="status">Connecting to OpenRouter…</p>
+  if (state.kind === 'working') return <p className="orc__working" role="status">{t('connecting')}</p>
   const close = (): void => setState({ kind: 'idle' })
   return (
     <Offered.Provider value={canConnectOpenRouter()}>
       {children}
       {state.kind === 'done' && (
         <div className="orc__notice" role="status">
-          <p><strong>OpenRouter is connected.</strong> The key is kept in this browser.</p>
-          <p>Check that it has a spending limit: <a href={state.keyPage} target="_blank" rel="noopener noreferrer">this key on OpenRouter</a> (or <a href={KEYS_URL} target="_blank" rel="noopener noreferrer">all your keys</a>).</p>
-          <button type="button" className="orc__close" onClick={close}>OK</button>
+          <p><strong>{t('connected')}</strong> {t('keyKept')}</p>
+          <p>{withNodes(t('checkLimit'), { key: <a href={state.keyPage} target="_blank" rel="noopener noreferrer">{t('thisKey')}</a>, all: <a href={KEYS_URL} target="_blank" rel="noopener noreferrer">{t('allKeys')}</a> })}</p>
+          <button type="button" className="orc__close" onClick={close}>{t('ok')}</button>
         </div>
       )}
       {state.kind === 'failed' && (
         <div className="orc__notice" role="alert">
-          <p><strong>OpenRouter was not connected.</strong> {state.message}</p>
+          <p><strong>{t('notConnected')}</strong> {state.message}</p>
           <OpenRouterConnect short />
-          <p className="orc__note">Or add a key yourself where the page asks for one.</p>
-          <button type="button" className="orc__close" onClick={close}>Close</button>
+          <p className="orc__note">{t('addYourself')}</p>
+          <button type="button" className="orc__close" onClick={close}>{t('close')}</button>
         </div>
       )}
     </Offered.Provider>

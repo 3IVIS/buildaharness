@@ -1,3 +1,4 @@
+import { t } from '../messages/shared'
 import { useState } from 'react'
 import { keyLock, MIN_PASSPHRASE } from './key-lock'
 import './key-lock.css'
@@ -27,8 +28,8 @@ export function KeyLockSettings({ onChange }: { onChange?: () => void }): React.
     }
   }
   const lock = (): void => {
-    if (first.length < MIN_PASSPHRASE) setError(`Use at least ${MIN_PASSPHRASE} characters.`)
-    else if (first !== again) setError('The two entries differ.')
+    if (first.length < MIN_PASSPHRASE) setError(t('tooShort', { count: MIN_PASSPHRASE }))
+    else if (first !== again) setError(t('differ'))
     else void run(() => keyLock.enable(first))
   }
   // Not a <form>: this sits inside other settings, and Enter must lock the keys rather than submit them.
@@ -38,25 +39,25 @@ export function KeyLockSettings({ onChange }: { onChange?: () => void }): React.
     return (
       <div className="keylock">
         <div className="keylock__row">
-          <span className="keylock__muted">Saved keys are locked with your passphrase.</span>
-          <button type="button" className="keylock__link" disabled={busy || state === 'locked'} onClick={() => void run(() => keyLock.disable())}>Remove passphrase</button>
+          <span className="keylock__muted">{t('locked')}</span>
+          <button type="button" className="keylock__link" disabled={busy || state === 'locked'} onClick={() => void run(() => keyLock.disable())}>{t('removePassphrase')}</button>
         </div>
         {error && <p role="alert" className="keylock__error">{error}</p>}
       </div>
     )
   }
   if (!setting) {
-    return <div className="keylock"><button type="button" className="keylock__link" onClick={() => setSetting(true)}>Lock saved keys with a passphrase…</button></div>
+    return <div className="keylock"><button type="button" className="keylock__link" onClick={() => setSetting(true)}>{t('lockWith')}</button></div>
   }
   return (
-    <div className="keylock" role="group" aria-label="Lock saved keys">
-      <p className="keylock__muted">Every Aielia key saved in this browser is encrypted, and you are asked for the passphrase once in each browser tab. It stays open in that tab until you close it. A forgotten passphrase cannot be recovered: you would remove the keys and enter them again.</p>
-      <label className="keylock__field">Passphrase<input aria-label="Passphrase" type="password" autoComplete="new-password" value={first} onChange={(e) => setFirst(e.target.value)} onKeyDown={onEnter} /></label>
-      <label className="keylock__field">Repeat it<input aria-label="Repeat the passphrase" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} onKeyDown={onEnter} /></label>
+    <div className="keylock" role="group" aria-label={t('lockGroup')}>
+      <p className="keylock__muted">{t('lockExplain')}</p>
+      <label className="keylock__field">{t('passphrase')}<input aria-label={t('passphrase')} type="password" autoComplete="new-password" value={first} onChange={(e) => setFirst(e.target.value)} onKeyDown={onEnter} /></label>
+      <label className="keylock__field">{t('repeat')}<input aria-label={t('repeatAria')} type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} onKeyDown={onEnter} /></label>
       {error && <p role="alert" className="keylock__error">{error}</p>}
       <div className="keylock__row">
-        <button type="button" className="keylock__primary" disabled={busy || !first || !again} onClick={lock}>Lock keys</button>
-        <button type="button" className="keylock__link" disabled={busy} onClick={close}>Cancel</button>
+        <button type="button" className="keylock__primary" disabled={busy || !first || !again} onClick={lock}>{t('lockKeys')}</button>
+        <button type="button" className="keylock__link" disabled={busy} onClick={close}>{t('cancel')}</button>
       </div>
     </div>
   )
