@@ -4,6 +4,26 @@
 import { exportDocument, type DocumentFormat } from './document-export'
 import type { ResultLine } from './work-progress'
 import { checkResultText, exportedVersionNotice, exportFileName, prepareSummary, publishNotice, stoppedEarlyNote } from './write-job-wording'
+import { messages } from '../i18n'
+
+const english = {
+  openFirst: 'Open or create an article first.',
+  verifyRepo: 'Verify the claims against the repository',
+  verifyWeb: 'Search the web for sources and verify the claims',
+  verifyingWith: 'Verifying with {model}',
+  lookup: '{step} (lookup {n})',
+  checkNotFinished: 'The check could not finish',
+  findClaims: 'Find the factual claims and check them against their sources',
+  checkingWith: 'Checking with {model}',
+  fillStyle: 'Fill in the style and links from the article',
+  fillingStyle: 'Filling in the style and links',
+  couldNotDo: 'I could not do that',
+  exporting: 'Exporting the article',
+  exportCancelled: 'The export was cancelled, so no file was saved.',
+  savedAs: 'The article was saved as {file}.',
+  exportedAs: 'The article was exported as {file}. Your browser has put it in your downloads.',
+}
+const t = messages('runtime.write-jobs', english)
 
 /** What a job's work reports with: the step (throws on a stop), the same without the throw, a finished piece, and a stop test. */
 export interface ArticleJobStep {
@@ -30,7 +50,7 @@ export interface ArticleJobScreen<B> {
   modelLabel(model: string): string
 }
 
-const OPEN_FIRST = 'Open or create an article first.'
+const openFirst = (): string => t('openFirst')
 
 // ---- verify the claims
 
@@ -53,10 +73,10 @@ export interface VerifyChatPorts<B extends { meta: M }, M, R extends VerifyRepor
 /** Verifies the claims (against the web, or only the attached repositories) with the chat's model and says what came of it. `said` is the writer's line (null: none). */
 export function verifyFromChatFlow<B extends { meta: M }, M, R extends VerifyReportShape, S = unknown, E = unknown>(p: VerifyChatPorts<B, M, R, S, E>, repoOnly = false, said?: string | null): void {
   const used = p.chatModel()
-  if (said !== null) p.trace('you', said ?? (repoOnly ? 'Verify the claims against the repository' : 'Search the web for sources and verify the claims'))
+  if (said !== null) p.trace('you', said ?? (repoOnly ? t('verifyRepo') : t('verifyWeb')))
   const id = p.activeId
-  if (!id) { p.sayInChat(OPEN_FIRST); return }
-  void p.chatRun(`Verifying with ${p.modelLabel(used)}`, async (step) => {
+  if (!id) { p.sayInChat(openFirst()); return }
+  void p.chatRun(t('verifyingWith', { model: p.modelLabel(used) }), async (step) => {
     try {
       await p.flushDraft()
       step('', 1)
@@ -66,7 +86,7 @@ export function verifyFromChatFlow<B extends { meta: M }, M, R extends VerifyRep
       const r = await p.service.verifyClaims(id, {
         model: used,
         repoOnly,
-        onStep: (st) => { detail = `${p.stepText(st)} (lookup ${++calls})`; step.quiet(detail, 2, latest) },
+        onStep: (st) => { detail = t('lookup', { step: p.stepText(st), n: ++calls }); step.quiet(detail, 2, latest) },
         onProgress: (done, total) => { latest = [done, total]; step.quiet(detail, 2, latest) },
         onEntry: (e) => step.note(p.entryLine(e)),
         shouldStop: () => step.stopped(),
@@ -78,7 +98,7 @@ export function verifyFromChatFlow<B extends { meta: M }, M, R extends VerifyRep
       p.addLine({ from: 'aielia', text: early + p.reportText(r.stopped ? { ...r, leftOver: 0 } : r, fresh.meta), model: used })
     } catch (e) {
       if (p.isStopped(e)) throw e
-      p.trace('aielia', p.failureText('The check could not finish', e))
+      p.trace('aielia', p.failureText(t('checkNotFinished'), e))
     }
   }, 'verify')
 }
@@ -102,10 +122,10 @@ export interface CheckChatPorts<B, O extends CheckOutcomeShape> extends ArticleJ
 /** Finds the factual claims and checks them against their sources with the chat's model; the result is said in the chat. */
 export function checkFromChatFlow<B, O extends CheckOutcomeShape>(p: CheckChatPorts<B, O>, announce = true): void {
   const used = p.chatModel()
-  if (announce) p.trace('you', 'Find the factual claims and check them against their sources')
+  if (announce) p.trace('you', t('findClaims'))
   const id = p.activeId
-  if (!id) { p.sayInChat(OPEN_FIRST); return }
-  void p.chatRun(`Checking with ${p.modelLabel(used)}`, async (step) => {
+  if (!id) { p.sayInChat(openFirst()); return }
+  void p.chatRun(t('checkingWith', { model: p.modelLabel(used) }), async (step) => {
     try {
       const o = await p.service.updateText(id, p.takeDraft(), { model: used })
       const full = o.changedSectionIds.length === 0 ? await p.service.analyze(id, used) : o
@@ -115,7 +135,7 @@ export function checkFromChatFlow<B, O extends CheckOutcomeShape>(p: CheckChatPo
       p.addLine({ from: 'aielia', text: checkResultText({ ran: Boolean(full.extraction && full.extraction.status !== 'not_extracted'), statuses: p.factualStatuses(b), flagged: full.resolution?.flagged.length ?? 0 }), model: used })
     } catch (e) {
       if (p.isStopped(e)) throw e
-      p.trace('aielia', p.failureText('The check could not finish', e))
+      p.trace('aielia', p.failureText(t('checkNotFinished'), e))
     }
   }, 'check')
 }
@@ -159,17 +179,17 @@ export interface PrepareChatPorts<B extends { meta: PrepareMetaShape }> extends 
 /** The same, started from the chat: runs on the chat's model and says the sentence in the chat. */
 export function prepareFromChatFlow<B extends { meta: PrepareMetaShape }>(p: PrepareChatPorts<B>): void {
   const id = p.activeId
-  if (!id) { p.sayInChat(OPEN_FIRST); return }
+  if (!id) { p.sayInChat(openFirst()); return }
   const used = p.chatModel()
-  p.trace('you', 'Fill in the style and links from the article')
-  void p.chatRun('Filling in the style and links', async (step) => {
+  p.trace('you', t('fillStyle'))
+  void p.chatRun(t('fillingStyle'), async (step) => {
     try {
       await p.flushDraft()
       const text = await prepareFromText(p, id, used, step)
       p.addLine({ from: 'aielia', text, model: used })
     } catch (e) {
       if (p.isStopped(e)) throw e
-      p.trace('aielia', p.failureText('I could not do that', e))
+      p.trace('aielia', p.failureText(t('couldNotDo'), e))
     }
   }, 'prepare')
 }
@@ -203,7 +223,7 @@ export interface PublishPorts<B> {
 /** Publishes a frozen snapshot, after reading the sources and the folder again when the writer allows it. */
 export async function publishFlow<B>(p: PublishPorts<B>): Promise<void> {
   const id = p.activeId
-  if (!id) { p.sayInChat(OPEN_FIRST); return }
+  if (!id) { p.sayInChat(openFirst()); return }
   const label = await p.askLabel()
   // Closing the question publishes nothing; an empty answer publishes without a label.
   if (typeof label !== 'string') return
@@ -244,22 +264,22 @@ export interface ExportPorts {
 /** Exports the article as a file: through the host's save when it has one, else as a download. */
 export async function exportArticleFlow(p: ExportPorts): Promise<void> {
   const id = p.activeId
-  if (!id) { p.sayInChat(OPEN_FIRST); return }
+  if (!id) { p.sayInChat(openFirst()); return }
   const format = p.format ?? 'backup'
-  await p.run('Exporting the article', async () => {
+  await p.run(t('exporting'), async () => {
     await p.flushDraft?.()
     const file = format === 'backup'
       ? { name: exportFileName(p.meta()), mime: 'application/json', data: JSON.stringify(await p.service.exportArticle(id), null, 2) }
       : exportDocument(format, await p.service.get(id).then((a) => (p.prepare ? p.prepare(a.markdown, format) : a.markdown)), { name: p.meta()?.name, title: p.meta()?.title, generator: 'Aielia Write', aiGenerated: true })
     if (p.saveFile) {
       if ((await p.saveFile(file.name, file.data)) === false) {
-        p.sayInChat('The export was cancelled, so no file was saved.')
+        p.sayInChat(t('exportCancelled'))
         return
       }
-      p.sayInChat(`The article was saved as ${file.name}.`)
+      p.sayInChat(t('savedAs', { file: file.name }))
     } else {
       p.download(file.name, file.data, file.mime)
-      p.sayInChat(`The article was exported as ${file.name}. Your browser has put it in your downloads.`)
+      p.sayInChat(t('exportedAs', { file: file.name }))
     }
     if (format !== 'backup') await p.after?.()
   })

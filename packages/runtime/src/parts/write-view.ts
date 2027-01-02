@@ -5,6 +5,16 @@ import { SPEND_CAP_ADVICE } from '../spend'
 import { saysWhatToDo } from '../model-error'
 import { storageProblem } from '../storage-problem'
 import { outlineOf } from './markdown-outline'
+import { messages } from '../i18n'
+
+const english = {
+  nothingSaved: 'Nothing saved yet',
+  firstVersion: 'First version',
+  noTextChanges: 'No text changes',
+  linesChanged: '+{added} −{removed} lines',
+  yourWord: 'Your word',
+}
+const t = messages('runtime.write-view', english)
 
 /** The source fields these views read (an app's `Source` satisfies it). */
 export interface SourceView {
@@ -107,16 +117,16 @@ export function sectionUnderCursor<S extends { heading: string; level: number }>
 
 /** How much a version changed, in one short phrase: the lines added and removed, nothing about which sections or claims. */
 export function describeVersionChange(change: { first?: boolean; added: number; removed: number } | undefined): string {
-  if (!change) return 'Nothing saved yet'
-  if (change.first) return 'First version'
-  return change.added === 0 && change.removed === 0 ? 'No text changes' : `+${change.added} −${change.removed} lines`
+  if (!change) return t('nothingSaved')
+  if (change.first) return t('firstVersion')
+  return change.added === 0 && change.removed === 0 ? t('noTextChanges') : t('linesChanged', { added: change.added, removed: change.removed })
 }
 
 export const clipWithEllipsis = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n)}…` : t)
 export const SOURCE_KIND_LABEL: Record<SourceView['kind'], string> = { web: 'web page', code: 'code', document: 'document', upload: 'passage', say_so: 'your word' }
 export const SOURCE_FRESHNESS_LABEL: Record<SourceView['freshness'], string> = { unchecked: 'not read yet', current: 'current', changed: 'changed', unreachable: 'could not be reached' }
 
-export const sourceName = (s: SourceView): string => (s.kind === 'say_so' ? 'Your word' : s.address ?? (s.passage ? clipWithEllipsis(s.passage.trim().replace(/\s+/g, ' '), 60) : SOURCE_KIND_LABEL[s.kind]))
+export const sourceName = (s: SourceView): string => (s.kind === 'say_so' ? t('yourWord') : s.address ?? (s.passage ? clipWithEllipsis(s.passage.trim().replace(/\s+/g, ' '), 60) : SOURCE_KIND_LABEL[s.kind]))
 
 /** An address split into its last segment (the name) and what comes before it (the path, shown only as far as there is room). */
 export function splitAddress(address: string): { name: string; dir: string } {
