@@ -1,3 +1,4 @@
+import { t } from '../messages/routines'
 import { diffForDisplay } from '@buildaharness/runtime'
 import { runHeadline, stepChanges, stepOutputText, usdText, type Routine, type RoutineRun, type RoutineStep } from '@buildaharness/aielia'
 import { stepName } from './reasons'
@@ -49,8 +50,9 @@ function givenWords(stored: string, step: RoutineStep | undefined, nameOf: (id: 
 
 /** A step's state as words. A run that is over waits for nothing, whatever its record says of the step it stopped at. */
 function stateWords(run: RoutineRun, state: RoutineRun['steps'][number]['state']): string {
-  if (state === 'waiting_for_approval' && run.state !== 'waiting_for_approval') return run.maybeSent ? 'may have been sent' : 'not sent'
-  return state.replace(/_/g, ' ')
+  if (state === 'waiting_for_approval' && run.state !== 'waiting_for_approval') return run.maybeSent ? t('stateMaybeSent') : t('stateNotSent')
+  const words: Record<string, string> = { pending: t('statePending'), running: t('stateRunning'), done: t('stateDone'), failed: t('stateFailed'), skipped: t('stateSkipped'), waiting_for_approval: t('stateWaitingForApproval') }
+  return words[state] ?? state.replace(/_/g, ' ')
 }
 
 interface Props {
@@ -68,29 +70,29 @@ interface Props {
 
 /** A routine's past runs, newest first; each opens to its steps. Run outputs can hold page text, so they are shown as text only. */
 export function RunsPanel({ routine, runs, onExplain, again, opened, onWaiting }: Props): React.JSX.Element {
-  if (!runs.length) return <p className="write__muted">No runs yet. Test runs the steps without sending anything.</p>
+  if (!runs.length) return <p className="write__muted">{t('noRunsYetTestRuns')}</p>
   const stepOf = (stepId: string) => routine.steps.find((s) => s.id === stepId)
   const nameOf = (stepId: string): string => stepName(routine, stepId)
   const over = (run: RoutineRun): boolean => !['queued', 'running', 'waiting_for_approval'].includes(run.state)
   return (
-    <ul className="write__rows routine-runs" aria-label="Runs">
+    <ul className="write__rows routine-runs" aria-label={t('runs')}>
       {[...runs].sort((a, b) => b.startedAt - a.startedAt).map((run) => (
         <li key={run.id}>
           <details data-run={run.id} open={run.id === opened || undefined}>
             <summary><span className={`routine-badge ${BADGES[run.state][1]}`}>{BADGES[run.state][0]}</span> {runWhen(run)} · {runHeadline(routine, run)}{run.trigger === 'test' && run.state !== 'done' ? ' (test)' : ''}{money(run.costUsd)}</summary>
             <p className="routine-actions">
-              {onWaiting && run.state === 'waiting_for_approval' && <button type="button" className="write__link" onClick={onWaiting}>Review and approve</button>}
-              {again && over(run) && <button type="button" className="write__link" disabled={!again.can(run)} onClick={() => again.run(run)}>Run again</button>}
-              {onExplain && <button type="button" className="write__link" onClick={() => onExplain(run.id)}>Explain this run</button>}
+              {onWaiting && run.state === 'waiting_for_approval' && <button type="button" className="write__link" onClick={onWaiting}>{t('reviewAndApprove')}</button>}
+              {again && over(run) && <button type="button" className="write__link" disabled={!again.can(run)} onClick={() => again.run(run)}>{t('runAgain')}</button>}
+              {onExplain && <button type="button" className="write__link" onClick={() => onExplain(run.id)}>{t('explainThisRun')}</button>}
             </p>
-            {run.maybeSent && <p role="alert">{MAYBE_SENT}</p>}
+            {run.maybeSent && <p role="alert">{t('maybeSent')}</p>}
             <ol>
               {run.steps.map((s) => {
                 const changes = stepOf(s.stepId)?.type === 'changed_since_last' && s.output ? stepChanges(s.output) : undefined
                 return (
                   <li key={s.stepId}>
                     <strong>{nameOf(s.stepId)}</strong> · {stateWords(run, s.state)}{s.ms === undefined ? '' : ` · ${took(s.ms)}`}{money(s.costUsd)}
-                    {s.input && <details><summary>Given</summary><pre className="routine-text">{givenWords(s.input, stepOf(s.stepId), nameOf)}</pre></details>}
+                    {s.input && <details><summary>{t('given')}</summary><pre className="routine-text">{givenWords(s.input, stepOf(s.stepId), nameOf)}</pre></details>}
                     {changes ? <Changes lines={changes} /> : s.output && <pre className="routine-text">{outputWords(s.output)}</pre>}
                   </li>
                 )
@@ -106,7 +108,7 @@ export function RunsPanel({ routine, runs, onExplain, again, opened, onWaiting }
 /** What is different from last time: gone words struck through, new words marked. */
 function Changes({ lines }: { lines: NonNullable<ReturnType<typeof stepChanges>> }): React.JSX.Element {
   return (
-    <ul className="routine-changes" aria-label="What changed">
+    <ul className="routine-changes" aria-label={t('whatChanged')}>
       {diffForDisplay(lines).map((line, i) => (
         <li key={i}>
           {line.type === 'change'

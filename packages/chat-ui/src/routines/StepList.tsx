@@ -1,3 +1,4 @@
+import { t } from '../messages/routines'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ROUTINE_STEP_LABELS, routineStepCards, stepsUsing, type Routine, type RoutineOperation, type RoutineStepType } from '@buildaharness/aielia'
 import { IconButton } from '../shared-ui/icons'
@@ -8,7 +9,7 @@ const stepDraftKey = (routineId: string, stepId: string): string => `routines:${
 
 /** A step with typed changes that were neither saved nor cancelled says so. */
 function Unsaved({ draftKey }: { draftKey: string }): React.JSX.Element | null {
-  return useDraft<unknown>(draftKey, null).held ? <span>Unsaved changes</span> : null
+  return useDraft<unknown>(draftKey, null).held ? <span>{t('unsavedChanges')}</span> : null
 }
 
 /** The routine's steps as a flow. Click a step to edit it; drag it, or press Alt with an arrow key on it, to move it. Without `onChange` it is only read. */
@@ -89,11 +90,11 @@ export function StepList({ routine, onChange, onCancel, wanted, onOpened }: { ro
     <>
       {gone && left.length > 0 && (
         <p role="status" className="routine-removed">
-          Removed "{gone.title}". {left.length === 1 ? `Step ${left[0]!.number} used it.` : `Steps ${left.map((c) => c.number).join(' and ')} used it.`}{' '}
-          {left.map((c) => <button key={c.id} type="button" className="write__link" onClick={() => setEditing(c.id)}>Reconnect step {c.number}</button>)}
+          {t('removed', { title: gone.title })}{' '}{left.length === 1 ? t('stepUsedIt', { number: left[0]!.number }) : t('stepsUsedIt', { numbers: left.map((c) => c.number).join(' and ') })}{' '}
+          {left.map((c) => <button key={c.id} type="button" className="write__link" onClick={() => setEditing(c.id)}>{t('reconnectStep', { number: c.number })}</button>)}
         </p>
       )}
-      <ol ref={listBox} aria-label="Steps" className="routine-steps">
+      <ol ref={listBox} aria-label={t('steps')} className="routine-steps">
         {cards.map((card, index) => {
           const step = routine.steps.find((s) => s.id === card.id)!
           const words = <><strong>{card.number}. {card.title}</strong>{card.detail && <span>{card.detail}</span>}</>
@@ -126,11 +127,11 @@ export function StepList({ routine, onChange, onCancel, wanted, onOpened }: { ro
                     {words}
                   </button>
                 )}
-                {onChange && <IconButton label={`Remove step ${card.number}`} icon="close" onClick={() => remove(card.id, card.title)} />}
+                {onChange && <IconButton label={t('removeStep', { number: card.number })} icon="close" onClick={() => remove(card.id, card.title)} />}
               </div>
               <div className="write__muted routine-step__notes">
                 {card.condition && <span>{card.condition}</span>}
-                {card.asksFirst && <span>Asks first</span>}
+                {card.asksFirst && <span>{t('asksFirst')}</span>}
                 {card.leaves && <span>{card.leaves}</span>}
                 {onChange && editing !== card.id && <Unsaved draftKey={stepDraftKey(routine.id, card.id)} />}
               </div>
@@ -159,10 +160,10 @@ export function StepList({ routine, onChange, onCancel, wanted, onOpened }: { ro
           )
         })}
       </ol>
-      {cards.length === 0 && <p className="write__muted">No steps yet.</p>}
-      {onChange && <button ref={addButton} type="button" className={cards.length === 0 ? 'plan-primary' : undefined} aria-expanded={adding} onClick={() => setAdding(!adding)}>{cards.length === 0 ? 'Add first step' : '+ Add step'}</button>}
+      {cards.length === 0 && <p className="write__muted">{t('noStepsYet')}</p>}
+      {onChange && <button ref={addButton} type="button" className={cards.length === 0 ? 'plan-primary' : undefined} aria-expanded={adding} onClick={() => setAdding(!adding)}>{cards.length === 0 ? t('addFirstStep') : t('addStep')}</button>}
       {adding && (
-        <ul className="routine-add" aria-label="Kinds of step" ref={reveal}>
+        <ul className="routine-add" aria-label={t('kindsOfStep')} ref={reveal}>
           {(Object.keys(ROUTINE_STEP_LABELS) as RoutineStepType[]).map((type) => (
             <li key={type}><button type="button" onClick={() => add(type)}>{ROUTINE_STEP_LABELS[type]}</button></li>
           ))}

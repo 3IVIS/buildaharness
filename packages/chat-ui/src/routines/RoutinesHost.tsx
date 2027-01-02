@@ -1,3 +1,4 @@
+import { t } from '../messages/routines'
 import { useCallback } from 'react'
 import type { NewAppScreenProps } from '../app-screens'
 import { appSwitchHandler } from '../app-switch'
@@ -19,7 +20,7 @@ export default function RoutinesHost({ config, onClose, onSwitch, kit }: NewAppS
 
   return (
     <AppHost name="Routines" opening="Opening your routines…" load={load} onClose={onClose} backClass="routines-back" bodyClass="routines-fail">
-      {({ services, problem }) => <RoutinesApp desktop services={services} appSwitch={appSwitch} appSettings={<LoginItem />} notice={problem ? <p role="alert" className="routine-hostnote">Email is not available: {problem}</p> : undefined} />}
+      {({ services, problem }) => <RoutinesApp desktop services={services} appSwitch={appSwitch} appSettings={<LoginItem />} notice={problem ? <p role="alert" className="routine-hostnote">{t('emailIsNotAvailable', { problem })}</p> : undefined} />}
     </AppHost>
   )
 }

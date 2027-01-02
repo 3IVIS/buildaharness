@@ -1,11 +1,12 @@
+import { t } from '../messages/routines'
 import { useEffect, useRef } from 'react'
 import { useDraft, KEEP_DRAFT } from '../shared-ui/drafts'
 import { recurrenceFields, recurrenceWords, ruleFromFields, type RecurrenceFields, type RecurrenceRule } from '@buildaharness/runtime'
 import type { Routine, RoutineOperation } from '@buildaharness/aielia'
 
 type Kind = RecurrenceRule['kind']
-const KINDS: [Kind, string][] = [['manual', 'By hand only'], ['once', 'Once'], ['hours', 'Every few hours'], ['daily', 'Every day'], ['weekdays', 'Monday to Friday'], ['weekly', 'Every week'], ['monthly', 'Every month']]
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const kinds = (): [Kind, string][] => [['manual', t('kindManual')], ['once', t('kindOnce')], ['hours', t('kindHours')], ['daily', t('kindDaily')], ['weekdays', t('kindWeekdays')], ['weekly', t('kindWeekly')], ['monthly', t('kindMonthly')]]
+const weekdayNames = (): string[] => [t('sunday'), t('monday'), t('tuesday'), t('wednesday'), t('thursday'), t('friday'), t('saturday')]
 const ZONED: ReadonlySet<Kind> = new Set(['once', 'daily', 'weekdays', 'weekly', 'monthly'])
 
 interface Form extends RecurrenceFields {
@@ -62,7 +63,7 @@ export function ScheduleEditor({ routine, onChange, onCancel, wanted, onOpened }
 
   if (!form) {
     return (
-      <button ref={line} type="button" className="routine-plain routine-schedule" aria-label="Schedule and limits" onClick={() => { opened.current = true; setForm(formOf(routine)) }}>
+      <button ref={line} type="button" className="routine-plain routine-schedule" aria-label={t('scheduleAndLimits')} onClick={() => { opened.current = true; setForm(formOf(routine)) }}>
         {recurrenceWords(schedule.rule)} · {caps}
       </button>
     )
@@ -87,37 +88,37 @@ export function ScheduleEditor({ routine, onChange, onCancel, wanted, onOpened }
   }
 
   return (
-    <form className="write__form routine-card" aria-label="Schedule and limits" noValidate onSubmit={save} onKeyDown={(e) => { if (e.key === 'Escape') close() }}>
-      <label>Runs
+    <form className="write__form routine-card" aria-label={t('scheduleAndLimits')} noValidate onSubmit={save} onKeyDown={(e) => { if (e.key === 'Escape') close() }}>
+      <label>{t('runs')}
         <select ref={first} value={form.kind} onChange={(e) => put('kind', e.target.value as Kind)}>
-          {KINDS.map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+          {kinds().map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
         </select>
       </label>
       {form.kind === 'once' && input('date', 'Date', 'date')}
       {form.kind === 'weekly' && (
-        <label>Day of the week
+        <label>{t('dayOfTheWeek')}
           <select value={form.weekday} onChange={(e) => put('weekday', e.target.value)}>
-            {DAYS.map((day, i) => <option key={day} value={i}>{day}</option>)}
+            {weekdayNames().map((day, i) => <option key={day} value={i}>{day}</option>)}
           </select>
         </label>
       )}
-      {form.kind === 'monthly' && input('day', 'Day of the month (1 to 31)', 'number')}
-      {form.kind === 'hours' && input('every', 'Hours between runs', 'number')}
-      {ZONED.has(form.kind) && <>{input('time', 'Time', 'time')}{input('zone', 'Time zone')}</>}
+      {form.kind === 'monthly' && input('day', t('dayOfMonth'), 'number')}
+      {form.kind === 'hours' && input('every', t('hoursBetween'), 'number')}
+      {ZONED.has(form.kind) && <>{input('time', t('time'), 'time')}{input('zone', t('timeZone'))}</>}
       {form.kind !== 'manual' && (
-        <label>If a run was missed
+        <label>{t('ifARunWasMissed')}
           <select value={form.missed} onChange={(e) => put('missed', e.target.value as Form['missed'])}>
-            <option value="run_once">Run it once, late</option>
-            <option value="skip">Skip it</option>
+            <option value="run_once">{t('runItOnceLate')}</option>
+            <option value="skip">{t('skipIt')}</option>
           </select>
         </label>
       )}
-      {input('perRun', 'Spend cap per run, US dollars', 'number')}
-      {input('perDay', 'Spend cap per day, US dollars', 'number')}
-      {input('minutes', 'Longest run, minutes', 'number')}
-      {changed && <p className="write__muted" role="status">The schedule changed after you started editing. Saving puts yours over it; Cancel shows the saved one.</p>}
-      <button type="submit" className="plan-primary">Save schedule</button>
-      <button type="button" className="write__link" onClick={close}>Cancel</button>
+      {input('perRun', t('capPerRun'), 'number')}
+      {input('perDay', t('capPerDay'), 'number')}
+      {input('minutes', t('longestRun'), 'number')}
+      {changed && <p className="write__muted" role="status">{t('theScheduleChangedAfterYou')}</p>}
+      <button type="submit" className="plan-primary">{t('saveSchedule')}</button>
+      <button type="button" className="write__link" onClick={close}>{t('cancel')}</button>
     </form>
   )
 }

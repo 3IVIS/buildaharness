@@ -1,3 +1,4 @@
+import { t } from '../messages/routines'
 import { useEffect, useRef, useState } from 'react'
 import { safeStorage } from '../shared-ui/safe-storage'
 import { acceptRoutineProposal, redoRoutineChange, runRoutineChatTurn, undoRoutineChange, type Routine, type RoutineChatPort, type RoutineChatTurn, type RoutinePending, type RoutineProposal } from '@buildaharness/aielia'
@@ -14,11 +15,11 @@ const WAITING_KEY = 'routines:chat-waiting'
 type Offered = { thread: string; value: RoutineProposal }
 export const NO_MODEL = 'Add your AI key in Settings to chat about your routines.'
 
-const MODES = proposingModes('Change the routine', {
-  auto: 'change the routine, propose changes, draft a new one, check it or only answer',
-  answer: 'no routine is changed',
-  suggest: 'any change is shown first, to accept or discard',
-  change: 'changes are made, with undo. A routine that is on, and spend limits, are shown first.',
+const modes = (): ReturnType<typeof proposingModes> => proposingModes(t('changeRoutine'), {
+  auto: t('modeAuto'),
+  answer: t('modeAnswer'),
+  suggest: t('modeSuggest'),
+  change: t('modeChange'),
 })
 
 interface Options {
@@ -40,7 +41,7 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
   const thread = routine?.id ?? ''
   const waiting = useWaiting<Offered, { thread: string; value: RoutinePending }>(services.chatMemory, WAITING_KEY, thread, { proposal: (p) => p.thread, pending: (q) => q.thread })
   const { setProposal, setPending } = waiting
-  const noModel = (): ChatReply => ({ text: NO_MODEL, ...(canAddKey && { action: { id: 'add-key', label: 'Add key' } }) })
+  const noModel = (): ChatReply => ({ text: t('noModel'), ...(canAddKey && { action: { id: 'add-key', label: t('addKey') } }) })
   const openId = useRef<string | undefined>(undefined)
   openId.current = routine?.id
 
@@ -77,9 +78,9 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
     const chat = services.chat?.()
     if (!chat) return noModel()
     const routineId = openId.current
-    turn.progress('Working on it', { steps: ['Reading your message', 'Writing the reply'] })
+    turn.progress(t('workingOnIt'), { steps: [t('readingMessage'), t('writingReply')] })
     const done = await runRoutineChatTurn({ message, mode: turn.mode, pending: waiting.pendingOf(routineId ?? '')?.value, port: portFor(routineId), llmClient: readableReplies(chat.llm), model: chat.model, backend: chat.backend, signal: turn.signal })
-    if (turn.signal.aborted) throw new Error('Stopped.')
+    if (turn.signal.aborted) throw new Error(t('stopped'))
     if (done.kind === 'answer') return answer(chat, message, routineId, turn.signal)
     const reply = await take(done, routineId ?? '')
     return { ...reply, model: chat.model }
@@ -94,7 +95,7 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
     linesKey: LINES_KEY,
     readWaiting: waiting.read,
     mode: { now: () => safeStorage.getItem(MODE_KEY), save: (m) => safeStorage.setItem(MODE_KEY, m) },
-    modes: MODES,
+    modes: modes(),
     send,
     thread: routine?.id ?? '',
     model: connected?.model ?? '',
@@ -103,7 +104,7 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
       services.chat?.()?.setModel(model)
       setPicked((n) => n + 1)
     },
-    emptyText: 'Say what should happen and when, and Aielia drafts a routine. Or ask why a run ended as it did.',
+    emptyText: t('emptyChat'),
   })
 
   // A preview of a change shows only beside the routine it would change.
@@ -136,13 +137,13 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
     return { text: done.text, record: true }
   })
 
-  const unsaved = column.notKept && <p role="alert">This chat could not be saved: the browser&apos;s storage is full or blocked. It is lost when the page is closed.</p>
+  const unsaved = column.notKept && <p role="alert">{t('thisChatCouldNotBe')}</p>
   const preview = shown ? (
     <div className="routine-preview">
-      <section aria-label="Preview of the change">
+      <section aria-label={t('previewOfTheChange')}>
         <div className="routine-actions">
-          <button type="button" className="plan-primary" disabled={column.busy} onClick={accept}>Accept</button>
-          <button type="button" className="write__link" disabled={column.busy} onClick={discard}>Discard</button>
+          <button type="button" className="plan-primary" disabled={column.busy} onClick={accept}>{t('accept')}</button>
+          <button type="button" className="write__link" disabled={column.busy} onClick={discard}>{t('discard')}</button>
         </div>
       </section>
     </div>
@@ -165,8 +166,8 @@ export function useRoutineChat({ services, routine, refresh, onOpen, onApplied, 
     explain: (runId: string): Promise<void> => column.act(async (turn) => {
       const chat = services.chat?.()
       if (!chat) return noModel()
-      turn.progress('Reading the run', { steps: ['Reading the run', 'Writing the reply'] })
-      return answer(chat, 'Explain this run.', openId.current, turn.signal, runId)
+      turn.progress(t('readingRun'), { steps: [t('readingRun'), t('writingReply')] })
+      return answer(chat, t('explainRun'), openId.current, turn.signal, runId)
     }),
   }
 }

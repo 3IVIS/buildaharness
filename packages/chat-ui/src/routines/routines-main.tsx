@@ -1,3 +1,4 @@
+import { t } from '../messages/routines'
 import { StrictMode, useEffect, useState } from 'react'
 import { safeStorage, startFailure } from '../shared-ui/safe-storage'
 import { createRoot } from 'react-dom/client'
@@ -67,11 +68,11 @@ function Root(): React.JSX.Element {
     return () => { live = false }
   }, [connection, generation])
 
-  if (error) return <p role="alert">Could not start: {error}</p>
-  if (!opened) return <p>Opening your routines…</p>
+  if (error) return <p role="alert">{t('couldNotStart', { error })}</p>
+  if (!opened) return <p>{t('openingYourRoutines')}</p>
   const note = opened.sample ? (
     <SampleNote long="Changes here are not kept. Add your AI key in Settings to use Aielia on your own routines." short="Not kept."
-      action={!phone && <button type="button" className="write__sample-add" onClick={() => { safeStorage.setItem(OWN_KEY, '1'); setOpened(undefined); setGeneration((n) => n + 1) }}>Start my own routine</button>} />
+      action={!phone && <button type="button" className="write__sample-add" onClick={() => { safeStorage.setItem(OWN_KEY, '1'); setOpened(undefined); setGeneration((n) => n + 1) }}>{t('startMyOwnRoutine')}</button>} />
   ) : undefined
   return (
     <RoutinesApp

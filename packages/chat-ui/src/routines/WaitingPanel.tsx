@@ -1,3 +1,4 @@
+import { t } from '../messages/routines'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import type { Routine, RoutineRun } from '@buildaharness/aielia'
@@ -5,7 +6,7 @@ import type { WaitingStep } from '@buildaharness/runtime'
 import { mailStepPreview } from '@buildaharness/runtime/mail'
 import { plainReason } from './reasons'
 import type { RoutinesServices } from './routines-services'
-import { MAYBE_SENT, runWhen } from './RunsPanel'
+import { runWhen } from './RunsPanel'
 import { beginSending, endSending, useSending, type WaitingNote } from './sending'
 import { useDraft } from '../shared-ui/drafts'
 
@@ -40,13 +41,13 @@ export function WaitingPanel({ services, waiting, notes, onNote, act }: Props): 
   const gone = Object.entries(notes).filter(([id]) => !waiting.some((w) => w.run.id === id))
   return (
     <div ref={root}>
-      {!waiting.length && !gone.length ? <p className="write__muted" tabIndex={-1}>Nothing is waiting for you.</p> : (
-        <ul className="write__rows" aria-label="Waiting">
+      {!waiting.length && !gone.length ? <p className="write__muted" tabIndex={-1}>{t('nothingIsWaitingForYou')}</p> : (
+        <ul className="write__rows" aria-label={t('waiting2')}>
           {gone.map(([id, note]) => (
             <li key={id} data-run={id} className="routine-waiting" tabIndex={-1}>
               <strong>{note.name}</strong>
               <p role="alert" tabIndex={-1}>{note.text}</p>
-              <button type="button" className="write__link" onClick={() => { onNote(id, undefined); setSettled({ runId: id }) }}>Dismiss</button>
+              <button type="button" className="write__link" onClick={() => { onNote(id, undefined); setSettled({ runId: id }) }}>{t('dismiss')}</button>
             </li>
           ))}
           {waiting.map(({ run, routine }) => (
@@ -79,7 +80,7 @@ interface ItemProps extends Pick<Props, 'services' | 'onNote' | 'act'> {
 }
 
 function WaitingItem({ services, run, routine, note, onNote, act, onDone }: ItemProps): React.JSX.Element {
-  const name = routine.name || 'Untitled routine'
+  const name = routine.name || t('untitledRoutine')
   const [loaded, setShown] = useState<WaitingStep | undefined>()
   // while its send is on the way the run shows what was said yes to, and takes no second press
   const inFlight = useSending().get(run.id)
@@ -115,25 +116,25 @@ function WaitingItem({ services, run, routine, note, onNote, act, onDone }: Item
   })
   const approve = (w: WaitingStep): void => {
     if (!beginSending(run.id, w)) return
-    void attempt('Not sent', async () => {
+    void attempt(t('notSent'), async () => {
       const answer = await services.runner().approve(run.id, { stepId: w.stepId, fingerprint: w.fingerprint })
       // refused because someone else holds it: whether it gets sent is theirs to say, so nothing is claimed here
-      if (!answer.ok && answer.reason === BUSY) return onNote(run.id, { name, text: 'It is being worked on just now. Look again in a moment.' })
+      if (!answer.ok && answer.reason === BUSY) return onNote(run.id, { name, text: t('beingWorked') })
       if (!answer.ok) throw new Error(answer.reason)
       if (answer.run.state !== 'failed') return
-      const why = plainReason(routine, answer.run, answer.run.reason ?? 'it failed')
+      const why = plainReason(routine, answer.run, answer.run.reason ?? t('itFailed'))
       // after a send that may have gone out, "Not sent" would be a claim nobody can make
-      if (answer.run.maybeSent) onNote(run.id, { name, text: `${MAYBE_SENT} ${why}` })
+      if (answer.run.maybeSent) onNote(run.id, { name, text: `${t('maybeSent')} ${why}` })
       else throw new Error(why)
     }).finally(() => endSending(run.id)).then(onDone)
   }
-  const save = (w: WaitingStep, next: Rewrite): void => void attempt('Not saved', async () => {
+  const save = (w: WaitingStep, next: Rewrite): void => void attempt(t('notSaved'), async () => {
     const answer = await services.runner().editDraft(run.id, { stepId: w.stepId, fingerprint: w.fingerprint }, { subject: next.subject, body: next.body })
     if (!answer.ok) throw new Error(answer.reason)
     await load()
     leave()
   })
-  const discard = (): void => void attempt('Not discarded', async () => {
+  const discard = (): void => void attempt(t('notDiscarded'), async () => {
     const answer = await services.runner().discard(run.id)
     if (!answer.ok) throw new Error(answer.reason)
   }).then(onDone)
@@ -142,24 +143,24 @@ function WaitingItem({ services, run, routine, note, onNote, act, onDone }: Item
     <li className="routine-waiting" data-run={run.id} tabIndex={-1}>
       <strong>{name}</strong> <span className="write__muted">{runWhen(run)}</span>
       {note && <p role="alert" tabIndex={-1}>{note.text}</p>}
-      {!shown ? <p className="write__muted">Nothing can be shown for this run just now. If the app was closed while it was being sent, Runs says so within a few minutes; it is not sent twice.</p> : draft ? (
+      {!shown ? <p className="write__muted">{t('nothingCanBeShownFor')}</p> : draft ? (
         <form className="write__form" onSubmit={(e) => { e.preventDefault(); save(shown, draft) }} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); leave() } }}>
-          <label>Subject<input autoFocus value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} /></label>
-          <label>Message<textarea rows={8} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} /></label>
-          {changed && <p className="write__muted" role="status">This email changed after you started editing. Saved now: “{changed.subject}: {changed.body}”. Saving puts yours in its place.</p>}
-          <button type="submit" className="plan-primary">Save changes</button>
-          <button type="button" className="write__link" onClick={leave}>Cancel</button>
+          <label>{t('subject')}<input autoFocus value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} /></label>
+          <label>{t('message')}<textarea rows={8} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} /></label>
+          {changed && <p className="write__muted" role="status">{t('thisEmailChangedAfterYou', { subject: changed.subject, body: changed.body })}</p>}
+          <button type="submit" className="plan-primary">{t('saveChanges')}</button>
+          <button type="button" className="write__link" onClick={leave}>{t('cancel')}</button>
         </form>
       ) : (
         <>
           <pre className="routine-text">{mailStepPreview(shown) ?? JSON.stringify(shown.content, null, 2)}</pre>
-          {!services.canSend && <p className="write__muted">Email cannot be sent from here, so it stays waiting.</p>}
-          <button type="button" className="plan-primary" disabled={!services.canSend || sending} onClick={(e) => { e.currentTarget.closest('li')?.focus(); approve(shown) }}>Approve</button>{' '}
-          <button ref={editButton} type="button" className="write__link" disabled={sending} onClick={() => setDraft({ ...draftFields(shown.content), from: draftFields(shown.content) })}>Edit</button>{' '}
+          {!services.canSend && <p className="write__muted">{t('emailCannotBeSentFrom')}</p>}
+          <button type="button" className="plan-primary" disabled={!services.canSend || sending} onClick={(e) => { e.currentTarget.closest('li')?.focus(); approve(shown) }}>{t('approve')}</button>{' '}
+          <button ref={editButton} type="button" className="write__link" disabled={sending} onClick={() => setDraft({ ...draftFields(shown.content), from: draftFields(shown.content) })}>{t('edit')}</button>{' '}
         </>
       )}
-      {!draft && <button type="button" className="write__link" disabled={sending} onClick={discard}>Discard</button>}
-      {sending && <p className="write__muted" role="status">Sending…</p>}
+      {!draft && <button type="button" className="write__link" disabled={sending} onClick={discard}>{t('discard')}</button>}
+      {sending && <p className="write__muted" role="status">{t('sending')}</p>}
     </li>
   )
 }
