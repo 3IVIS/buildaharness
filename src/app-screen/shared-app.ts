@@ -10,6 +10,7 @@ import {
 import { createLocalSettingsStore, openIdbFsBackend } from '@buildaharness/runtime/browser'
 import type { RunTemplate } from './run-controller'
 import type { LimitedProvider } from './key-limit'
+import { t } from './messages'
 
 export const PROVIDERS: LimitedProvider[] = ['openrouter', 'deepseek']
 /** The spending cap to start with, and the most model calls one run may make. */
@@ -64,7 +65,7 @@ export function sharedApp(input: unknown, options: { client?: ILLMClient; store?
           const inner = options.client ?? (apiKey ? createModelClient({ backend, apiKey, proxyUrl: '', authToken: '' }, { claudeCli: () => undefined }) : undefined)
           let capped: ILLMClient | undefined
           const client = async (): Promise<ILLMClient> => {
-            if (!inner) throw new AppActionError('Connect a model first (step 1).')
+            if (!inner) throw new AppActionError(t('connectFirst'))
             if (!capped) {
               const limited = createCappedClient(inner, meter, { getCapUsd: () => cap })
               capped = new Proxy(limited, {
@@ -72,7 +73,7 @@ export function sharedApp(input: unknown, options: { client?: ILLMClient; store?
                   const value = Reflect.get(target, property, receiver) as unknown
                   if (typeof value !== 'function' || !String(property).startsWith('call')) return value
                   return (...args: unknown[]) => {
-                    if (++calls > CALLS_PER_RUN) throw new AppActionError(`This run stopped after ${CALLS_PER_RUN} calls to the model.`)
+                    if (++calls > CALLS_PER_RUN) throw new AppActionError(t('tooManyCalls', { limit: CALLS_PER_RUN }))
                     return (value as (...a: unknown[]) => unknown).apply(target, args)
                   }
                 },

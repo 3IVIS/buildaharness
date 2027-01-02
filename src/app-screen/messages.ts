@@ -1,0 +1,83 @@
+// Every sentence the shared-app screen writes itself. Names and answers from a design or a model are not here: they are shown
+// as they came. The `notice*` keys are wording the owner approved; a translation of them goes to the owner before it ships.
+import { messages } from '@buildaharness/runtime/i18n'
+
+export const english = {
+  subtitle: 'An app that works on files you add. It asks before it changes anything, you can undo, and it stops at your spending limit.',
+  whatItDoes: 'What this app does',
+  undoMove: 'Undo the last move',
+
+  noticeTitle: 'Before you start',
+  noticeMaker: 'Someone else made this app.',
+  noticeRisks: 'It can give wrong or misleading answers. It can use your model up to your spending limit. The files you add are sent to the model provider you choose, with the app’s instructions, which you can read below.',
+  noticeReview: 'This is early software and has not had an independent security review.',
+  noticeAdvice: 'Use a key made for this, with a low limit of its own, and do not add files you could not bear to share with that provider.',
+  instructions: 'The instructions this app gives the model',
+
+  connectTitle: 'Connect a model',
+  provider: 'Provider',
+  connected: 'Connected to {provider}. This key can spend at most {amount}.',
+  forgetKey: 'Forget the key',
+  openRouterHelp: 'A model is the AI that reads your files. You pay its provider, not us. OpenRouter asks you to sign in and sets up a key with a ${limit} limit. Add a little credit there first.',
+  openRouterConnect: 'Connect with OpenRouter',
+  deepSeekHelp: 'This works only while your DeepSeek balance is ${usd} (or {cny} CNY) or less.',
+  deepSeekLink: 'Make a DeepSeek key',
+  pasteInstead: 'Paste a key instead',
+  yourKey: 'Your {provider} key',
+  useKey: 'Use this key',
+  keyStays: 'The key stays in this tab until you close it.',
+  checkingKey: 'Checking the key…',
+
+  filesTitle: 'Add your files',
+  chooseFiles: 'Choose files, or drop them here',
+  copies: 'Text files ending in {extensions}. You add copies; the files on your computer are never changed.',
+  leftOutFile: '{name} was left out: {reason}',
+  downloadFiles: 'Download the files',
+  removeFiles: 'Remove all',
+
+  runTitle: 'Run',
+  cap: 'Stop after spending, in dollars',
+  spentLabel: 'Spent so far',
+  spent: 'Spent {spent}.',
+  spentOf: 'Spent {spent} of {cap}.',
+  working: 'Working…',
+  stopped: 'Stopped.',
+  done: 'Done.',
+  approved: 'Approved',
+  declined: 'Declined',
+  lookedAt: { one: '{count} looked at now', other: '{count} looked at now' },
+  alreadyLookedAt: { one: '{count} already looked at', other: '{count} already looked at' },
+  found: { one: '{count} file found', other: '{count} files found' },
+  moved: { one: '{count} file moved', other: '{count} files moved' },
+  restored: { one: '{count} file put back', other: '{count} files put back' },
+  unanswered: { one: '{count} not answered (run again to retry)', other: '{count} not answered (run again to retry)' },
+  leftOut: { one: '{count} left out', other: '{count} left out' },
+  nothingChanged: 'Nothing was changed.',
+  waiting: 'Waiting for your approval below.',
+
+  approvalTitle: 'Needs your approval',
+  canUndo: 'You can undo this. It changes only the copies in this tab.',
+  cannotUndo: 'This cannot be undone. It changes only the copies in this tab.',
+  answersLabel: 'Answers',
+  answersTitle: 'What the model said',
+  yes: 'Yes',
+  no: 'No',
+
+  connectFirst: 'Connect a model first (step 1).',
+  tooManyCalls: 'This run stopped after {limit} calls to the model.',
+
+  openRouterUnreadable: 'OpenRouter’s answer could not be read, so the key was not used.',
+  openRouterNoLimit: 'This key has no spending limit. Make a new key at OpenRouter with a limit of {ceiling} dollars or less.',
+  openRouterLimitHigh: 'This key may spend {limit} dollars. Make a key with a limit of {ceiling} dollars or less.',
+  openRouterRenews: 'This key’s limit renews by itself. Make a key whose limit does not reset.',
+  openRouterEmpty: 'This key has nothing left to spend.',
+  deepSeekUnreadable: 'DeepSeek’s answer could not be read, so the key was not used.',
+  deepSeekBalanceUnreadable: 'DeepSeek’s balance could not be read, so the key was not used.',
+  deepSeekHigh: 'This DeepSeek account holds {total} {currency}. Shared apps run only with an account holding {ceiling} {currency} or less.',
+  deepSeekEmpty: 'This DeepSeek account has nothing left to spend.',
+  keyRefused: 'The provider did not accept this key.',
+  providerError: 'The provider could not be asked about this key ({status}). Try again.',
+  providerUnreachable: 'The provider could not be reached to check this key, so it was not used.',
+}
+
+export const t = messages('appScreen.screen', english)
