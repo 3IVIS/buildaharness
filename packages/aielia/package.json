@@ -24,13 +24,15 @@
   ],
   "type": "module",
   "files": [
-    "dist"
+    "dist",
+    "translations"
   ],
   "exports": {
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
-    }
+    },
+    "./translations/*": "./translations/*"
   },
   "browser": {
     "nodemailer": false
