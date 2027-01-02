@@ -162,6 +162,8 @@ check(popupsOk, 'C3: Build, Sample apps, Cases, Compare, Import and Settings eac
 await bar.getByRole('button', { name: 'Settings' }).click()
 const settingsDialog = page.getByRole('dialog', { name: 'Settings' })
 check((await settingsDialog.getByLabel('Filter parts').count()) === 0 && (await settingsDialog.getByRole('heading', { name: 'Identity' }).count()) === 1, 'C4: the design form lives in the Settings popup, and the parts are not listed there (they are in the palette, with a link to the Parts page)')
+const formShare = await settingsDialog.evaluate((d) => d.querySelector('.ds-body--popup > .ds-col').getBoundingClientRect().width / d.getBoundingClientRect().width)
+check(formShare > 0.9, `C4: the design form uses the width of the Settings popup, not a narrow column of it (${Math.round(formShare * 100)}%)`)
 await settingsDialog.getByRole('button', { name: 'Close' }).click()
 // ===== Editing on the canvas (C1 palette, C6): every gesture changes the design file, and the canvas redraws from the design =====
 {
