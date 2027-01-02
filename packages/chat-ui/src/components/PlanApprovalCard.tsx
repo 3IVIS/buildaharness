@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import { useDraft } from '../shared-ui/drafts'
 import type { AssistantTurnResult, PlanApprovalEdits } from '@buildaharness/aielia'
+import { t } from '../messages/plan-approval'
 
 type PlanApprovalSnapshot = NonNullable<AssistantTurnResult['planApproval']>
 
@@ -39,15 +40,15 @@ export function PlanApprovalCard({ draftKey, planApproval, resolution, onApprove
   if (resolution) {
     const label =
       resolution === 'declined'
-        ? 'Declined.'
+        ? t('declined')
         : resolution === 'approved_with_edits'
-          ? 'Approved with edits.'
+          ? t('approvedWithEdits')
           : resolution === 'approved_trusted'
-            ? "Approved — file changes, commands and emails during this plan will not be asked about."
-            : 'Approved.'
+            ? t('approvedTrusted')
+            : t('approved')
     return (
       <div className="plan-approval-card plan-approval-card--resolved">
-        <div className="plan-approval-card__header">Plan {planApproval.templateName ?? '(custom)'}</div>
+        <div className="plan-approval-card__header">{t('planNamed', { name: planApproval.templateName ?? t('custom') })}</div>
         <div className="plan-approval-card__resolution">{label}</div>
       </div>
     )
@@ -72,22 +73,22 @@ export function PlanApprovalCard({ draftKey, planApproval, resolution, onApprove
 
   return (
     <div className="plan-approval-card" data-testid="plan-approval-card">
-      <div className="plan-approval-card__header">Plan awaiting approval — {planApproval.templateName ?? '(custom)'}</div>
+      <div className="plan-approval-card__header">{t('awaiting', { name: planApproval.templateName ?? t('custom') })}</div>
       {planApproval.rationale && <div className="plan-approval-card__rationale">{planApproval.rationale}</div>}
-      <div className="plan-approval-card__criteria">Success criteria: {planApproval.successCriteria}</div>
+      <div className="plan-approval-card__criteria">{t('success', { criteria: planApproval.successCriteria })}</div>
       <ul className="plan-approval-card__tasks">
         {planApproval.tasks.map((task) => (
           <li key={task.id} className={`plan-approval-card__task${cancelled.has(task.id) ? ' plan-approval-card__task--cancelled' : ''}`}>
             {editing && (
               <label className="plan-approval-card__drop">
-                <input type="checkbox" checked={cancelled.has(task.id)} onChange={() => toggleCancel(task.id)} aria-label={`Drop task ${task.id}`} />
-                Drop
+                <input type="checkbox" checked={cancelled.has(task.id)} onChange={() => toggleCancel(task.id)} aria-label={t('dropTask', { id: task.id })} />
+                {t('drop')}
               </label>
             )}
             {editing && !cancelled.has(task.id) ? (
               <input
                 type="text"
-                aria-label={`Task ${task.id}`}
+                aria-label={t('task', { id: task.id })}
                 className="plan-approval-card__task-edit"
                 value={edited[task.id] ?? task.description}
                 onChange={(e) => kept.set({ ...kept.value, edited: { ...edited, [task.id]: e.target.value } })}
@@ -100,7 +101,7 @@ export function PlanApprovalCard({ draftKey, planApproval, resolution, onApprove
         ))}
       </ul>
       {onViewGraph && (
-        <button type="button" className="plan-approval-card__graph-link" onClick={onViewGraph}>View as graph</button>
+        <button type="button" className="plan-approval-card__graph-link" onClick={onViewGraph}>{t('viewGraph')}</button>
       )}
       {planApproval.reviewNotes && planApproval.reviewNotes.length > 0 && (
         <ul className="plan-approval-card__review-notes">
@@ -112,21 +113,21 @@ export function PlanApprovalCard({ draftKey, planApproval, resolution, onApprove
       <div className="plan-approval-card__actions">
         {editing ? (
           <>
-            <button type="button" onClick={handleConfirmEdits} disabled={busy}>Confirm edits &amp; approve</button>
+            <button type="button" onClick={handleConfirmEdits} disabled={busy}>{t('confirmEdits')}</button>
             <button type="button" className="plan-approval-card__secondary" onClick={kept.clear}>
-              Cancel edits
+              {t('cancelEdits')}
             </button>
           </>
         ) : (
           <>
-            <button type="button" onClick={onApprove} disabled={busy}>Approve</button>
-            <button type="button" className="plan-approval-card__secondary" onClick={() => setEditing(true)}>Approve with edits</button>
+            <button type="button" onClick={onApprove} disabled={busy}>{t('approve')}</button>
+            <button type="button" className="plan-approval-card__secondary" onClick={() => setEditing(true)}>{t('approveWithEdits')}</button>
             {/* P10 of the internal plan — a secondary, non-default choice. It covers every file write, command and email proposed
                while the plan's steps run, not only what the plan shows (turn-stages.ts), and the words here must say that. */}
             <button type="button" className="plan-approval-card__secondary" onClick={onApproveTrusted} disabled={busy}>
-              Approve &amp; stop asking: any file change, command or email during this plan goes ahead
+              {t('approveTrusted')}
             </button>
-            <button type="button" className="plan-approval-card__decline" onClick={onDecline} disabled={busy}>Decline</button>
+            <button type="button" className="plan-approval-card__decline" onClick={onDecline} disabled={busy}>{t('decline')}</button>
           </>
         )}
       </div>

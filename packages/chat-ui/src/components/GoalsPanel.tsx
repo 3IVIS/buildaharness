@@ -1,6 +1,7 @@
 import type { GoalGraphState, GoalThreadView } from '@buildaharness/aielia'
 import { taskSummaryText, goalThreadRow, goalsPanelState } from '@buildaharness/runtime'
 import { formatTimestamp } from '@buildaharness/runtime'
+import { t } from '../messages/goals'
 
 interface Props {
   /** Bound to assistant.getGoalGraphState(sessionId) — see App.tsx's handleOpenGoals. `null` means "still loading", distinct from an empty (but loaded) graph. */
@@ -26,11 +27,11 @@ function ThreadRow({ thread }: { thread: GoalThreadView }): React.JSX.Element {
       <div className="goals-panel__success-criteria">{thread.successCriteria}</div>
       {thread.suggestions && thread.suggestions.length > 0 && (
         <>
-        <div className="goals-panel__suggestions-title">Ideas for next steps</div>
-        <ul className="goals-panel__suggestions" aria-label="Suggested next steps">
+        <div className="goals-panel__suggestions-title">{t('ideas')}</div>
+        <ul className="goals-panel__suggestions" aria-label={t('suggested')}>
           {thread.suggestions.map((sg) => (
             <li key={sg.description} title={sg.rationale}>
-              {sg.description} <span className="goals-panel__suggestion-confidence" data-confidence={sg.confidence}>({sg.confidence.toLowerCase()} confidence)</span>
+              {sg.description} <span className="goals-panel__suggestion-confidence" data-confidence={sg.confidence}>({t('confidence', { level: sg.confidence.toLowerCase() })})</span>
             </li>
           ))}
         </ul>
@@ -39,7 +40,7 @@ function ThreadRow({ thread }: { thread: GoalThreadView }): React.JSX.Element {
       <div className="goals-panel__thread-footer">
         <TaskSummary tasks={thread.tasks} />
         {siblings && <span className="goals-panel__siblings">{siblings}</span>}
-        <span className="goals-panel__updated-at">updated {formatTimestamp(thread.updatedAt)}</span>
+        <span className="goals-panel__updated-at">{t('updated', { when: formatTimestamp(thread.updatedAt) })}</span>
       </div>
     </li>
   )
@@ -57,14 +58,14 @@ export function GoalsPanel({ state, onCancel }: Props): React.JSX.Element {
   return (
     <div className="goals-panel">
       <div className="goals-panel__header">
-        <button type="button" className="goals-panel__back" onClick={onCancel}>← Back</button>
-        <div className="goals-panel__title">Goals</div>
+        <button type="button" className="goals-panel__back" onClick={onCancel}>← {t('back')}</button>
+        <div className="goals-panel__title">{t('title')}</div>
       </div>
 
       <div className="goals-panel__body">
-        {goalsPanelState(state) === 'loading' && <div className="goals-panel__empty">Loading…</div>}
+        {goalsPanelState(state) === 'loading' && <div className="goals-panel__empty">{t('loading')}</div>}
         {goalsPanelState(state) === 'empty' && (
-          <div className="goals-panel__empty">No goal threads yet.</div>
+          <div className="goals-panel__empty">{t('none')}</div>
         )}
         {state !== null && goalsPanelState(state) === 'threads' && (
           <ul className="goals-panel__threads">

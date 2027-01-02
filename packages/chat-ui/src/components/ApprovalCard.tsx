@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { approvalLabels, describePlannedActions, quotableRequest, type PlannedAction } from '@buildaharness/aielia'
+import { t } from '../messages/approval'
 
 interface Props {
   pendingMessage: string
@@ -47,7 +48,7 @@ export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionK
   return (
     <div className="approval-card">
       <div className="approval-card__header">
-        {resolution === 'approved' ? 'Approved' : resolution === 'denied' ? 'Denied' : resolution === 'closed' ? 'Closed' : 'Needs approval'}{label ? ` — ${label}` : ''}
+        {resolution === 'approved' ? t('approvedTitle') : resolution === 'denied' ? t('deniedTitle') : resolution === 'closed' ? t('closedTitle') : t('needsApproval')}{label ? ` — ${label}` : ''}
       </div>
       {pendingMessage && <blockquote className="approval-card__pending">{quotableRequest(pendingMessage)}</blockquote>}
       <div className="approval-card__reason">{headline}</div>
@@ -56,7 +57,7 @@ export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionK
           {planned.heading && (
             <>
               <div className="approval-card__planned-heading">{planned.heading}</div>
-              <ol aria-label="Planned actions">
+              <ol aria-label={t('plannedActions')}>
                 {planned.items.map((text, i) => <li key={i}>{text}</li>)}
               </ol>
             </>
@@ -65,7 +66,7 @@ export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionK
         </div>
       )}
       {detail !== null && (
-        <pre className="approval-card__detail" aria-label="Exact change">
+        <pre className="approval-card__detail" aria-label={t('exactChange')}>
           {detail.split('\n').map((line, i) => {
             const sign = DIFF_ROW.exec(line)?.[1]
             return <span key={i} className={sign === '+' ? 'approval-card__line--add' : sign === '-' ? 'approval-card__line--del' : undefined}>{line}{'\n'}</span>
@@ -73,19 +74,18 @@ export function ApprovalCard({ pendingMessage, reason, riskLevel, pendingActionK
         </pre>
       )}
       {cut && fullDetail && !resolution && (
-        <button type="button" className="write__link approval-card__all" onClick={() => void fullDetail().then((text) => setFull(text), (error: unknown) => console.error('[could not read the whole change]', error))}>Show all of it</button>
+        <button type="button" className="write__link approval-card__all" onClick={() => void fullDetail().then((text) => setFull(text), (error: unknown) => console.error('[could not read the whole change]', error))}>{t('showAll')}</button>
       )}
       {illustrative ? (
         <div className="approval-card__resolution">
-          This is a sample. Send your own message (if you have not yet, add a model in Settings ⚙ first) — a real
-          high-risk request waits here until you approve it.
+          {t('sample')}
         </div>
       ) : resolution ? (
-        <div className="approval-card__resolution">{resolution === 'approved' ? 'Approved.' : resolution === 'denied' ? 'Denied.' : 'Not carried out here.'}</div>
+        <div className="approval-card__resolution">{resolution === 'approved' ? t('approved') : resolution === 'denied' ? t('denied') : t('notCarriedOut')}</div>
       ) : (
         <div className="approval-card__actions">
-          <button type="button" onClick={onApprove} disabled={approveOff}>Approve</button>
-          <button type="button" className="approval-card__deny" onClick={onDeny} disabled={denyOff}>Deny</button>
+          <button type="button" onClick={onApprove} disabled={approveOff}>{t('approve')}</button>
+          <button type="button" className="approval-card__deny" onClick={onDeny} disabled={denyOff}>{t('deny')}</button>
         </div>
       )}
     </div>
