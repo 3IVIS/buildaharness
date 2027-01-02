@@ -21,6 +21,10 @@
     "./browser": {
       "import": "./dist/browser.js",
       "types": "./dist/browser.d.ts"
+    },
+    "./reader": {
+      "import": "./dist/reader.js",
+      "types": "./dist/reader.d.ts"
     }
   },
   "files": [
@@ -36,7 +40,8 @@
   },
   "dependencies": {
     "@buildaharness/flow-spec": "^2.0.0",
-    "@buildaharness/runtime": "^0.6.0"
+    "@buildaharness/runtime": "^0.6.0",
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",
