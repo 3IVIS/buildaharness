@@ -73,7 +73,7 @@ interface State {
 }
 
 // The subject and attribute are searched with the claim, so that asking about a person or thing finds all about it.
-const memoryDoc = (m: Memory): Doc => ({ collection: 'memory', id: m.id, a: m.pinned ? `${m.status}!` : m.status, b: m.about?.subject, text: [m.memory, m.about?.subject === 'user' ? '' : m.about?.subject, m.about?.attribute].filter(Boolean).join(' '), data: m })
+const memoryDoc = (m: Memory): Doc => ({ collection: 'memory', id: m.id, a: m.pinned || m.limit ? `${m.status}!` : m.status, b: m.about?.subject, text: [m.memory, m.about?.subject === 'user' ? '' : m.about?.subject, m.about?.attribute].filter(Boolean).join(' '), data: m })
 const statementDoc = (s: Statement): Doc => ({ collection: 'statement', id: s.id, a: s.memoryId, b: s.ref.entryId, data: s })
 const changeDoc = (c: Change): Doc => ({ collection: 'change', id: String(c.seq).padStart(12, '0'), a: c.memoryId, b: String(c.group), data: c })
 
@@ -113,12 +113,24 @@ function holdsBetween(m: Memory, since?: Iso, until?: Iso): boolean {
   return !(until && from.slice(0, 10) > until.slice(0, 10)) && !(since && m.valid?.to && m.valid.to.slice(0, 10) < since.slice(0, 10))
 }
 
+/** Standing limits included whatever they rank. Past this many they compete like any other memory. */
+const ALWAYS_LIMITS = 10
+
 /** Of the ranked places, at most a third go to claims that are not the user's own words; pinned ones are always kept. */
-function capOthers(limit: number): (r: { memory: Memory }) => boolean {
+function capOthers(limit: number): (r: { memory: Memory; score: number }) => boolean {
   let others = 0
   let taken = 0
-  return ({ memory }) => {
+  let limits = 0
+  return ({ memory, score }) => {
     if (memory.pinned) return true
+    if (memory.limit && memory.origin === 'user') {
+      if (limits < ALWAYS_LIMITS) {
+        limits++
+        return true
+      }
+      // Past the cap one is there only if the request matched it.
+      if (score === 0) return false
+    }
     if (taken >= limit) return false
     if (memory.origin !== 'user' && others >= Math.max(1, Math.floor(limit / 3))) return false
     if (memory.origin !== 'user') others++
@@ -672,6 +684,7 @@ export class Memories {
         strength,
         lifetime: claim.lasting ? 'lasting' : 'conversation',
         ...(claim.safety && { pinned: true }),
+        ...(claim.limit && { limit: true }),
         ...(sensitive && { sensitive: true }),
         ...(claim.instructionLike && { instructionLike: true }),
         origin: statement.saidBy,
@@ -722,7 +735,7 @@ export class Memories {
           claim: {
             claim: screenText(f.claim, this.p.redact), subject: f.subject ?? 'user', attribute: f.attribute ?? '', from: [entry.seq],
             how: by === 'agent' ? ('inferred' as const) : ('said' as const),
-            stance: 'asserted' as const, direct: true, lasting: true, sensitive: !!f.sensitive, remember: by === 'user', safety: f.pinned,
+            stance: 'asserted' as const, direct: true, lasting: true, sensitive: !!f.sensitive, remember: by === 'user', safety: f.pinned, limit: f.limit,
           },
           evidence: [entry],
         })),
@@ -932,7 +945,7 @@ export class Memories {
         const confirmed = this.mayUse(memory, scope, now)
         return confirmed === undefined || !holdsBetween(memory, o.since, o.until) ? [] : [{ memory, confirmed, score }]
       })
-      .sort((a, b) => Number(!!b.memory.pinned) - Number(!!a.memory.pinned) || b.score - a.score)
+      .sort((a, b) => Number(!!b.memory.pinned) - Number(!!a.memory.pinned) || Number(!!b.memory.limit) - Number(!!a.memory.limit) || b.score - a.score)
       .filter(capOthers(o.limit))
     // One step along the links: a hit that something conflicts with says what.
     return Promise.all(
@@ -962,7 +975,7 @@ export class Memories {
   /** Safety facts that may not be used yet and bear on the moment: to be asked about, not dropped. */
   async toAsk(scope: Scope): Promise<Memory[]> {
     const docs = await this.p.store.docs(scope.userId, 'memory', { a: 'waiting!', limit: ALL })
-    return docs.map((d) => d.data as Memory).filter((m) => shownTo(m, scope) && this.mayUse(m, scope, this.p.now()) === undefined && m.lifetime === 'lasting' && !m.instructionLike)
+    return docs.map((d) => d.data as Memory).filter((m) => m.pinned && shownTo(m, scope) && this.mayUse(m, scope, this.p.now()) === undefined && m.lifetime === 'lasting' && !m.instructionLike)
   }
 
   /** A waiting memory that is used does not expire. */

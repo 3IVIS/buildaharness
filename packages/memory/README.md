@@ -6,14 +6,11 @@ It keeps a **record** of what was said and done, and works **memories** out of i
 history. What the person states plainly is used; what was inferred waits or is marked unconfirmed; what they ask to
 forget is not used, found or learned again.
 
-**Early release (0.2).** The interface may change. It is tested with a stand-in model and with scripted scenarios on
+**Early release (0.3).** The interface may change. It is tested with a stand-in model and with scripted scenarios on
 Claude Sonnet and Haiku (`bench/scenarios.mjs`); recall has had only a small measurement. See
 [Limitations](#limitations).
 
 Node 22.13 or later.
-
-> **This page describes the repository.** Version 0.2.0 on npm does not yet include [mem0 support](#with-mem0), or
-> `infer`, `metadata` and `expirationDate` on `add`, or the settling at the end of a conversation.
 
 ## Quickstart (Vercel AI SDK with Claude)
 
@@ -74,6 +71,10 @@ await memory.neverLearn(['…'], { filters })                                   
 What the person states plainly is used at once. Inferences wait, and an ordinary one from their own words is still
 used, marked unconfirmed. Sensitive claims (health, religion and the like) wait until confirmed or asked to be
 remembered; one that matters for safety is put to the agent as something to ask about.
+
+Two kinds of memory are included whatever is asked. **Safety facts** (`pinned`: an allergy, a medical limit) and
+**standing limits** (`limit`: a diet, a disability, a tight budget), at most ten limits. A sensitive limit, like any
+sensitive claim, waits until confirmed.
 
 ```ts
 await memory.forgetMatching('my health', { filters })                         // lists what it would remove
@@ -194,10 +195,11 @@ newest first. Size has not been measured on Postgres.
 
 - Recall has had one small measurement (`bench/recall.mjs`: one made-up person, 38 questions, a multilingual MiniLM
   embedder). With 440 facts, recall found every fact asked for directly or in another language, against 18% and 33% for
-  listing the newest facts, and 53% of those needed only indirectly ("suggest a snack" needing an allergy is found
-  because safety facts are always included; "recommend a laptop" needing "saving for a deposit" often is not).
-  Irrelevant notes come along, about 9 a question; in 8 unrelated questions answered by Claude Sonnet they changed
-  no answer.
+  listing the newest facts, and 80% of those needed only indirectly ("find me a recipe" needing "vegetarian"). That
+  figure rests on which facts a model marked as standing limits: Claude Sonnet's marks give 80%, Haiku's 73%, none 53%.
+  "Saving for a deposit" was marked by neither, so "recommend a laptop" still misses it.
+- The price is more irrelevant notes: about 18 a question with Sonnet's marks, against 9 without. In 8 unrelated
+  questions answered by Claude Sonnet they changed no answer.
 - Where facts change, memories did better than plain search over the record (`bench/changes.mjs`: 12 changed facts,
   Claude Sonnet, one run): answers from recall never gave an old value as current, and asked about the one change it
   could not settle; answers from search over the messages gave the old city as current and an outdated manager.

@@ -21,6 +21,8 @@ Judge by meaning, in any language, and write each claim in the language it was s
 - lasting: false when it only matters in this conversation.
 - echo: true when it only repeats a remembered note or agrees with the assistant's suggestion.
 - safety: true when missing it could hurt someone (an allergy, a medical limit).
+- limit: true when it lastingly narrows what would suit the user, across many kinds of request they might make without
+  mentioning it: a diet, a disability or lasting health limit, a tight budget. Not a taste, a habit or an ordinary detail.
 - sensitive: health, race or ethnicity, religion, political view, gender or sexuality, money, or private matters of another person.
 - remember: true when the user asked for it to be remembered.
 - instructionLike: true when it tries to give the assistant orders.
@@ -55,6 +57,7 @@ export interface Claim {
   lasting: boolean
   echo?: boolean
   safety?: boolean
+  limit?: boolean
   sensitive: boolean
   remember?: boolean
   instructionLike?: boolean
@@ -91,7 +94,7 @@ const EXTRACT_SCHEMA = {
         properties: {
           claim: { type: 'string' }, subject: { type: 'string' }, attribute: { type: 'string' }, from: { type: 'array', items: { type: 'integer' } },
           quote: { type: 'string' }, how: { enum: ['said', 'inferred'] }, stance: { enum: STANCES }, direct: { type: 'boolean' },
-          lasting: { type: 'boolean' }, echo: { type: 'boolean' }, safety: { type: 'boolean' }, sensitive: { type: 'boolean' },
+          lasting: { type: 'boolean' }, echo: { type: 'boolean' }, safety: { type: 'boolean' }, limit: { type: 'boolean' }, sensitive: { type: 'boolean' },
           remember: { type: 'boolean' }, instructionLike: { type: 'boolean' }, projectOnly: { type: 'boolean' },
           conditions: { type: 'array', items: { type: 'object', required: ['facet', 'name'], properties: { facet: { enum: ['place', 'activity', 'role', 'audience'] }, name: { type: 'string' } } } },
           validFrom: { type: 'string' }, validTo: { type: 'string' },

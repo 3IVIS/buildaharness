@@ -24,7 +24,7 @@
     "build:write:e2e": "VITE_E2E=1 vite build --config vite.write.config.ts --outDir dist-write-e2e"
   },
   "dependencies": {
-    "@buildaharness/memory": "^0.2.0",
+    "@buildaharness/memory": "^0.3.0",
     "@buildaharness/aielia": "^0.3.19",
     "@buildaharness/runtime": "^0.6.1",
     "@dagrejs/dagre": "^3.0.0",

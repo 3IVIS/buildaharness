@@ -11,7 +11,7 @@ afterEach(removeTempDirs)
 
 /**
  * Stands in for the model's judgement. A message written `attribute=value` states that the user's attribute is the value;
- * flags after it ("?" inferred, "!" sensitive, "+" safety, "~" a retraction) set the matching judgements.
+ * flags after it ("?" inferred, "!" sensitive, "+" safety, "^" a standing limit, "~" a retraction) set the matching judgements.
  */
 function scripted(extra: { forgotten?: (claim: string, forgotten: string[]) => boolean; broken?: () => boolean; redact?: string } = {}) {
   const calls = { extract: 0, compare: 0 }
@@ -24,13 +24,13 @@ function scripted(extra: { forgotten?: (claim: string, forgotten: string[]) => b
         const claims: Claim[] = data.entries
           .filter((e: { new: boolean }) => e.new)
           .flatMap((e: { number: number; text: string }) => {
-            const m = /^(\w+)=([^?!+~]+)([?!+~]*)$/.exec(e.text)
+            const m = /^(\w+)=([^?!+~^]+)([?!+~^]*)$/.exec(e.text)
             if (!m) return []
             const [, attribute, value, flags] = m
             return [{
               claim: `user ${attribute} is ${value}`, subject: 'user', attribute: attribute!, from: [e.number], quote: e.text,
               how: flags!.includes('?') ? 'inferred' : 'said', stance: flags!.includes('~') ? 'retraction' : 'asserted', direct: true, lasting: true,
-              sensitive: flags!.includes('!'), safety: flags!.includes('+'),
+              sensitive: flags!.includes('!'), safety: flags!.includes('+'), limit: flags!.includes('^'),
             }]
           })
         const redact = data.entries.flatMap((e: { number: number; text: string }) => (extra.redact && e.text.includes(extra.redact) ? [{ entry: e.number, text: extra.redact }] : []))
@@ -275,6 +275,25 @@ describe.each(stores)('memories (%s)', (_name, open) => {
     await say('allergy=peanuts+')
     const block = await memory.buildContext('plan dinner', { filters: { ...filters, runId: 'new' } })
     expect(block.memories.map((m) => m.memory)).toEqual(['user allergy is peanuts'])
+  })
+
+  it('includes a standing limit whatever is asked, up to ten of them', async () => {
+    const { memory, say, filters } = setup()
+    await say('diet=vegetarian^')
+    await say('city=Gdansk')
+    const context = async () => (await memory.buildContext('plan dinner', { filters: { ...filters, runId: 'new' } })).memories.map((m) => m.memory)
+    expect(await context()).toEqual(['user diet is vegetarian'])
+    for (let i = 0; i < 12; i++) await say(`limit${i}=number${i}^`)
+    expect(await context()).toHaveLength(10)
+  })
+
+  it('does not ask about a limit held for being sensitive, as it does about safety', async () => {
+    const { memory, say, filters } = setup()
+    await say('health=diabetic!^')
+    await say('allergy=peanuts!+')
+    const block = await memory.buildContext('plan dinner', { filters: { ...filters, runId: 'new' } })
+    expect(block.memories).toEqual([])
+    expect(block.ask.map((m) => m.memory)).toEqual(['user allergy is peanuts'])
   })
 
   it('keeps project facts to their project', async () => {
