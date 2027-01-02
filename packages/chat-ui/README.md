@@ -396,3 +396,11 @@ is no Chromium/Chrome. The only assistant-behaviour checks runnable in-sandbox a
 the B1 seam's jsdom tests — `src/App.e2e-seam.test.tsx` and
 `src/assistant-test-hooks.test.ts` — which verify the injection seam itself but not
 a real browser. See the internal plan for the full rationale.
+
+## Languages
+
+Being added (German, Spanish, French, Portuguese, Russian, Chinese, Japanese, Arabic). The app has English only so far.
+
+- Text people read goes through `createTranslator` from `@buildaharness/runtime/i18n`; prompts sent to the model stay English.
+- `src/shared-ui/language.ts` picks the language: the person's own choice, else the system's, else English. A language is listed in `AVAILABLE_LANGUAGES` together with its catalog.
+- Styles say start and end, not left and right, because Arabic reads right to left. `src/direction-neutral.test.ts` fails when a file gains a line that names a side.

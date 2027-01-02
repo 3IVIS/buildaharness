@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { startFailure } from '../shared-ui/safe-storage'
 import { createRoot } from 'react-dom/client'
+import { applyLanguage } from '../shared-ui/language'
 import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
 import { KeyLockGate } from '../shared-ui/KeyLockGate'
 import { FirstRun } from './FirstRun'
@@ -45,4 +46,5 @@ function Root(): React.JSX.Element {
 }
 
 if (import.meta.env?.PROD) void registerEmailServiceWorker()
+applyLanguage()
 createRoot(document.getElementById('root')!).render(<StrictMode><KeyLockGate><Root /></KeyLockGate></StrictMode>)

@@ -69,6 +69,10 @@
       "import": "./dist/app.js",
       "types": "./dist/app.d.ts"
     },
+    "./i18n": {
+      "import": "./dist/i18n.js",
+      "types": "./dist/i18n.d.ts"
+    },
     "./ai-sdk": {
       "import": "./dist/ai-sdk.js",
       "types": "./dist/ai-sdk.d.ts"

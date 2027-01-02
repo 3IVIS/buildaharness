@@ -57,6 +57,7 @@ export default defineConfig({
         changes: resolve(__dirname, 'src/changes.ts'),
         'tool-server': resolve(__dirname, 'src/tool-server.ts'),
         app: resolve(__dirname, 'src/app.ts'),
+        i18n: resolve(__dirname, 'src/i18n.ts'),
         'ai-sdk': resolve(__dirname, 'src/ai-sdk.ts'),
         testkit: resolve(__dirname, 'src/testkit.ts'),
       },
