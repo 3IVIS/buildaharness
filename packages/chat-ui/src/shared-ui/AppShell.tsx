@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
+import { t } from '../messages/shared'
 import { useEscapeCloses } from './useEscapeCloses'
 import { clampSide, DEFAULT_LAYOUT_METRICS, pickSideTab, sideRoom, sideTabOn, type KeyValuePort } from '@buildaharness/runtime'
 import { AppSwitcher } from '../components/AppSwitcher'
@@ -20,7 +21,7 @@ const MAIN_MIN = 360
 const RAIL_WIDTH = 76
 /** The tabs with a pane of their own, which open no side panel. */
 const FIXED_TABS = ['main', 'chat']
-const MORE_TAB: RailTab = { id: 'more', label: 'More', icon: 'M5 12h.5M12 12h.5M19 12h.5' }
+const MORE_TAB: RailTab = { id: 'more', get label() { return t('moreTab') }, icon: 'M5 12h.5M12 12h.5M19 12h.5' }
 
 export interface AppShellProps {
   app: AppId

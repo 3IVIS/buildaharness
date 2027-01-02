@@ -82,6 +82,7 @@ export const english = {
   checked: 'Checked so far',
   steps: 'Steps',
   longNote: 'This one takes a while. You can keep working in the meantime.',
+  moreTab: 'More',
 }
 
 export const t = messages('chat.shared', english)

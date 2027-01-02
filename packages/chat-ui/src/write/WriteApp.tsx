@@ -60,12 +60,12 @@ type TextView = 'text' | 'preview' | 'outline'
 
 /** The tabs that open a side panel, in the rail's order; Text and Chat are panes of their own. */
 const SIDE_TABS: { id: Exclude<Tab, 'text' | 'chat'>; label: string }[] = [
-  { id: 'style', label: 'Style' },
-  { id: 'ideas', label: 'Ideas' },
-  { id: 'issues', label: 'Issues' },
-  { id: 'sources', label: 'Sources' },
-  { id: 'history', label: 'History' },
-  { id: 'settings', label: 'Settings' },
+  { id: 'style', get label() { return say('tabStyle') } },
+  { id: 'ideas', get label() { return say('tabIdeas') } },
+  { id: 'issues', get label() { return say('tabIssues') } },
+  { id: 'sources', get label() { return say('tabSources') } },
+  { id: 'history', get label() { return say('tabHistory') } },
+  { id: 'settings', get label() { return say('tabSettings') } },
 ]
 
 const RAIL_ICONS: Record<Tab, string> = {
@@ -1323,7 +1323,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       </>}
       statusLabel={say('howPublishable')}
       status={readiness && meta ? <StatusCounts readiness={readiness} unchecked={meta.claims.filter((c) => c.kind === 'factual' && effectiveSourceStatus(c, meta.sources) === 'attached').length} hasClaims={meta.claims.length > 0} hasText={Boolean(bundle?.markdown.trim())} checked={Boolean(bundle && meta.claimsCheckedText === textFingerprint(bundle.markdown))} onOpen={showIssues} /> : undefined}
-      tabs={SIDE_TABS.map((t) => ({ ...t, icon: RAIL_ICONS[t.id], badge: t.id === 'issues' ? issues : undefined, badgeLabel: `${issues} issues` }))}
+      tabs={SIDE_TABS.map((t) => ({ ...t, icon: RAIL_ICONS[t.id], badge: t.id === 'issues' ? issues : undefined, badgeLabel: say('issueCount', { count: issues }) }))}
       panel={panelOf}
       keepPanels
       mainTab={{ label: 'Text', icon: RAIL_ICONS.text }}
