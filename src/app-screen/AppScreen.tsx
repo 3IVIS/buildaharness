@@ -114,7 +114,10 @@ export function AppScreen({ app, controller, fetchImpl }: AppScreenProps) {
     say(count('moved'), 'moved')
     say(count('restored'), 'restored')
     say(count('unanswered') + count('failed') + count('notAsked'), 'unanswered')
-    say(count('notJudged') + count('skippedPaths'), 'leftOut')
+    // the folders the app skips on purpose (where it moves files to) are not something left out
+    const skipped = Array.isArray(r.skippedPaths) ? (r.skippedPaths as { reason?: unknown }[]).filter((s) => s?.reason !== 'folder skipped').length : 0
+    say(count('notJudged') + skipped, 'leftOut')
+    if (r.status === 'spend_cap') lines.push(t('capReached'))
     if (r.declined) lines.push(t('nothingChanged'))
     if (r.staged === false && typeof r.reason === 'string') lines.push(r.reason.slice(0, 300))
     if (r.staged === true) lines.push(t('waiting'))

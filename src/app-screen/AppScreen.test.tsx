@@ -70,5 +70,20 @@ describe('the shared app screen', () => {
     const back = await screen.findByRole('region', { name: 'Needs your approval' })
     fireEvent.click(within(back).getByRole('button', { name: /approve|move|undo|put/i }))
     await waitFor(async () => expect(await fs.readTextFile('/docs/bill.txt')).toBe(text))
+
+    // the emptied folder the app moved into is not reported as something left out
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Review' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }))
+    await screen.findByText(/already looked at/)
+    expect(screen.queryByText(/\d+ left out/)).toBeNull()
+
+    // and a run the spending limit stops says so
+    fireEvent.change(screen.getByLabelText(/Stop after spending/), { target: { value: '0' } })
+    const more = 'Another letter.'
+    fireEvent.change(screen.getByLabelText(/Choose files/), { target: { files: [Object.assign(new File([more], 'letter.txt'), { text: async () => more })] } })
+    await screen.findByText('letter.txt')
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Review' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }))
+    await screen.findByText('Stopped at your spending limit. Raise it to go on.')
   })
 })

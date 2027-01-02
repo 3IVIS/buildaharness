@@ -45,6 +45,7 @@
   "unanswered": { "one": "{count} ohne Antwort (zum Wiederholen erneut ausführen)", "other": "{count} ohne Antwort (zum Wiederholen erneut ausführen)" },
   "leftOut": { "one": "{count} weggelassen", "other": "{count} weggelassen" },
   "nothingChanged": "Nichts wurde geändert.",
+  "capReached": "Beim Ausgabenlimit angehalten. Erhöhe es, um weiterzumachen.",
   "waiting": "Unten wartet etwas auf deine Freigabe.",
   "approvalTitle": "Braucht deine Freigabe",
   "moveQuestion": { "one": "{count} Datei verschieben?", "other": "{count} Dateien verschieben?" },
