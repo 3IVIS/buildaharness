@@ -40,6 +40,8 @@ export const EMAIL_ACTION_INPUTS = {
   filing: period,
   spam: period,
   rules: nothing,
+  useRule: z.object({ id: z.string() }),
+  removeRule: z.object({ id: z.string() }),
   todo: nothing,
   senderRecords: nothing,
   ask: z.object({
@@ -123,6 +125,8 @@ export function workbenchActions<D>(wb: MailWorkbench<D>, record?: MailActionRec
     filing: action('filing', 'soft', (i, ctx) => model('filing', ctx, () => wb.filing(i.days))),
     spam: action('spam', 'soft', (i, ctx) => model('spam', ctx, () => wb.spam(i.days))),
     rules: action('rules', 'soft', (_i, ctx) => model('rules', ctx, () => wb.ruleProposals())),
+    useRule: action('useRule', 'none', async (i) => wb.useRule(i.id)),
+    removeRule: action('removeRule', 'none', async (i) => wb.removeRule(i.id)),
     todo: action('todo', 'none', async () => ({ items: await wb.todo(), notWaiting: await wb.notWaiting() })),
     ask: action('ask', 'hard', (i, ctx) => model('ask', ctx, () => wb.ask(i.question, { ...(i.open ? { open: i.open } : {}), ...(i.history ? { history: i.history } : {}), ...(i.abilities ? { abilities: i.abilities } : {}), ...(i.propose === false ? { propose: false } : {}), ...(i.tasks ? { tasks: true } : {}) })), (i) => i.question),
     draft: action('draft', 'hard', (i, ctx) => model('draft', ctx, () => wb.draft(i.threadId, i.told, i.voice)), (i) => i.told),

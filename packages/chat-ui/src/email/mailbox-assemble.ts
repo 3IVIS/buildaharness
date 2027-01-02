@@ -1,6 +1,7 @@
 import type { ILLMClient } from '@buildaharness/runtime'
 import { assembleMailboxWith, type AssembleMailboxOptions, type MailboxPartOf } from '@buildaharness/runtime/mail'
 import { EmailWorkbench, createMailboxEmailApp, resultOf, type MailJobRecorder, type WorkbenchEvent } from '@buildaharness/aielia'
+import { filingRuleStorage } from './rule-storage'
 import type { SampleMailbox } from './sample-mode'
 
 export type MailboxPart = MailboxPartOf
@@ -19,7 +20,7 @@ export type AssembleOptions = AssembleMailboxOptions<ILLMClient, WorkbenchEvent>
 export const assembleMailbox = (parts: MailboxPartOf[], o: AssembleOptions, record?: MailJobRecorder): Promise<SampleMailbox> =>
   assembleMailboxWith(parts, o, {
     modelOf,
-    createWorkbench: ({ model, llm, ...rest }) => new EmailWorkbench({ ...rest, model, claimsClient: llm }),
+    createWorkbench: ({ model, llm, ...rest }) => new EmailWorkbench({ ...rest, model, claimsClient: llm, ruleStorage: filingRuleStorage(rest.provider.account.id) }),
     createApp: (a) => createMailboxEmailApp({ ...a, ...(record ? { record } : {}) }),
     askApp: async (app, question, context) => {
       const job = app.start('ask', { question, ...(context?.open ? { open: context.open } : {}), ...(context?.history ? { history: context.history } : {}), ...(context?.abilities ? { abilities: context.abilities } : {}), ...(context?.tasks ? { tasks: true } : {}), ...(context?.propose === false ? { propose: false } : {}) })

@@ -52,6 +52,15 @@ export function threadEligibility(messages: readonly Message[], triage: Triage |
   return { eligible: true }
 }
 
+/**
+ * The gate for a rule the owner approved: it may file mail nobody has reviewed. Held back all the same, without a model: a thread the owner wrote in,
+ * mail involving someone they write to, and a thread whose earlier review found a reply, a deadline or someone to wait on.
+ */
+export function approvedRuleEligibility(messages: readonly Message[], triage: Triage | undefined, rec: Pick<GateRecords, 'correspondents' | 'ownAddresses'>): GateVerdict {
+  // judged as a newsletter would be when there is no review, and whatever kind a review found: the owner named this mail
+  return threadEligibility(messages, { ...(triage ?? {}), needsReply: triage?.needsReply ?? false, category: 'notification' } as Triage, rec)
+}
+
 /** Every address the user has written to: the recipients of the user's own messages in the cache. */
 export async function correspondentsOf(cache: EmailCache, account: Pick<Account, 'id' | 'address'>): Promise<Set<string>> {
   const own = addr(account.address)

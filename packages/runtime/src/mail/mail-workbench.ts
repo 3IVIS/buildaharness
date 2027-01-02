@@ -6,7 +6,7 @@ import { OrganiseSession, SnoozeStore, type OrganiseDeps, type OrganiseActionCon
 import { EmailActionError, EmailActionLog, applyChange, undoAction, type MailAction } from './mail-change'
 import type { MovePlan } from './mail-filing-review'
 import { mailTodayLine } from './mail-input'
-import type { Account, FilingRule, Folder, Message, Thread, Triage } from './model'
+import { parseFilingRule, type Account, type FilingRule, type Folder, type Message, type Thread, type Triage } from './model'
 import type { EmailCache } from './mail-cache'
 import type { EmailProvider } from './provider'
 import { SkippedMessagesError, skippedMessage } from './provider'
@@ -15,14 +15,15 @@ import { InMemoryJunkStore, classifyJunk, learnJunkSignals, type JunkSignals, ty
 import { catchUpParts, estimateCatchUp, runCatchUp, type CatchUpResult } from './mail-review'
 import { REVIEW_WINDOWS, daysPhrase, reviewWindowLabel, windowSince, type ReviewWindow, type TaskDays } from './mail-review-window'
 import { buildTodoList, type ScoredTodo } from './mail-todo'
-import { RuleStore, exactMatch, learnExactRules } from './mail-rules'
-import { correspondentsOf, createRuleGate, eligibleMessageIds } from './mail-rule-gate'
+import { RuleStore, describeRule, exactMatch, learnExactRules, learnSubjectRules, ruleKey, type RuleGate } from './mail-rules'
+import { approvedRuleEligibility, correspondentsOf, eligibleMessageIds } from './mail-rule-gate'
+import { folderExcluded, mayReadMessage } from './privacy'
 import type { MailReadToolDeps, MailToolCitation } from './mail-read-tools'
 import { groupConversations } from './mail-conversation'
 import { InMemorySenderStore, SENDER_KINDS, SENDER_KIND_LABEL, buildSenderProfiles, classifySenders, type SenderKind } from './mail-senders'
 import { MAIL_UNTRUSTED_PROMPT } from './mail-flags'
 import { deriveVoice, type DerivedVoice, type VoiceProfile } from './mail-voice'
-import { filingSummary, suggestFiling, type FilingView } from './mail-filing-suggestions'
+import { filingSummary, suggestFiling, type FilingGroup, type FilingView } from './mail-filing-suggestions'
 import { parseModelJson } from '../parts/model-json'
 import { chatHistoryMessages, type ChatTurn } from '../parts/chat-history'
 import type { MailChip } from './mail-context'
@@ -67,6 +68,8 @@ export interface WorkbenchOptions<D = unknown> {
   onEvent?: (e: WorkbenchEvent) => void
   /** The user's setting for the claim check behind a reply draft, read at each draft. On unless it says false. */
   factsCheck?: () => boolean
+  /** Where the rules the owner approved are kept. Absent: they last as long as the workbench. */
+  ruleStorage?: { load(): unknown[]; save(rules: FilingRule[]): void }
 }
 
 /** The organising deps of one mailbox: its cache, provider and one change log, so a change here can be undone here. */
@@ -107,7 +110,9 @@ export interface WorkbenchPorts<D> {
 }
 
 export interface SpamRow { threadId: string; subject: string; sender: string; reason: string; basis: JunkVerdict['basis'] }
-export interface RuleProposal { rule: FilingRule; folder: string; examples: number; inboxHits: number; heldByGate: number }
+export interface RuleProposal { rule: FilingRule; folder: string; /** The rule in plain words. */ text: string; examples: number; inboxHits: number; heldByGate: number }
+/** A rule the owner approved. */
+export interface SavedRule { id: string; text: string }
 export interface CatchUpView { windowLabel: string; /** Model calls that failed or could not be read: their threads were left unreviewed. */ failedCalls?: number; /** Set when the window held no mail. */ note?: string; summary: string[]; needsResponse: Array<{ threadId: string; subject: string; reason: string; /** The folder it sits in, when that is not the inbox. */ folder?: string }> }
 export interface SenderRow { sender: string; name?: string; threads: number; reason: string; basis: 'structure' | 'model' | 'user' }
 export interface SenderGroup { kind: SenderKind; label: string; senders: SenderRow[] }
@@ -199,7 +204,9 @@ export class MailWorkbench<D = unknown> {
   readonly triage = new InMemoryTriageStore()
   readonly junk = new InMemoryJunkStore()
   readonly senderStore = new InMemorySenderStore()
+  /** The rules the owner approved. */
   private rules = new RuleStore()
+  private proposed = new Map<string, FilingRule>()
   private label = 'idle'
   private calls = 0
   readonly stats = { calls: 0, failed: 0, ms: 0 }
@@ -215,6 +222,11 @@ export class MailWorkbench<D = unknown> {
 
   constructor(private readonly o: WorkbenchOptions<D>) {
     this.window = o.window ?? 30
+    for (const raw of o.ruleStorage?.load() ?? []) {
+      const parsed = parseFilingRule(raw)
+      // a damaged rule files nothing
+      if (parsed.ok && parsed.value.accountId === o.provider.account.id) this.rules.put(parsed.value)
+    }
   }
 
   private get account(): Account { return this.o.provider.account }
@@ -425,9 +437,12 @@ export class MailWorkbench<D = unknown> {
       this.emit({ kind: 'result', text: note })
       return { windowDays: days, threads: 0, informative: 0, needAction: 0, undecided: 0, undecidedRows: [], destinations: [], groups: [], failedCalls: 0, note }
     }
+    const ruled = await this.fileByRules(recent)
+    const rest = recent.filter((i) => !ruled.threads.has(i.thread.id))
+    if (ruled.threads.size > 0) this.emit({ kind: 'step', text: `Filing: ${ruled.threads.size} thread(s) match your rules and need no reading` })
     const need: TriageThread[] = []
-    for (const i of recent) if (!(await this.triage.get(i.thread.id))) need.push(i)
-    this.emit({ kind: 'step', text: `Filing: ${recent.length} inbox thread(s) in ${daysPhrase(days)}; ${need.length} still to review so it is known which need nothing from you` })
+    for (const i of rest) if (!(await this.triage.get(i.thread.id))) need.push(i)
+    this.emit({ kind: 'step', text: `Filing: ${rest.length} inbox thread(s) in ${daysPhrase(days)}; ${need.length} still to review so it is known which need nothing from you` })
     this.label = 'review for filing'
     const count = (label: string) => (done: number, total: number): void => this.emit({ kind: 'count', label, done, total })
     if (need.length) { count('Reviewing mail')(0, need.length); await triageThreads(need, { account: this.account, folders: this.folders, model: this.model, store: this.triage, batchSize: 20, concurrency: PARALLEL_CALLS, now: this.now, onProgress: count('Reviewing mail') }) }
@@ -436,7 +451,14 @@ export class MailWorkbench<D = unknown> {
     for (const i of need) if (!(await this.triage.get(i.thread.id))) missed.push(i)
     if (missed.length) await triageThreads(missed, { account: this.account, folders: this.folders, model: this.model, store: this.triage, batchSize: 20, concurrency: 1, now: this.now, onProgress: count('Reviewing mail again') })
     this.label = 'filing suggestions'
-    const view = await suggestFiling(recent, (id) => this.triage.get(id), { account: this.account, folders: this.folders, all: this.all, model: this.model, batchSize: 20, concurrency: PARALLEL_CALLS, onProgress: count('Choosing folders') }, days)
+    const view = await suggestFiling(rest, (id) => this.triage.get(id), { account: this.account, folders: this.folders, all: this.all, model: this.model, batchSize: 20, concurrency: PARALLEL_CALLS, onProgress: count('Choosing folders') }, days)
+    for (const g of ruled.groups.values()) {
+      const same = view.groups.find((x) => x.folderId === g.folderId)
+      if (same) same.rows.unshift(...g.rows)
+      else view.groups.unshift(g)
+    }
+    view.threads += ruled.threads.size
+    view.informative += ruled.threads.size
     this.emit({ kind: 'result', text: `Filing (last ${daysPhrase(days)}): ${filingSummary(view)}` })
     return view
   }
@@ -507,30 +529,86 @@ export class MailWorkbench<D = unknown> {
     return out
   }
 
-  /** Rule proposals from how mail is already filed. Only mail that needs no real action may fall into a rule (the gate). Nothing is applied. */
-  async ruleProposals(): Promise<{ proposals: RuleProposal[]; filed: number; sampled: number; eligible: number }> {
-    const customIds = new Set(this.folders.filter((f) => f.kind === 'custom').map((f) => f.id))
-    const filed = this.all.filter((m) => m.folderIds.some((f) => customIds.has(f)))
-    this.emit({ kind: 'step', text: `Rules: ${customIds.size} folder(s), ${filed.length} filed message(s). Each filed thread is reviewed first so the gate can judge it` })
-    const ids = [...new Set(filed.map((m) => m.threadId))].slice(0, 80)
-    const need: TriageThread[] = []
-    for (const id of ids) { const i = this.items.find((x) => x.thread.id === id); if (i && !(await this.triage.get(id))) need.push(i) }
-    this.label = 'review for the rule gate'
-    if (need.length) await triageThreads(need, { account: this.account, folders: this.folders, model: this.model, store: this.triage, concurrency: PARALLEL_CALLS, now: this.now })
-    const gate = createRuleGate(this.o.cache, { triage: this.triage, correspondents: await correspondentsOf(this.o.cache, this.account), ownAddresses: [this.account.address] })
-    const sample = filed.filter((m) => ids.includes(m.threadId))
-    const eligible = await eligibleMessageIds(sample, gate)
-    this.rules = new RuleStore()
-    const learned = learnExactRules(this.account, this.folders, sample, this.rules, { eligible: (m) => eligible.has(m.id) }, this.now)
+  private async ruleRecords(): Promise<{ correspondents: Set<string>; ownAddresses: string[] }> {
+    return { correspondents: await correspondentsOf(this.o.cache, this.account), ownAddresses: [this.account.address] }
+  }
+
+  private destination(id: string | undefined): Folder | undefined {
+    return this.folders.find((f) => f.id === id && (f.kind === 'custom' || f.kind === 'archive') && !folderExcluded(this.account.excludedFolders, f))
+  }
+
+  /** The threads the approved rules place, by folder. Every inbox message of a thread has to match the same rule. No model call. */
+  private async fileByRules(threads: readonly TriageThread[]): Promise<{ threads: Set<string>; groups: Map<string, FilingGroup> }> {
+    const out = { threads: new Set<string>(), groups: new Map<string, FilingGroup>() }
+    const active = this.rules.list().filter((r) => r.state === 'active' && this.destination(r.action.target))
+    if (active.length === 0) return out
+    const records = await this.ruleRecords()
+    for (const item of threads) {
+      const mail = item.messages.filter(this.inInbox)
+      const rule = active.find((r) => mail.every((m) => exactMatch(r.match, m) && mayReadMessage(this.account, m, this.folders)))
+      if (!rule || mail.length === 0 || !approvedRuleEligibility(item.messages, await this.triage.get(item.thread.id), records).eligible) continue
+      const folder = this.destination(rule.action.target)!
+      const group = out.groups.get(folder.id) ?? { folder: folder.name, folderId: folder.id, isNew: false, rows: [] }
+      group.rows.push({ threadId: item.thread.id, subject: clip(item.thread.subject, 90), sender: mail[mail.length - 1]!.from.address, reason: `Your rule: ${describeRule(rule, this.folders).text}` })
+      out.groups.set(folder.id, group)
+      out.threads.add(item.thread.id)
+    }
+    return out
+  }
+
+  savedRules(): SavedRule[] {
+    return this.rules.list().filter((r) => r.state === 'active').map((r) => ({ id: r.id, text: describeRule(r, this.folders).text }))
+  }
+
+  private saveRules(): void { this.o.ruleStorage?.save(this.rules.list()) }
+
+  /** The owner approves a proposed rule. Only a person's click reaches this. It moves nothing. */
+  useRule(id: string): SavedRule[] {
+    const rule = this.proposed.get(id)
+    if (rule) {
+      // ids restart with each proposal run, so a saved one gets its own
+      this.rules.put({ ...rule, id: `rule:${ruleKey(rule.match, rule.action)}`, state: 'active' })
+      this.proposed.delete(id)
+      this.saveRules()
+    }
+    return this.savedRules()
+  }
+
+  removeRule(id: string): SavedRule[] {
+    if (this.rules.delete(id)) this.saveRules()
+    return this.savedRules()
+  }
+
+  /**
+   * Rule proposals from how mail is already filed: a sender with words of the subject, or a sender alone. The model sees subjects only; filed mail
+   * is not reviewed. Nothing is saved or moved.
+   */
+  async ruleProposals(): Promise<{ proposals: RuleProposal[]; saved: SavedRule[]; filed: number; sampled: number; eligible: number }> {
+    const customIds = new Set(this.folders.filter((f) => f.kind === 'custom' && !folderExcluded(this.account.excludedFolders, f)).map((f) => f.id))
+    const filed = this.all.filter((m) => m.folderIds.some((f) => customIds.has(f)) && mayReadMessage(this.account, m, this.folders))
+    this.emit({ kind: 'step', text: `Rules: ${customIds.size} folder(s), ${filed.length} filed message(s)` })
+    const records = await this.ruleRecords()
+    const gate: RuleGate = { check: async (m) => approvedRuleEligibility(this.items.find((i) => i.thread.id === m.threadId)?.messages ?? [m], await this.triage.get(m.threadId), records) }
+    const eligible = await eligibleMessageIds(filed, gate)
+    this.label = 'filing rules'
+    const store = new RuleStore()
+    for (const r of this.rules.list()) store.put(r)
+    const usable = filed.filter((m) => eligible.has(m.id))
+    const bySubject = await learnSubjectRules(this.account, this.folders, usable, this.model, store, {}, this.now)
+    const bySender = learnExactRules(this.account, this.folders, filed, store, { eligible: (m) => eligible.has(m.id) }, this.now)
+      .filter((r) => r.match.kind === 'sender' && !bySubject.some((s) => usable.some((m) => exactMatch(s.match, m) && exactMatch(r.match, m))))
+    this.proposed = new Map()
     const proposals: RuleProposal[] = []
-    for (const rule of learned) {
+    for (const rule of [...bySubject, ...bySender]) {
       const hits = this.all.filter((x) => exactMatch(rule.match, x) && this.inInbox(x))
       let held = 0
       for (const m of hits) if (!(await gate.check(m)).eligible) held++
-      proposals.push({ rule, folder: this.folders.find((f) => f.id === rule.action.target)?.name ?? '', examples: rule.evidenceMessageIds.length, inboxHits: hits.length, heldByGate: held })
+      this.proposed.set(rule.id, rule)
+      const examples = filed.filter((m) => exactMatch(rule.match, m) && m.folderIds.includes(rule.action.target!)).length
+      proposals.push({ rule, folder: this.folders.find((f) => f.id === rule.action.target)?.name ?? '', text: describeRule(rule, this.folders).text, examples, inboxHits: hits.length, heldByGate: held })
     }
-    this.emit({ kind: 'result', text: `Rules: ${eligible.size} of ${sample.length} sampled filed messages are eligible; ${proposals.length} proposal(s), none applied` })
-    return { proposals, filed: filed.length, sampled: sample.length, eligible: eligible.size }
+    this.emit({ kind: 'result', text: `Rules: ${proposals.length} proposal(s), none applied` })
+    return { proposals, saved: this.savedRules(), filed: filed.length, sampled: filed.length, eligible: eligible.size }
   }
 
   private toolDeps(chips: MailChip[] = []): WorkbenchToolDeps {
