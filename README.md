@@ -51,6 +51,16 @@ Runs entirely in your browser tab. No accounts, sharing or hosted runs yet. [Wha
 | Give your agent memory that shows where each memory came from | [`@buildaharness/memory`](packages/memory/README.md) (early release): a library, an MCP server and a REST server |
 | Use an assistant built this way | `npx @buildaharness/aielia` ([Aielia](https://myaielia.com)) |
 
+## Memory on its own
+
+[`@buildaharness/memory`](packages/memory/README.md) can be used separately: add it to any agent or app without adopting
+anything else here. It remembers what was said and done, shows where each memory came from, and forgets on request. Use it
+as a library, an MCP server or a REST server.
+
+```bash
+npm install @buildaharness/memory
+```
+
 ## Use the libraries
 
 ```bash
@@ -102,7 +112,7 @@ clock or a random id in it can never be approved.
 | [`@buildaharness/harness`](packages/harness/README.md) | The 11-layer control loop: world model, control state, verification, recovery |
 | [`@buildaharness/app-generator`](packages/app-generator/README.md) · [`app-exporter`](packages/app-exporter/README.md) | A standalone TypeScript app, or a LangGraph / CrewAI / MS Agent Framework project, from a design file |
 | [`@buildaharness/canvas`](packages/canvas/README.md) | The embeddable flow canvas |
-| [`@buildaharness/memory`](packages/memory/README.md) | Agent memory: a record of what was said and done, and memories worked out from it, with approval, history and forgetting. 0.2, early |
+| [`@buildaharness/memory`](packages/memory/README.md) | Agent memory: a record of what was said and done, and memories worked out from it, with approval, history and forgetting. [Usable on its own](#memory-on-its-own). 0.3, early |
 | [`@buildaharness/aielia`](packages/aielia/README.md) | The assistant, as a library |
 
 Every shared part, with inputs, outputs and failure behaviour, is in the [part catalogue](https://buildaharness.com/parts).
