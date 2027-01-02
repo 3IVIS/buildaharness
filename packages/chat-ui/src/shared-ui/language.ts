@@ -10,9 +10,10 @@ export type { LanguageChoice, Translations } from '@buildaharness/runtime/i18n-b
 export const TRANSLATIONS: Partial<Record<LanguageCode, readonly TranslationSource[]>> = {
   de: [() => import('../i18n/de'), () => import('@buildaharness/runtime/translations/de.json'), () => import('@buildaharness/aielia/translations/de.json')],
   es: [() => import('../i18n/es'), () => import('@buildaharness/runtime/translations/es.json'), () => import('@buildaharness/aielia/translations/es.json')],
+  fr: [() => import('../i18n/fr'), () => import('@buildaharness/runtime/translations/fr.json'), () => import('@buildaharness/aielia/translations/fr.json')],
 }
 
-const app = createAppLanguage({ translations: TRANSLATIONS, beta: ['de', 'es'] })
+const app = createAppLanguage({ translations: TRANSLATIONS, beta: ['de', 'es', 'fr'] })
 
 /** The languages that can be chosen. */
 export const AVAILABLE_LANGUAGES = app.available
