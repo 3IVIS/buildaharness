@@ -20,6 +20,7 @@ import {
   formatMemorySummary,
   PLAN_MODE_HELP,
   LAYER_SETTINGS,
+  localizedLayers,
   isToggleable,
   followersOf,
   unmetRequirements,
@@ -641,7 +642,7 @@ export function SettingsScreen({
           <p className="settings__info">
             {t('layersInfo')}
           </p>
-          {layerGroupViews({ groups: layerGroups(), layers: LAYER_SETTINGS, isToggleable, choices: form.layers, pins: layerPins, unmet: (l) => unmetRequirements(l, form.layers, layerPins, layerEnv), followers: followersOf }).map((group) => (
+          {layerGroupViews({ groups: layerGroups(), layers: localizedLayers(), isToggleable, choices: form.layers, pins: layerPins, unmet: (l) => unmetRequirements(l, form.layers, layerPins, layerEnv), followers: followersOf }).map((group) => (
             <details key={group.group} className="settings__layer-group" open={group.needsAttention || undefined}>
               <summary>
                 {group.title} <span className="settings__pinned">({t('onOfTotal', { on: group.on, total: group.total })})</span>

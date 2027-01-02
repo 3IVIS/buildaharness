@@ -5,6 +5,7 @@
  * Pure data: no node:* and no DOM imports, so the browser build can read it.
  */
 
+import { messages } from '@buildaharness/runtime/i18n'
 // Type only: app-node is Node code and must not reach the browser bundle.
 import type { CommandSpec as BaseCommandSpec } from '@buildaharness/app-node'
 // The table logic is the shared command_table part (runtime); this file holds Aielia's rows.
@@ -89,15 +90,29 @@ export function unhandledCommandNote(message: string): string | undefined {
   // '/layers on x' is a subcommand of the terminal's /layers settings family.
   const line = first.toLowerCase() === '/layers' && rest.length > 0 ? '/layers settings' : message
   const match = matchCommand(COMMAND_REGISTRY, line)
-  if (!match) return rest.length > 0 ? undefined : `${first} is not a command, so nothing was sent.`
+  if (!match) return rest.length > 0 ? undefined : note('notACommand', { command: first })
   const row = match.row as CommandSpec
   if (row.surfaces === 'cli-only') {
     // A family member ('/memory confirm') is found where its first word is.
-    const hint = row.appHint ?? COMMAND_REGISTRY.find((c) => c.name === commandKey(row.name))?.appHint
-    return `${row.name} works only in the terminal version, so nothing was sent.${hint ? ` ${hint}` : ''}`
+    const hinted = row.appHint ? row : COMMAND_REGISTRY.find((c) => c.name === commandKey(row.name) && c.appHint)
+    return `${note('terminalOnly', { command: row.name })}${hinted ? ` ${t(`${hinted.name} hint`)}` : ''}`
   }
-  return `${row.name} did not run: check what follows it (${row.usage}). Nothing was sent.`
+  return note('didNotRun', { command: row.name, usage: row.usage })
 }
+
+// The words an app shows about a command, by the command's name (`<name> hint` for where the same thing is in the app).
+// Made from the registry, so a new command needs no second entry.
+const words: Record<string, string> = Object.fromEntries(
+  COMMAND_REGISTRY.flatMap((c) => [[c.name, c.description], ...(c.appHint ? [[`${c.name} hint`, c.appHint] as const] : [])] as const),
+)
+const t = messages('aielia.commands', words)
+
+const notes = {
+  notACommand: '{command} is not a command, so nothing was sent.',
+  terminalOnly: '{command} works only in the terminal version, so nothing was sent.',
+  didNotRun: '{command} did not run: check what follows it ({usage}). Nothing was sent.',
+}
+const note = messages('aielia.command-notes', notes)
 
 /**
  * The commands an app's message box can offer while a slash word is being typed: the ones both surfaces run, one per first word, whose name
@@ -110,5 +125,5 @@ export function appCommandSuggestions(typed: string): { name: string; descriptio
   const rank = (name: string): number => ['/why', '/sources', '/steps', '/layers', '/plan'].indexOf(name) >>> 0
   return COMMAND_REGISTRY.filter((c) => c.surfaces !== 'cli-only' && c.name === commandKey(c.name) && c.name.startsWith(start))
     .sort((a, b) => rank(a.name) - rank(b.name))
-    .map((c) => ({ name: c.name, description: c.description }))
+    .map((c) => ({ name: c.name, description: t(c.name) }))
 }
