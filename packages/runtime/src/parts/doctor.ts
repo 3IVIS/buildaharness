@@ -2,6 +2,17 @@
  * Doctor: a list of checks run over ports, each giving pass, warn or fail with a label and a reason, and the plain-text
  * report. No fs, process or network is touched here; the app passes ports (a fetch, a stat, an fs backend, a command probe).
  */
+import { messages } from '../i18n'
+
+const english = {
+  proxyReachable: 'proxy reachable',
+  unexpectedBody: 'unexpected response body',
+  timedOut: 'timed out',
+  notFound: 'not found',
+  notDirectory: 'not a directory',
+  exited: 'exited with code {code}',
+}
+const t = messages('runtime.doctor', english)
 
 export interface DoctorCheck {
   label: string
@@ -69,7 +80,7 @@ export interface HttpHealthOptions {
 /** GET <url><path>, hard-timed so a dead server cannot hang the report. */
 export async function checkHttpHealth(url: string, options: HttpHealthOptions): Promise<DoctorCheck> {
   const path = options.path ?? '/health'
-  const label = `${options.name ?? 'proxy reachable'} (${options.display ?? url}${path})`
+  const label = `${options.name ?? t('proxyReachable')} (${options.display ?? url}${path})`
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 3000)
   try {
@@ -77,10 +88,10 @@ export async function checkHttpHealth(url: string, options: HttpHealthOptions): 
     if (!res.ok) return { label, ok: false, detail: `HTTP ${res.status}` }
     const body = (await res.json().catch(() => undefined)) as unknown
     const healthy = options.healthy ?? ((b) => (b as { status?: string } | undefined)?.status === 'ok')
-    return healthy(body) ? { label, ok: true } : { label, ok: false, detail: 'unexpected response body' }
+    return healthy(body) ? { label, ok: true } : { label, ok: false, detail: t('unexpectedBody') }
   } catch (err) {
     const timedOut = err instanceof Error && err.name === 'AbortError'
-    return { label, ok: false, detail: timedOut ? 'timed out' : err instanceof Error ? err.message : String(err) }
+    return { label, ok: false, detail: timedOut ? t('timedOut') : err instanceof Error ? err.message : String(err) }
   } finally {
     clearTimeout(timeout)
   }
@@ -95,11 +106,11 @@ export async function checkCommand(label: string, probe: () => Promise<CommandPr
     case 'ok':
       return { label, ok: true }
     case 'timeout':
-      return { label, ok: false, detail: 'timed out' }
+      return { label, ok: false, detail: t('timedOut') }
     case 'not_found':
-      return { label, ok: false, detail: 'not found' }
+      return { label, ok: false, detail: t('notFound') }
     default:
-      return { label, ok: false, detail: `exited with code ${r.code}` }
+      return { label, ok: false, detail: t('exited', { code: String(r.code) }) }
   }
 }
 
@@ -109,9 +120,9 @@ export async function checkDirectoryExists(label: string, kindOf: () => Promise<
   try {
     const kind = await kindOf()
     if (kind === 'directory') return { label, ok: true }
-    return { label, ok: false, detail: kind === 'other' ? 'not a directory' : 'not found' }
+    return { label, ok: false, detail: kind === 'other' ? t('notDirectory') : t('notFound') }
   } catch {
-    return { label, ok: false, detail: 'not found' }
+    return { label, ok: false, detail: t('notFound') }
   }
 }
 
