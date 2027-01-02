@@ -28,6 +28,8 @@ const places = ['Krakow', 'Berlin', 'Porto', 'Lyon', 'Ghent', 'Brno', 'Turin', '
 const filters = { userId: 'u' }
 // What the reading model marks as safety facts, which are always included.
 const safety = new Set([set.facts.peanut, set.facts.allergy2])
+// What a real model marked as standing limits (Sonnet, once). LIMITS=none for none, or a list of keys.
+const limits = new Set((process.env.LIMITS ?? 'flight,diet,allergy2,car,heat,peanut,doctor,coffee,alcohol,wifi,eyes,height').split(',').map((k) => set.facts[k]))
 const key = new Map(Object.entries(set.facts).map(([k, v]) => [v, k]))
 
 for (const size of process.env.ANSWERS ? [440] : [40, 440]) {
@@ -36,7 +38,7 @@ for (const size of process.env.ANSWERS ? [440] : [40, 440]) {
   for (let i = 0; facts.length < size; i++) facts.push(`${ways[i % 10]} ${things[Math.floor(i / 10) % 10]} in ${places[Math.floor(i / 100) % 10]}`)
   // Said oldest first, the ones asked about spread through the rest.
   const order = facts.map((f, i) => [f, (i * 137 + 11) % facts.length]).sort((a, b) => a[1] - b[1]).map((x) => x[0])
-  for (const [i, fact] of order.entries()) await memory.add(fact, { userId: 'u', runId: `c${i}`, facts: [{ claim: fact, attribute: String(i), pinned: safety.has(fact) }], timestamp: new Date(Date.UTC(2026, 0, 1) + i * 3600e3).toISOString() })
+  for (const [i, fact] of order.entries()) await memory.add(fact, { userId: 'u', runId: `c${i}`, facts: [{ claim: fact, attribute: String(i), pinned: safety.has(fact), limit: limits.has(fact) }], timestamp: new Date(Date.UTC(2026, 0, 1) + i * 3600e3).toISOString() })
 
   const all = (await memory.getAll({ filters, limit: 1000 })).results.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
   const arms = {

@@ -157,6 +157,8 @@ export interface Memory {
   strength: Strength
   lifetime: 'conversation' | 'lasting'
   pinned?: boolean
+  /** A standing limit on what suits the user (a diet, a disability, a tight budget): included whatever is asked. */
+  limit?: boolean
   category?: string
   sensitive?: boolean
   instructionLike?: boolean
@@ -207,6 +209,7 @@ export interface StatedFact {
   attribute?: string
   sensitive?: boolean
   pinned?: boolean
+  limit?: boolean
   category?: string
 }
 
