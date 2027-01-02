@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { createStorageConsentStore, hasConsented, recordConsent } from '@buildaharness/runtime'
 import { DESKTOP_TERMS_BODY, PRIVACY_URL, TERMS_URL, TERMS_VERSION } from '@buildaharness/aielia'
+import { t } from '../messages/terms'
 
 export const TERMS_STORAGE_KEY = 'aielia.termsAccepted'
 
@@ -42,14 +43,14 @@ export function TermsGate({ children, desktop = isTauri() }: Props): React.JSX.E
   return (
     <div className="terms-gate" role="dialog" aria-modal="true" aria-labelledby="terms-gate-title">
       <div className="terms-gate__card">
-        <h1 id="terms-gate-title">Welcome to Aielia</h1>
+        <h1 id="terms-gate-title">{t('welcome')}</h1>
         <p>{DESKTOP_TERMS_BODY}</p>
         <p className="terms-gate__links">
-          <a href={TERMS_URL} target="_blank" rel="noreferrer">Terms of Use</a> ·{' '}
-          <a href={PRIVACY_URL} target="_blank" rel="noreferrer">Privacy Policy</a>
+          <a href={TERMS_URL} target="_blank" rel="noreferrer">{t('terms')}</a> ·{' '}
+          <a href={PRIVACY_URL} target="_blank" rel="noreferrer">{t('privacy')}</a>
         </p>
-        <button type="button" className="terms-gate__button" onClick={accept}>Agree and continue</button>
-        <p className="terms-gate__small">You can reread these any time at myaielia.com.</p>
+        <button type="button" className="terms-gate__button" onClick={accept}>{t('agree')}</button>
+        <p className="terms-gate__small">{t('reread')}</p>
       </div>
     </div>
   )
