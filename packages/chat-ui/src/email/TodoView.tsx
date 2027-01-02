@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { useEffect, useRef } from 'react'
 import { ConfirmBar } from './PhoneParts'
 import { RowMenu } from '../shared-ui/RowMenu'
@@ -51,18 +52,18 @@ export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, o
   return (
     <div className="email-todo" ref={root} tabIndex={-1}>
       {followDays !== undefined && onFollowDays && (
-        <label className="email-todo__follow">Bring back unanswered mail after
-          <select aria-label="Bring back unanswered mail after" value={String(followDays)} onChange={(e) => onFollowDays(e.target.value === 'off' ? 'off' : Number(e.target.value))}>
-            {FOLLOW_UP_DAYS.map((d) => <option key={d} value={d}>{d} days</option>)}
-            <option value="off">Off</option>
+        <label className="email-todo__follow">{t('bringBackUnansweredMailAfter')}
+          <select aria-label={t('bringBackUnansweredMailAfter')} value={String(followDays)} onChange={(e) => onFollowDays(e.target.value === 'off' ? 'off' : Number(e.target.value))}>
+            {FOLLOW_UP_DAYS.map((d) => <option key={d} value={d}>{t('days', { d })}</option>)}
+            <option value="off">{t('off')}</option>
           </select>
         </label>
       )}
       {items.length > 0 && (
-        <ExportMenu className="email-todo__save" text="Save the list" choices={TEXT_CHOICES}
+        <ExportMenu className="email-todo__save" text={t('saveTheList')} choices={TEXT_CHOICES}
           onExport={(format) => void exportText(format, todoDocument(groups), { title: 'To do', generator: 'Aielia Email' })} />
       )}
-      {items.length === 0 && <p className="email-todo__empty">Nothing on the list yet. It fills when Aielia has reviewed your mail: choose “Update my To do list” in the chat’s task box.</p>}
+      {items.length === 0 && <p className="email-todo__empty">{t('nothingOnTheListYet')}</p>}
       {items.length > 0 && groups.map((g) => (
         <section
           key={g.group} aria-label={g.label} data-group={g.group}
@@ -101,16 +102,16 @@ function TodoMenu({ item: i, onMove, onNotUrgent, onFollowUp, onNoReply, onTask,
   const then = (run: (i: ScoredTodo) => void, stays = true) => (e: React.SyntheticEvent): void => { e.currentTarget.closest('details')?.removeAttribute('open'); if (stays) onChosen(); run(i) }
   const waiting = i.kind === 'waiting' && !!i.sentAt
   return (
-    <RowMenu label={`Actions for ${i.title}`} title="Actions" summary={<MailIcon name="more" />} base="" className="email-todo__menu" bodyClass="email-todo__items" keepOpen walkFields>
-        <label>Group
-          <select aria-label={`Move ${i.title}`} value={i.group} onChange={(e) => then((x) => onMove?.(x, e.target.value as TodoGroup))(e)}>
+    <RowMenu label={t('actionsFor', { title: i.title })} title={t('actions')} summary={<MailIcon name="more" />} base="" className="email-todo__menu" bodyClass="email-todo__items" keepOpen walkFields>
+        <label>{t('group')}
+          <select aria-label={t('move2', { title: i.title })} value={i.group} onChange={(e) => then((x) => onMove?.(x, e.target.value as TodoGroup))(e)}>
             {(Object.keys(TODO_GROUP_LABEL) as TodoGroup[]).map((k) => <option key={k} value={k}>{TODO_GROUP_LABEL[k]}</option>)}
           </select>
         </label>
-        {waiting && onFollowUp && <button type="button" className="email-todo__follow-up" aria-label={`Draft a follow-up: ${i.title}`} onClick={then(onFollowUp, false)}>Draft follow-up</button>}
-        {waiting && onNoReply && <button type="button" aria-label={`No reply needed: ${i.title}`} onClick={then(onNoReply)}>No reply needed</button>}
-        {!waiting && i.group !== 'can_wait' && <button type="button" aria-label={`Not urgent: ${i.title}`} onClick={then((x) => onNotUrgent?.(x))}>Not urgent</button>}
-        {onTask && <button type="button" aria-label={`Turn into a task: ${i.title}`} onClick={then(onTask, false)}>Turn into a task</button>}
+        {waiting && onFollowUp && <button type="button" className="email-todo__follow-up" aria-label={t('draftAFollowUp', { title: i.title })} onClick={then(onFollowUp, false)}>{t('draftFollowUp')}</button>}
+        {waiting && onNoReply && <button type="button" aria-label={t('noReplyNeeded2', { title: i.title })} onClick={then(onNoReply)}>{t('noReplyNeeded')}</button>}
+        {!waiting && i.group !== 'can_wait' && <button type="button" aria-label={t('notUrgent2', { title: i.title })} onClick={then((x) => onNotUrgent?.(x))}>{t('notUrgent')}</button>}
+        {onTask && <button type="button" aria-label={t('turnIntoATask2', { title: i.title })} onClick={then(onTask, false)}>{t('turnIntoATask')}</button>}
     </RowMenu>
   )
 }

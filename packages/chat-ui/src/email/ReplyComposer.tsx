@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { useEffect, useRef, useState } from 'react'
 import { EmailSendError, MAYBE_SENT_WARNING, acceptDraftEdit, rejectDraftEdit, type EmailReplyDraft, type SendCoordinator, type StagedSend } from '@buildaharness/aielia'
 import type { StagedMessage } from '@buildaharness/runtime/mail'
@@ -79,20 +80,20 @@ export function SendApproval({ staged, note, sending, onApprove, onCancel }: { s
   // The keyboard goes to the panel itself, so it is read out as a question and Escape closes it.
   useEffect(() => { box.current?.focus({ preventScroll: true }); box.current?.scrollIntoView?.({ block: 'nearest' }) }, [staged.id])
   return (
-    <div ref={box} role="alertdialog" aria-label="Approve send" tabIndex={-1} className="reply__approval">
-      <h3>Send this message?</h3>
+    <div ref={box} role="alertdialog" aria-label={t('approveSend')} tabIndex={-1} className="reply__approval">
+      <h3>{t('sendThisMessage')}</h3>
       {note && <p className="reply__note">{note}</p>}
       <dl>
-        <dt>To</dt><dd>{list(m.to)}</dd>
-        {m.cc.length > 0 && <><dt>Cc</dt><dd>{list(m.cc)}</dd></>}
-        {m.bcc.length > 0 && <><dt>Bcc</dt><dd>{list(m.bcc)}</dd></>}
-        <dt>Subject</dt><dd>{m.subject}</dd>
+        <dt>{t('to2')}</dt><dd>{list(m.to)}</dd>
+        {m.cc.length > 0 && <><dt>{t('cc2')}</dt><dd>{list(m.cc)}</dd></>}
+        {m.bcc.length > 0 && <><dt>{t('bcc')}</dt><dd>{list(m.bcc)}</dd></>}
+        <dt>{t('subject')}</dt><dd>{m.subject}</dd>
       </dl>
       <pre className="reply__text">{m.textBody}</pre>
-      {staged.warnings.map((w) => <p key={w} role="alert" className="reply__warn">Warning: {w}</p>)}
+      {staged.warnings.map((w) => <p key={w} role="alert" className="reply__warn">{t('warning', { w })}</p>)}
       <div className="reply__actions">
-        <button type="button" className="reply__primary" onClick={onApprove} disabled={sending}>{sending ? 'Sending…' : 'Send'}</button>
-        <button type="button" onClick={onCancel} disabled={sending}>Back to editing</button>
+        <button type="button" className="reply__primary" onClick={onApprove} disabled={sending}>{sending ? t('sending') : t('send')}</button>
+        <button type="button" onClick={onCancel} disabled={sending}>{t('backToEditing')}</button>
       </div>
     </div>
   )
@@ -139,7 +140,7 @@ export function ReplyComposer({ initial, coordinator, onSaveDraft, note, fullScr
     let m: StagedMessage
     try {
       m = message()
-      if (m.to.length === 0) throw new Error('A message needs at least one To recipient.')
+      if (m.to.length === 0) throw new Error(t('aMessageNeedsAtLeast'))
     } catch (e) { setError((e as Error).message); return }
     setError(null)
     await deliver(going(m, 'save'), () => onSaveDraft!(m), () => undefined)
@@ -175,34 +176,34 @@ export function ReplyComposer({ initial, coordinator, onSaveDraft, note, fullScr
     <label className="reply__field"><span>{label}</span> <input value={draft[key] ?? ''} readOnly={busy} {...(key === 'toText' && toFirst ? { 'data-autofocus': true } : {})} onChange={(e) => change({ ...draft, [key]: e.target.value })} /></label>
   )
   return (
-    <section ref={section} tabIndex={-1} aria-label={draft.forwarding ? 'Forward' : fresh ? 'New message' : 'Reply'} className={`reply${fullScreen ? ' reply--full' : ''}`} onKeyDown={keys}>
-      <header className="reply__head"><strong>{draft.forwarding ? 'Forward' : fresh ? 'New message' : draft.subject}</strong>{onClose && <button type="button" className="email__iconbtn" aria-label={fresh ? 'Close message' : 'Close reply'} title="Close" onClick={onClose}>×</button>}</header>
-      {fresh ? field('To', 'toText') : <p className="reply__to"><span>To</span> {draft.to.map((a) => a.address).join(', ')}</p>}
+    <section ref={section} tabIndex={-1} aria-label={draft.forwarding ? t('forward') : fresh ? t('newMessage') : t('reply')} className={`reply${fullScreen ? ' reply--full' : ''}`} onKeyDown={keys}>
+      <header className="reply__head"><strong>{draft.forwarding ? t('forward') : fresh ? t('newMessage') : draft.subject}</strong>{onClose && <button type="button" className="email__iconbtn" aria-label={fresh ? t('closeMessage') : t('closeReply')} title={t('close')} onClick={onClose}>×</button>}</header>
+      {fresh ? field('To', 'toText') : <p className="reply__to"><span>{t('to2')}</span> {draft.to.map((a) => a.address).join(', ')}</p>}
       <div className="reply__copies">{field('Cc', 'cc')}{field('Bcc', 'bcc')}</div>
-      {fresh && <label className="reply__field"><span>Subject</span> <input value={draft.subject} readOnly={busy} onChange={(e) => change({ ...draft, subject: e.target.value })} /></label>}
-      <textarea aria-label={fresh ? 'Message text' : 'Reply text'} {...(toFirst ? {} : { 'data-autofocus': true })} value={draft.body} readOnly={busy} onChange={(e) => change({ ...draft, body: e.target.value, savedAs: undefined })} rows={fullScreen ? 16 : 5} />
+      {fresh && <label className="reply__field"><span>{t('subject')}</span> <input value={draft.subject} readOnly={busy} onChange={(e) => change({ ...draft, subject: e.target.value })} /></label>}
+      <textarea aria-label={fresh ? t('messageText') : t('replyText')} {...(toFirst ? {} : { 'data-autofocus': true })} value={draft.body} readOnly={busy} onChange={(e) => change({ ...draft, body: e.target.value, savedAs: undefined })} rows={fullScreen ? 16 : 5} />
       {pending.length > 0 && (
-        <ul aria-label="Suggestions" className="reply__suggestions">
+        <ul aria-label={t('suggestions')} className="reply__suggestions">
           {pending.map((s) => (
             <li key={s.id} data-suggestion={s.id}>
               <del>{s.span.quote}</del> <ins>{s.replacement || '(removed)'}</ins>
               <span className="reply__reason">{s.reason}</span>
               <span className="reply__choose">
-                <button type="button" className="reply__accept" disabled={busy} onClick={() => act(acceptDraftEdit(draft as EmailReplyDraft, s.id))}>Accept</button>
-                <button type="button" disabled={busy} onClick={() => act(rejectDraftEdit(draft as EmailReplyDraft, s.id))}>Reject</button>
+                <button type="button" className="reply__accept" disabled={busy} onClick={() => act(acceptDraftEdit(draft as EmailReplyDraft, s.id))}>{t('accept')}</button>
+                <button type="button" disabled={busy} onClick={() => act(rejectDraftEdit(draft as EmailReplyDraft, s.id))}>{t('reject')}</button>
               </span>
             </li>
           ))}
         </ul>
       )}
       {shownError && <p role="alert" className="reply__error">{shownError}</p>}
-      {busy && <p role="status" className="reply__note">{out?.how === 'save' ? 'Saving to Drafts…' : 'Sending…'}</p>}
+      {busy && <p role="status" className="reply__note">{out?.how === 'save' ? t('savingToDrafts') : t('sending')}</p>}
       {note && !staged && <p className="reply__note">{note}</p>}
       <div className="reply__actions">
-        {onDiscard && <button type="button" className="reply__discard" onClick={onDiscard} disabled={busy}>Discard</button>}
+        {onDiscard && <button type="button" className="reply__discard" onClick={onDiscard} disabled={busy}>{t('discard')}</button>}
         {coordinator
-          ? <button ref={reviewButton} type="button" className="reply__primary" onClick={() => void review()} disabled={staged !== null || busy}>Review and send</button>
-          : <button type="button" className="reply__primary" onClick={() => void save()} disabled={busy}>Save to Drafts</button>}
+          ? <button ref={reviewButton} type="button" className="reply__primary" onClick={() => void review()} disabled={staged !== null || busy}>{t('reviewAndSend')}</button>
+          : <button type="button" className="reply__primary" onClick={() => void save()} disabled={busy}>{t('saveToDrafts')}</button>}
       </div>
       {staged && coordinator && <SendApproval staged={staged} sending={busy} {...(note ? { note } : {})} onApprove={() => void approve()} onCancel={unstage} />}
     </section>

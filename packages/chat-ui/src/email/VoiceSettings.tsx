@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { useEffect, useState } from 'react'
 import { RECIPIENT_KINDS, VOICE_FIELDS, editVoice, emptyVoiceProfile, loadVoiceProfile, saveVoiceProfile, type DerivedVoice, type RecipientKind, type VoiceField, type VoiceProfile } from '@buildaharness/runtime/mail'
 import { localStorageSettings } from './email-settings-store'
@@ -54,14 +55,14 @@ export function VoiceSettings({ accountId, onLearn }: Props): React.JSX.Element 
         }, { ...now, ...(r.profile.derivedAt ? { derivedAt: r.profile.derivedAt } : {}) }))
         setKept(at, 'learned', (n: number) => n + 1, () => 0)
       }
-      setNote(r.status !== 'derived' ? r.reason ?? 'Nothing could be learned.' : r.filled.length ? 'Filled from your sent mail. Change anything that is not right.' : 'Nothing new to add.')
+      setNote(r.status !== 'derived' ? r.reason ?? t('nothingCouldBeLearned') : r.filled.length ? t('filledFromYourSentMail') : t('nothingNewToAdd'))
     } catch (e) {
       setNote(e instanceof Error ? e.message : String(e))
     } finally { setBusy(false) }
   }
   return (
     <div className="voice-settings">
-      <p className="voice-settings__note">Reply drafts follow this. What you write here is never changed by Aielia.</p>
+      <p className="voice-settings__note">{t('replyDraftsFollowThisWhat')}</p>
       {RECIPIENT_KINDS.map((kind) => (
         <fieldset key={`${kind}:${version}`}>
           <legend>{KIND_LABEL[kind]}</legend>
@@ -73,7 +74,7 @@ export function VoiceSettings({ accountId, onLearn }: Props): React.JSX.Element 
           ))}
         </fieldset>
       ))}
-      {onLearn && <button type="button" disabled={busy} onClick={() => void learn()}>{busy ? 'Reading your sent mail…' : 'Learn from my sent mail'}</button>}
+      {onLearn && <button type="button" disabled={busy} onClick={() => void learn()}>{busy ? t('readingYourSentMail') : t('learnFromMySentMail')}</button>}
       {note && <p role="status">{note}</p>}
     </div>
   )

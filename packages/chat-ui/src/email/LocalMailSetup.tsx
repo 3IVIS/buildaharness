@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { useCallback, useEffect, useState } from 'react'
 import { recentInboxCounts, type LocalDiscovery, type LocalMailSource } from '@buildaharness/aielia'
 import { monitorLog } from './monitor'
@@ -73,30 +74,30 @@ export function LocalMailSetup({ source, listAccountNames, openFullDiskAccessSet
   }
 
   return (
-    <section className="local-setup" aria-label="Use the mail on this computer">
-      <h2>Use the mail already on this computer</h2>
-      {phase.kind === 'checking' && <p role="status">Looking for Apple Mail…</p>}
+    <section className="local-setup" aria-label={t('useTheMailOnThis')}>
+      <h2>{t('useTheMailAlreadyOn')}</h2>
+      {phase.kind === 'checking' && <p role="status">{t('lookingForAppleMail')}</p>}
       {phase.kind === 'ready' && (
         <>
-          <p>Aielia found these accounts in Apple Mail. It reads what Mail has already downloaded, so you do not sign in again. Reading is read-only and nothing is sent anywhere to do it.</p>
+          <p>{t('aieliaFoundTheseAccountsIn')}</p>
           <ul className="local-setup__accounts">
             {[...phase.d.accounts].sort((x, y) => (recent.get(y.id) ?? 0) - (recent.get(x.id) ?? 0)).map((a, i) => (
               <li key={`${a.scheme}:${a.id}`}>
                 <label>
                   <input type="checkbox" checked={picked.has(a.id)} onChange={(e) => { const n = new Set(picked); if (e.target.checked) n.add(a.id); else n.delete(a.id); setPicked(n) }} />
-                  {' '}{names.get(a.id) ?? (a.scheme === 'local' ? 'On this computer' : `Account ${i + 1}`)}
-                  <span className="local-setup__count"> {(recent.get(a.id) ?? 0) > 0 ? `${recent.get(a.id)} new in the last 30 days · ` : 'nothing in the last 30 days · '}{a.messages.toLocaleString()} messages in all</span>
+                  {' '}{names.get(a.id) ?? (a.scheme === 'local' ? t('onThisComputer') : t('account', { number: i + 1 }))}
+                  <span className="local-setup__count"> {(recent.get(a.id) ?? 0) > 0 ? t('newInTheLast30', { recent: recent.get(a.id)! }) : 'nothing in the last 30 days · '}{t('messagesInAll', { messages: a.messages.toLocaleString() })}</span>
                 </label>
               </li>
             ))}
           </ul>
-          {listAccountNames && names.size === 0 && <p><button type="button" onClick={() => void showNames()}>Show account names</button> <span className="local-setup__note">This asks Mail for its account names, and macOS will ask you to allow it.</span></p>}
-          {namesError && <p role="alert">Could not get the names: {namesError}</p>}
-          <p className="local-setup__note">Aielia never reads an account&apos;s text with the AI until you switch that on for the account, with the &quot;Let Aielia read this mail&quot; button on the mailbox or in Email settings. Moving, flagging and saving drafts go through Mail itself and ask for one more permission the first time. Sending is always done by you in Mail.</p>
+          {listAccountNames && names.size === 0 && <p><button type="button" onClick={() => void showNames()}>{t('showAccountNames')}</button> <span className="local-setup__note">{t('thisAsksMailForIts')}</span></p>}
+          {namesError && <p role="alert">{t('couldNotGetTheNames', { namesError })}</p>}
+          <p className="local-setup__note">{t('aieliaNeverReadsAnAccounts')}</p>
           <p>
-            <button type="button" className="reply__primary" disabled={picked.size === 0} onClick={() => onUse([...picked], Object.fromEntries(phase.d.accounts.map((a, i) => [a.id, `${names.get(a.id) ?? (a.scheme === 'local' ? 'On this computer' : `Account ${i + 1}`)} · ${recent.get(a.id) ?? 0} recent`])))}>Use these accounts</button>
-            {' '}<button type="button" onClick={onSignIn}>Sign in to an account instead</button>
-            {' '}<button type="button" onClick={onCancel}>Back</button>
+            <button type="button" className="reply__primary" disabled={picked.size === 0} onClick={() => onUse([...picked], Object.fromEntries(phase.d.accounts.map((a, i) => [a.id, `${names.get(a.id) ?? (a.scheme === 'local' ? 'On this computer' : `Account ${i + 1}`)} · ${recent.get(a.id) ?? 0} recent`])))}>{t('useTheseAccounts')}</button>
+            {' '}<button type="button" onClick={onSignIn}>{t('signInToAnAccount')}</button>
+            {' '}<button type="button" onClick={onCancel}>{t('back')}</button>
           </p>
         </>
       )}
@@ -108,20 +109,20 @@ export function LocalMailSetup({ source, listAccountNames, openFullDiskAccessSet
             <p>{s.body}</p>
             {phase.reason === 'permission_denied' && (
               <ol className="local-setup__steps">
-                <li>Open System Settings, Privacy &amp; Security, Full Disk Access.</li>
-                <li>Switch on <strong>{appName}</strong>. If it is not in the list, press the + button, or use Show in Finder and drag it into the list.</li>
-                <li>macOS applies the permission only when an app starts, so restart {appName}, open Email and press Connect again.</li>
+                <li>{t('openSystemSettingsPrivacySecurity')}</li>
+                <li>{t('switchOn')}{' '}<strong>{appName}</strong>{t('ifItIsNotIn')}</li>
+                <li>{t('macosAppliesThePermissionOnly', { appName })}</li>
               </ol>
             )}
             <div className="local-setup__actions">
-              {phase.reason === 'permission_denied' && openFullDiskAccessSettings && <button type="button" className="reply__primary" onClick={openFullDiskAccessSettings}>Open System Settings</button>}
-              {phase.reason === 'permission_denied' && revealApp && <button type="button" onClick={revealApp}>Show {appName} in Finder</button>}
-              {phase.reason === 'permission_denied' && restartApp && <button type="button" onClick={restartApp}>Restart {appName}</button>}
-              {(phase.reason === 'permission_denied' || phase.reason === 'not_found') && <button type="button" onClick={() => void check()}>Check again</button>}
+              {phase.reason === 'permission_denied' && openFullDiskAccessSettings && <button type="button" className="reply__primary" onClick={openFullDiskAccessSettings}>{t('openSystemSettings')}</button>}
+              {phase.reason === 'permission_denied' && revealApp && <button type="button" onClick={revealApp}>{t('showInFinder', { appName })}</button>}
+              {phase.reason === 'permission_denied' && restartApp && <button type="button" onClick={restartApp}>{t('restart', { appName })}</button>}
+              {(phase.reason === 'permission_denied' || phase.reason === 'not_found') && <button type="button" onClick={() => void check()}>{t('checkAgain')}</button>}
             </div>
             <div className="local-setup__actions local-setup__actions--quiet">
-              <button type="button" onClick={onSignIn}>Sign in to an account instead</button>
-              <button type="button" onClick={onCancel}>Back</button>
+              <button type="button" onClick={onSignIn}>{t('signInToAnAccount')}</button>
+              <button type="button" onClick={onCancel}>{t('back')}</button>
             </div>
           </div>
         )

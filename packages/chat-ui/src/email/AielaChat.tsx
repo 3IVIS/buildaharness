@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { useEffect, useRef, useState } from 'react'
 import { MailIcon } from './mail-ui'
 import { RowMenu } from '../shared-ui/RowMenu'
@@ -34,9 +35,9 @@ function Cited({ cited, onOpen }: { cited: NonNullable<AielaChatLine['cited']>; 
   const [all, setAll] = useState(false)
   const shown = all ? cited : cited.slice(0, CITED_SHOWN)
   return (
-    <ul className="achat__cited" aria-label="Mail this answer used">
+    <ul className="achat__cited" aria-label={t('mailThisAnswerUsed')}>
       {shown.map((c) => <li key={c.threadId}><button type="button" onClick={() => onOpen?.(c.threadId)}>{c.subject || '(no subject)'}</button></li>)}
-      {shown.length < cited.length && <li><button type="button" onClick={() => setAll(true)}>{cited.length - shown.length} more</button></li>}
+      {shown.length < cited.length && <li><button type="button" onClick={() => setAll(true)}>{cited.length - shown.length}{' '}{t('more')}</button></li>}
     </ul>
   )
 }
@@ -114,7 +115,7 @@ export function useAielaChat(p: Props): Omit<ChatPaneProps, 'shown' | 'onClose'>
   const toolbar = (
     <>
       {p.tasks && (
-        <div className="achat__tasks" role="group" aria-label="Tasks" title="Ask Aielia to do something with this mailbox. Everything here reads: nothing is moved, saved to Mail or sent.">
+        <div className="achat__tasks" role="group" aria-label={t('tasks')} title={t('askAieliaToDoSomething')}>
           {p.tasks.period && (
             <label className="achat__period">
               <span>{p.tasks.period.label}</span>
@@ -124,7 +125,7 @@ export function useAielaChat(p: Props): Omit<ChatPaneProps, 'shown' | 'onClose'>
             </label>
           )}
           {/* Buttons, not a list to choose from: a closed list changes its value on an arrow key, and a task here starts paid model work. */}
-          <RowMenu over lazy className="menu-pick" label="Aielia task" summary={p.tasks.groups.flatMap((g) => g.options).find((o) => o.value === p.tasks?.chosen)?.label ?? 'Ask or do…'} disabled={p.busy}>
+          <RowMenu over lazy className="menu-pick" label={t('aieliaTask')} summary={p.tasks.groups.flatMap((g) => g.options).find((o) => o.value === p.tasks?.chosen)?.label ?? t('askOrDo')} disabled={p.busy}>
             {p.tasks.groups.map((g) => (
               <div key={g.label} role="group" aria-label={g.label}>
                 <span className="menu-pick__heading" aria-hidden="true">{g.label}</span>
@@ -135,14 +136,14 @@ export function useAielaChat(p: Props): Omit<ChatPaneProps, 'shown' | 'onClose'>
         </div>
       )}
       {!p.tasks && p.tasksOff && (
-        <div className="achat__tasks" role="group" aria-label="Tasks">
-          <button type="button" disabled>Ask or do…</button>
+        <div className="achat__tasks" role="group" aria-label={t('tasks')}>
+          <button type="button" disabled>{t('askOrDo')}</button>
           <p>{p.tasksOff.why}</p>
           {p.tasksOff.action}
         </div>
       )}
       {p.about && (
-        <p className="achat__about"><span>About: {p.about.label}</span><button type="button" className="email__iconbtn" aria-label="Ask without this message" title="Ask without this message" onClick={p.about.onRemove}>×</button></p>
+        <p className="achat__about"><span>{t('about', { label: p.about.label })}</span><button type="button" className="email__iconbtn" aria-label={t('askWithoutThisMessage')} title={t('askWithoutThisMessage')} onClick={p.about.onRemove}>×</button></p>
       )}
     </>
   )
@@ -156,9 +157,9 @@ export function useAielaChat(p: Props): Omit<ChatPaneProps, 'shown' | 'onClose'>
     empty: (
         <div className="achat__empty">
           <span className="achat__emptyicon" aria-hidden="true"><MailIcon name="sparkle" size={22} /></span>
-          <p>{p.emptyText ?? 'Ask about your mail, or have Aielia sort and draft for you.'}</p>
+          <p>{p.emptyText ?? t('askAboutYourMailOr')}</p>
           {p.suggestions && p.suggestions.length > 0 && (
-            <ul className="achat__chips" aria-label="Things to ask">
+            <ul className="achat__chips" aria-label={t('thingsToAsk')}>
               {p.suggestions.map((s) => <li key={s}><button type="button" onClick={() => p.onSend(s)} disabled={p.busy}>{s}</button></li>)}
             </ul>
           )}

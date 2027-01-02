@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { useEffect, useRef, useState } from 'react'
 import { ConnectionSettings } from '../shared-ui/ConnectionSettings'
 import { DialogProvider } from '../shared-ui/dialogs'
@@ -29,34 +30,34 @@ export function FirstRun({ state, onConnectAccount, onSaveConnection, onSample }
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [step])
   return (
-    <SetupScreen title="Email" className="email-firstrun">
+    <SetupScreen title={t('email')} className="email-firstrun">
       {step === 'account' && !onConnectAccount && (
-        <section aria-label="Connect your mail">
-          <h2 ref={heading} tabIndex={-1}>Your own mail needs the desktop app</h2>
-          <p className="write__muted">A web page cannot reach your mail server, so this web version only shows a sample mailbox. The Aielia desktop app reads the mail you already have in Apple Mail, or signs in to your provider with an app password.</p>
-          <p><a className="email-firstrun__download" href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer">Get the desktop app</a></p>
+        <section aria-label={t('connectYourMail')}>
+          <h2 ref={heading} tabIndex={-1}>{t('yourOwnMailNeedsThe')}</h2>
+          <p className="write__muted">{t('aWebPageCannotReach')}</p>
+          <p><a className="email-firstrun__download" href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer">{t('getTheDesktopApp')}</a></p>
         </section>
       )}
       {step === 'account' && onConnectAccount && (
-        <section aria-label="Connect your mail">
-          <p className="write__muted" aria-label="Step">Step 1 of 2</p>
-          <h2 ref={heading} tabIndex={-1}>Connect your mail</h2>
-          <p className="write__muted">Aielia reads and sorts your mail only after you sign in, and only while its switch for this account is on. Your mail stays in this browser.</p>
+        <section aria-label={t('connectYourMail')}>
+          <p className="write__muted" aria-label={t('step')}>{t('step1Of2')}</p>
+          <h2 ref={heading} tabIndex={-1}>{t('connectYourMail')}</h2>
+          <p className="write__muted">{t('aieliaReadsAndSortsYour')}</p>
           <div className="email-firstrun__providers">
-            <button type="button" onClick={() => onConnectAccount('gmail')}>Connect Gmail</button>
-            <button type="button" onClick={() => onConnectAccount('graph')}>Connect Outlook</button>
+            <button type="button" onClick={() => onConnectAccount('gmail')}>{t('connectGmail')}</button>
+            <button type="button" onClick={() => onConnectAccount('graph')}>{t('connectOutlook')}</button>
           </div>
         </section>
       )}
-      {step === 'ai' && <p className="write__muted" aria-label="Step">Step 2 of 2</p>}
+      {step === 'ai' && <p className="write__muted" aria-label={t('step')}>{t('step2Of2')}</p>}
       {step === 'ai' && (
-        <section aria-label="Connect your AI">
-          <h2 ref={heading} tabIndex={-1}>Connect your AI</h2>
-          <p className="write__muted">Aielia has no account of its own. Add a key from a model provider; the key stays in this browser and is separate from Chat and Write.</p>
+        <section aria-label={t('connectYourAi')}>
+          <h2 ref={heading} tabIndex={-1}>{t('connectYourAi')}</h2>
+          <p className="write__muted">{t('aieliaHasNoAccountOf')}</p>
           <DialogProvider><ConnectionSettings value={draft} onSave={onSaveConnection} showWeb={false} /></DialogProvider>
         </section>
       )}
-      <button type="button" className="write__link" onClick={onSample}>{step === 'account' && !onConnectAccount ? 'Back to the sample mailbox' : 'Look around a sample mailbox first'}</button>
+      <button type="button" className="write__link" onClick={onSample}>{step === 'account' && !onConnectAccount ? t('backToTheSampleMailbox') : t('lookAroundASampleMailbox')}</button>
     </SetupScreen>
   )
 }

@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { useState } from 'react'
 import { IMAP_PRESETS, ImapSignInError, type ImapSignInInput, type ImapSuggestion } from '@buildaharness/aielia'
 import { monitorLog } from './monitor'
@@ -60,22 +61,22 @@ export function ImapSignInForm({ onSubmit, onCancel, loadSuggestions }: Props): 
   }
 
   return (
-    <section className="local-setup" aria-label="Sign in with an app password">
-      <h2>Sign in with an app password</h2>
-      <p className="local-setup__note">Most providers need an app password, made in your account&apos;s security settings, not your normal password. It is kept in this computer&apos;s keychain and never shown again.</p>
+    <section className="local-setup" aria-label={t('signInWithAnApp')}>
+      <h2>{t('signInWithAnApp')}</h2>
+      <p className="local-setup__note">{t('mostProvidersNeedAnApp')}</p>
       {loadSuggestions && (
         <div className="connect-group">
-          <p><button type="button" onClick={() => void askMail()} disabled={busy}>Fill in from an account in Apple Mail</button></p>
-          <p className="local-setup__note">Takes the address and server names from Mail. Mail does not share passwords, so you still type the app password.</p>
-          {suggestError && <p role="alert">Could not ask Mail: {suggestError}</p>}
+          <p><button type="button" onClick={() => void askMail()} disabled={busy}>{t('fillInFromAnAccount')}</button></p>
+          <p className="local-setup__note">{t('takesTheAddressAndServer')}</p>
+          {suggestError && <p role="alert">{t('couldNotAskMail', { suggestError })}</p>}
           {suggestions && (
-            <ul className="connect-list" aria-label="Accounts in Apple Mail">
-              {suggestions.length === 0 && <li className="connect-row"><p className="connect-row__detail">Mail has no accounts.</p></li>}
+            <ul className="connect-list" aria-label={t('accountsInAppleMail')}>
+              {suggestions.length === 0 && <li className="connect-row"><p className="connect-row__detail">{t('mailHasNoAccounts')}</p></li>}
               {suggestions.map((g) => (
                 <li key={g.accountId} className={`connect-row${g.supported ? '' : ' is-disabled'}`}>
                   <div className="connect-row__text">
                     <button type="button" className="connect-row__title" disabled={!g.supported} onClick={() => fill(g)}>{g.label}{g.address && g.address !== g.label ? ` (${g.address})` : ''}</button>
-                    <p className="connect-row__detail">{g.supported ? `Server ${g.imapHost}` : g.reason}</p>
+                    <p className="connect-row__detail">{g.supported ? t('server', { imapHost: g.imapHost }) : g.reason}</p>
                   </div>
                 </li>
               ))}
@@ -84,37 +85,37 @@ export function ImapSignInForm({ onSubmit, onCancel, loadSuggestions }: Props): 
         </div>
       )}
       <form onSubmit={(e) => { e.preventDefault(); void submit() }} className="local-setup__form">
-        <label>Mail provider{' '}
+        <label>{t('mailProvider')}{' '}
           <select value={preset} onChange={(e) => setPreset(e.target.value)} disabled={busy}>
             {IMAP_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}{p.status === 'untested' ? ' (not yet tried)' : ''}</option>)}
-            <option value={OTHER}>Another server</option>
+            <option value={OTHER}>{t('anotherServer')}</option>
           </select>
         </label>
         {typed && (
           <>
-            <label>Incoming server (IMAP){' '}<input value={imapHost} onChange={(e) => setImapHost(e.target.value)} placeholder="imap.example.com" disabled={busy} autoCapitalize="off" spellCheck={false} /></label>
-            <label>Outgoing server (SMTP){' '}<input value={smtpHost} onChange={(e) => setSmtpHost(e.target.value)} placeholder="smtp.example.com (optional)" disabled={busy} autoCapitalize="off" spellCheck={false} /></label>
-            <p className="local-setup__note">Only servers that use the secure ports (993 and 465) work.</p>
+            <label>{t('incomingServerImap')}{' '}<input value={imapHost} onChange={(e) => setImapHost(e.target.value)} placeholder="imap.example.com" disabled={busy} autoCapitalize="off" spellCheck={false} /></label>
+            <label>{t('outgoingServerSmtp')}{' '}<input value={smtpHost} onChange={(e) => setSmtpHost(e.target.value)} placeholder="smtp.example.com (optional)" disabled={busy} autoCapitalize="off" spellCheck={false} /></label>
+            <p className="local-setup__note">{t('onlyServersThatUseThe')}</p>
           </>
         )}
-        <label>Email address{' '}<input type="email" value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="username" disabled={busy} /></label>
-        {user && <label>User name{' '}<input value={user} onChange={(e) => setUser(e.target.value)} disabled={busy} autoCapitalize="off" spellCheck={false} /></label>}
-        <label>App password{' '}<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" disabled={busy} /></label>
-        <label>Read the last{' '}
+        <label>{t('emailAddress')}{' '}<input type="email" value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="username" disabled={busy} /></label>
+        {user && <label>{t('userName')}{' '}<input value={user} onChange={(e) => setUser(e.target.value)} disabled={busy} autoCapitalize="off" spellCheck={false} /></label>}
+        <label>{t('appPassword')}{' '}<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" disabled={busy} /></label>
+        <label>{t('readTheLast')}{' '}
           <select value={days} onChange={(e) => setDays(Number(e.target.value) as 7 | 30 | 90 | 365)} disabled={busy}>
-            <option value={7}>7 days</option><option value={30}>30 days</option><option value={90}>90 days</option><option value={365}>year</option>
+            <option value={7}>{t('n7Days')}</option><option value={30}>{t('n30Days')}</option><option value={90}>{t('n90Days')}</option><option value={365}>{t('year')}</option>
           </select>
         </label>
         {error && <p role="alert">{error}</p>}
-        {busy && <p role="status">Signing in and reading your folders…</p>}
+        {busy && <p role="status">{t('signingInAndReadingYour')}</p>}
         <p>
-          <button type="submit" className="reply__primary" disabled={busy || !address || !password}>Test and connect</button>
-          {' '}<button type="button" onClick={onCancel} disabled={busy}>Back</button>
+          <button type="submit" className="reply__primary" disabled={busy || !address || !password}>{t('testAndConnect')}</button>
+          {' '}<button type="button" onClick={onCancel} disabled={busy}>{t('back')}</button>
         </p>
       </form>
-      <p className="local-setup__note">Only mail from the period you choose is downloaded, and only the start of each message (not large attachments) until you open it. Older mail is never fetched, so it stays light on your network data.</p>
-      <p className="local-setup__note">None of this account&apos;s text goes to the AI until you allow it, with the &quot;Let Aielia read this mail&quot; button on the mailbox or in Email settings.</p>
-      <p className="local-setup__note">Aielia can show and move your mail. Sending and permanent deleting are switched off for this account until you turn them on in Settings.</p>
+      <p className="local-setup__note">{t('onlyMailFromThePeriod')}</p>
+      <p className="local-setup__note">{t('noneOfThisAccountsText')}</p>
+      <p className="local-setup__note">{t('aieliaCanShowAndMove')}</p>
     </section>
   )
 }

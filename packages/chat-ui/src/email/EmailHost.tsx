@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { OPEN_ACCOUNTS_KEY, useEmailSession, type OpenAccounts } from './session'
 import {
@@ -288,7 +289,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     } catch (e) {
       monitorLog('use_accounts_failed', { error: e instanceof Error ? e.message : String(e) })
       const why = e instanceof Error ? e.message : String(e)
-      setNotice(failed ? failed(why) : `Aielia could not read that mail: ${why}`)
+      setNotice(failed ? failed(why) : t('aieliaCouldNotReadThat', { why }))
       return false
     } finally { setBusy(false) }
   }
@@ -367,16 +368,16 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     const say = (text: string | undefined): void => { if (workingToken.current === token) setWorking(text) }
     const name = settingsAccounts.find((a) => a.id === id)?.address ?? 'this account'
     showAccount(id, { reviewWindow: next, windowStatus: 'Saving…' })
-    say(`Saving the review window for ${name}…`)
+    say(t('savingTheReviewWindowFor', { name }))
     await run('setWindow', { id, window: next })
     const key = mailboxKey(id)
     const open = chosen?.active === key
-    if (open) { showAccount(id, { windowStatus: 'Loading mail…' }); say(`Loading mail for ${name}…`) }
+    if (open) { showAccount(id, { windowStatus: 'Loading mail…' }); say(t('loadingMailFor', { name })) }
     await reload(id)
     // A reload that failed leaves the mailbox out of the kept set and says why in the notice; only a loaded one is reported as done.
     const ok = !open || session.loaded.has(key)
     showAccount(id, { windowStatus: ok ? (open ? 'Done.' : 'Saved. Used the next time this account is opened.') : 'Could not load. See the message above.' })
-    say(ok ? (open ? `Done: ${name} now covers ${reviewWindowLabel(next).toLowerCase()}.` : `Saved for ${name}. Used the next time it is opened.`) : `Could not load mail for ${name}.`)
+    say(ok ? (open ? t('doneNowCovers', { name, reviewWindowLabelnext: reviewWindowLabel(next).toLowerCase() }) : t('savedForUsedTheNext', { name })) : t('couldNotLoadMailFor', { name }))
     setTimeout(() => { showAccount(id, { windowStatus: undefined }); say(undefined) }, 6000)
   }
 
@@ -455,13 +456,13 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
 
   const appSwitch = appSwitchHandler('email', { desktop: (target) => (target === 'chat' ? onClose() : onSwitch?.(target)), desktopApp: true })
 
-  if (error) return <div className="write-host email-host write local-setup-page"><div className="local-setup"><h2>Email could not start</h2><p role="alert">Email could not start: {error}</p><div className="local-setup__actions"><button type="button" onClick={onClose}>← Back to chat</button></div></div></div>
-  if (!mailbox) return <AppOpening status={session.restoring ? 'Reading your mail…' : 'Opening Email…'} onBack={onClose}>{notice && <p role="alert">{notice}</p>}</AppOpening>
+  if (error) return <div className="write-host email-host write local-setup-page"><div className="local-setup"><h2>{t('emailCouldNotStart')}</h2><p role="alert">{t('emailCouldNotStart2', { error })}</p><div className="local-setup__actions"><button type="button" onClick={onClose}>{t('backToChat')}</button></div></div></div>
+  if (!mailbox) return <AppOpening status={session.restoring ? t('readingYourMail') : t('openingEmail')} onBack={onClose}>{notice && <p role="alert">{notice}</p>}</AppOpening>
   if (setup && connect === 'chooser') {
     return (
       <div className="write-host email-host write local-setup-page">
         <ConnectChooser saved={saved} appleMailAvailable={kit !== undefined} onPick={(r: ConnectRoute) => { monitorLog('route_picked', { route: r }); setNotice(undefined); setConnect(r === 'imap' ? 'imap' : 'none') }} onOpenSaved={(id) => void openSaved(id)} onCancel={() => { setSetup(false); setConnect('none') }} />
-        {busy && <p role="status">Reading your mail…</p>}
+        {busy && <p role="status">{t('readingYourMail')}</p>}
         {notice && <p role="alert">{notice}</p>}
       </div>
     )
@@ -481,10 +482,10 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
         <LocalMailSetup
           source={kit.source} {...(kit.listAccountNames ? { listAccountNames: kit.listAccountNames } : {})} {...(kit.openFullDiskAccessSettings ? { openFullDiskAccessSettings: kit.openFullDiskAccessSettings } : {})} {...(kit.appName ? { appName: kit.appName } : {})} {...(kit.revealApp ? { revealApp: kit.revealApp } : {})} {...(kit.restartApp ? { restartApp: kit.restartApp } : {})}
           onUse={(ids, labels) => void chooseAccounts(ids, labels).catch((e: unknown) => setNotice(`Those accounts could not be used: ${e instanceof Error ? e.message : String(e)}`))}
-          onSignIn={() => { if (remoteKitState) setConnect('chooser'); else { setSetup(false); setNotice('Signing in to an account is not available in the desktop app yet. Reading the mail Apple Mail already has works without it.') } }}
+          onSignIn={() => { if (remoteKitState) setConnect('chooser'); else { setSetup(false); setNotice(t('signingInToAnAccount')) } }}
           onCancel={() => setSetup(false)}
         />
-        {busy && <p role="status">Reading your mail…</p>}
+        {busy && <p role="status">{t('readingYourMail')}</p>}
         {notice && <p role="alert">{notice}</p>}
       </div>
     )
@@ -498,17 +499,17 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   const headerControls = (
     <>
       {chosen && chosen.ids.length > 1 && (
-        <select className="email-account" aria-label="Mail account" title="Mail account" value={chosen.active} disabled={busy} onChange={(e) => void openAccount(e.target.value)}>
+        <select className="email-account" aria-label={t('mailAccount')} title={t('mailAccount')} value={chosen.active} disabled={busy} onChange={(e) => void openAccount(e.target.value)}>
           {chosen.ids.map((id) => <option key={id} value={id}>{chosen.labels[id] ?? id.slice(0, 8)}</option>)}
         </select>
       )}
-      <button type="button" className="email__iconbtn" aria-label="Email settings" title="Email settings" aria-expanded={showSettings} onClick={toggleSettings}><MailIcon name="settings" /></button>
+      <button type="button" className="email__iconbtn" aria-label={t('emailSettings')} title={t('emailSettings')} aria-expanded={showSettings} onClick={toggleSettings}><MailIcon name="settings" /></button>
     </>
   )
   return (
     <div className="write-host email-host">
-      {notice && <div role="status" className="write-host__notice"><span>{notice}</span><button type="button" className="email__iconbtn" aria-label="Dismiss" title="Dismiss" onClick={() => setNotice(undefined)}>×</button></div>}
-      {chosen && chosen.ids.length > 1 && busy && <p role="status" className="write-host__working">Reading this account…</p>}
+      {notice && <div role="status" className="write-host__notice"><span>{notice}</span><button type="button" className="email__iconbtn" aria-label={t('dismiss')} title={t('dismiss')} onClick={() => setNotice(undefined)}>×</button></div>}
+      {chosen && chosen.ids.length > 1 && busy && <p role="status" className="write-host__working">{t('readingThisAccount')}</p>}
       {working && <p role="status" className="write-host__working">{working}</p>}
       {showSettings && (
         <SettingsSheet onClose={toggleSettings}>

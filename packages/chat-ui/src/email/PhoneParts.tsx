@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { useRef, useState } from 'react'
 import { swipeOutcome, SWIPE_THRESHOLD, type SwipeAction } from '@buildaharness/runtime'
 
@@ -63,7 +64,7 @@ export function ConfirmBar({ text, onUndo }: { text: string; onUndo: () => void 
   return (
     <div className="phone-confirm" role="status">
       <span>{text}</span>
-      <button type="button" onClick={onUndo}>Undo</button>
+      <button type="button" onClick={onUndo}>{t('undo')}</button>
     </div>
   )
 }

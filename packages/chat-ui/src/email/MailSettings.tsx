@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import { SpendCapField } from '../shared-ui/SpendCapField'
 import { getKept, setKept, useKept } from './kept'
@@ -57,62 +58,62 @@ function SettingsBody(p: Props): React.JSX.Element {
   }
   return (
     <div className="email-settings">
-      <h2>Email settings</h2>
+      <h2>{t('emailSettings')}</h2>
       {p.accounts.map((a) => (
-        <fieldset key={a.id} aria-label={`Account ${a.address}`}>
+        <fieldset key={a.id} aria-label={t('account2', { address: a.address })}>
           <legend>{a.address}</legend>
-          <label><input type="checkbox" checked={a.privacy.aieliaMayRead} onChange={(e) => p.onPrivacy(a.id, { ...a.privacy, aieliaMayRead: e.target.checked })} /> Aielia may read this account&apos;s mail</label>
-          {!a.privacy.aieliaMayRead && <p className="email-settings__note">Switched off: no text of this account is sent to the AI.</p>}
+          <label><input type="checkbox" checked={a.privacy.aieliaMayRead} onChange={(e) => p.onPrivacy(a.id, { ...a.privacy, aieliaMayRead: e.target.checked })} />{' '}{t('aieliaMayReadThisAccounts')}</label>
+          {!a.privacy.aieliaMayRead && <p className="email-settings__note">{t('switchedOffNoTextOf')}</p>}
           {a.reviewWindow !== undefined && p.onReviewWindow && (
-            <label>Mail to keep in step and review
-              <select aria-label={`Review window for ${a.address}`} value={String(a.reviewWindow)} onChange={(e) => p.onReviewWindow?.(a.id, e.target.value === 'all' ? 'all' : (Number(e.target.value) as ReviewWindow))}>
+            <label>{t('mailToKeepInStep')}
+              <select aria-label={t('reviewWindowFor', { address: a.address })} value={String(a.reviewWindow)} onChange={(e) => p.onReviewWindow?.(a.id, e.target.value === 'all' ? 'all' : (Number(e.target.value) as ReviewWindow))}>
                 {REVIEW_WINDOWS.map((w) => <option key={String(w)} value={String(w)}>{reviewWindowLabel(w)}</option>)}
               </select>
               {a.windowStatus && <span className="email-settings__status" role="status"> {a.windowStatus}</span>}
             </label>
           )}
-          {(a.reviewWindow === 365 || a.reviewWindow === 'all') && <p className="email-settings__note">A long window means more mail to download and review. Aielia shows an estimate before each catch-up.</p>}
-          <label>Never read these folders (comma separated)
-            <input aria-label={`Excluded folders for ${a.address}`} defaultValue={a.privacy.excludedFolders.join(', ')} onBlur={(e) => p.onPrivacy(a.id, { ...a.privacy, excludedFolders: list(e.target.value) })} />
+          {(a.reviewWindow === 365 || a.reviewWindow === 'all') && <p className="email-settings__note">{t('aLongWindowMeansMore')}</p>}
+          <label>{t('neverReadTheseFoldersComma')}
+            <input aria-label={t('excludedFoldersFor', { address: a.address })} defaultValue={a.privacy.excludedFolders.join(', ')} onBlur={(e) => p.onPrivacy(a.id, { ...a.privacy, excludedFolders: list(e.target.value) })} />
           </label>
-          <label>Never read mail from (addresses, or @domain)
-            <input aria-label={`Excluded senders for ${a.address}`} defaultValue={a.privacy.excludedSenders.join(', ')} onBlur={(e) => p.onPrivacy(a.id, { ...a.privacy, excludedSenders: list(e.target.value) })} />
+          <label>{t('neverReadMailFromAddresses')}
+            <input aria-label={t('excludedSendersFor', { address: a.address })} defaultValue={a.privacy.excludedSenders.join(', ')} onBlur={(e) => p.onPrivacy(a.id, { ...a.privacy, excludedSenders: list(e.target.value) })} />
           </label>
           <details className="voice-fold">
-            <summary>Writing style</summary>
+            <summary>{t('writingStyle')}</summary>
             <VoiceSettings accountId={a.id} />
           </details>
-          <DeleteAll label={`Disconnect ${a.address}`} question={`Remove the sign-in and every stored message of ${a.address} from this device?`} yes="Disconnect" busy={busy}
+          <DeleteAll label={t('disconnect', { address: a.address })} question={t('removeTheSignInAnd', { address: a.address })} yes={t('disconnect2')} busy={busy}
             onDeleteAll={() => void once(`${a.address} could not be disconnected`, async () => setRevoke(await p.onDisconnect(a.id)))} />
         </fieldset>
       ))}
       {revoke && (
         <div role="status" className="email-settings__revoke" tabIndex={-1} ref={done}>
-          <p>Disconnected. The token and the stored mail are gone from this device. The permission you gave still exists at {revoke.revoke.where} until you remove it there.</p>
+          <p>{t('disconnectedTheTokenAndThe', { where: revoke.revoke.where })}</p>
           <p>{revoke.revoke.steps}</p>
           {revoke.revoke.url && <p><a href={revoke.revoke.url} target="_blank" rel="noreferrer noopener">{revoke.revoke.url}</a></p>}
         </div>
       )}
-      <fieldset aria-label="Aielia and spending">
-        <legend>Aielia and spending</legend>
-        {p.offerOrganise && <label><input type="checkbox" checked={p.permissions.organiseWithoutAsking} onChange={(e) => p.onPermissions({ ...p.permissions, organiseWithoutAsking: e.target.checked })} /> File and label mail without asking (each change is logged and can be undone)</label>}
-        {p.offerFactsCheck && <label><input type="checkbox" checked={p.permissions.checkDraftFacts !== false} onChange={(e) => p.onPermissions({ ...p.permissions, checkDraftFacts: e.target.checked })} /> Check the facts of reply drafts against the thread (extra AI calls)</label>}
-        <p className="email-settings__note">Sending a message always needs your approval.</p>
-        {p.spentUsd !== undefined && <p className="email-settings__note">Spent on mail so far: ${p.spentUsd.toFixed(2)}</p>}
-        <SpendCapField label="Spending cap in dollars (empty means none)" app="email" capUsd={p.permissions.spendCapUsd} onCap={(spendCapUsd) => {
+      <fieldset aria-label={t('aieliaAndSpending')}>
+        <legend>{t('aieliaAndSpending')}</legend>
+        {p.offerOrganise && <label><input type="checkbox" checked={p.permissions.organiseWithoutAsking} onChange={(e) => p.onPermissions({ ...p.permissions, organiseWithoutAsking: e.target.checked })} />{' '}{t('fileAndLabelMailWithout')}</label>}
+        {p.offerFactsCheck && <label><input type="checkbox" checked={p.permissions.checkDraftFacts !== false} onChange={(e) => p.onPermissions({ ...p.permissions, checkDraftFacts: e.target.checked })} />{' '}{t('checkTheFactsOfReply')}</label>}
+        <p className="email-settings__note">{t('sendingAMessageAlwaysNeeds')}</p>
+        {p.spentUsd !== undefined && <p className="email-settings__note">{t('spentOnMailSoFar', { spentUsd: p.spentUsd.toFixed(2) })}</p>}
+        <SpendCapField label={t('spendingCapInDollarsEmpty')} app="email" capUsd={p.permissions.spendCapUsd} onCap={(spendCapUsd) => {
           const { spendCapUsd: _drop, ...rest } = p.permissions
           p.onPermissions(spendCapUsd === undefined ? rest : { ...rest, spendCapUsd })
         }} />
       </fieldset>
       {p.activity && (
         <ActivityFold activity={p.activity} tick={p.activityTick} app="Email" label={jobLabel}
-          hint="Kept only on this device: the kind of each AI job, how it ended, how long it took and what it cost. Never any mail, sender or subject. Nothing is sent anywhere." />
+          hint={t('keptOnlyOnThisDevice')} />
       )}
       {failed && <p role="alert">{failed}</p>}
       <div className="email-settings__foot">
-        <DeleteAll label="Delete all data" question="Delete every account's sign-in, stored mail, settings and spend totals from this device?" busy={busy}
+        <DeleteAll label={t('deleteAllData')} question={t('deleteEveryAccountsSignIn')} busy={busy}
           onDeleteAll={() => void once('Not everything could be deleted', async () => { await p.onDeleteAll(); setDeleted(true) })} />
-        {deleted && <p role="status" tabIndex={-1} ref={done}>All Email data on this device was deleted.</p>}
+        {deleted && <p role="status" tabIndex={-1} ref={done}>{t('allEmailDataOnThis')}</p>}
       </div>
     </div>
   )

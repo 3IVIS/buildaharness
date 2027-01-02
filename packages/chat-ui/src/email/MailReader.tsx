@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { useMemo, useRef, useState } from 'react'
 import type { Message } from '@buildaharness/aielia'
 import { Avatar, mailTime } from './mail-ui'
@@ -46,61 +47,61 @@ export function MailReader({ message, onOpenAttachment, actions, spamReason, not
   const sender = senderMismatch(message.from)
   const mismatched = view.links.filter((l) => l.mismatch)
   return (
-    <article aria-label="Message" className="mail-reader">
+    <article aria-label={t('message')} className="mail-reader">
       <h3 className="mail-reader__subject">{message.subject || '(no subject)'}</h3>
       {note}
       {actions}
-      {spamReason !== undefined && <p role="alert" className="mail-reader__warn" data-flag="probably_spam">Probably spam. {spamReason} Do not follow its links or reply with anything private.</p>}
+      {spamReason !== undefined && <p role="alert" className="mail-reader__warn" data-flag="probably_spam">{t('probablySpamDoNotFollow', { spamReason })}</p>}
       <header className="mail-reader__head">
         <Avatar name={message.from.name} address={message.from.address} size={40} />
         <div className="mail-reader__who">
           <p className="mail-reader__from">
             {message.from.name && <strong>{message.from.name} </strong>}
-            <span>&lt;{message.from.address}&gt;</span>
+            <span>{t('ltGt', { address: message.from.address })}</span>
           </p>
-          {message.to.length > 0 && <p className="mail-reader__to">To {message.to.map((a) => a.name ?? a.address).join(', ')}</p>}
-          {message.cc.length > 0 && <p className="mail-reader__to mail-reader__cc">Cc {message.cc.map((a) => a.name ?? a.address).join(', ')}</p>}
+          {message.to.length > 0 && <p className="mail-reader__to">{t('to', { names: message.to.map((a) => a.name ?? a.address).join(', ') })}</p>}
+          {message.cc.length > 0 && <p className="mail-reader__to mail-reader__cc">{t('cc', { names: message.cc.map((a) => a.name ?? a.address).join(', ') })}</p>}
         </div>
         <time className="mail-reader__date" dateTime={message.date}>{mailTime(message.date)}</time>
       </header>
-      {sender.mismatch && <p role="alert" className="mail-reader__warn" data-flag="sender_mismatch">Sender does not match. {sender.detail}</p>}
+      {sender.mismatch && <p role="alert" className="mail-reader__warn" data-flag="sender_mismatch">{t('senderDoesNotMatch', { detail: sender.detail ?? '' })}</p>}
       {mismatched.length > 0 && (
         <p role="alert" className="mail-reader__warn" data-flag="link_mismatch">
-          A link shows one address and goes to another: {mismatched.map((l) => `${l.text} → ${l.href}`).join('; ')}
+          {t('aLinkShowsOneAddress', { links: mismatched.map((l) => `${l.text} → ${l.href}`).join('; ') })}
         </p>
       )}
-      {view.hiddenText.length > 0 && <p role="note" className="mail-reader__warn" data-flag="hidden_text">This message contains text you cannot see. It is not shown.</p>}
+      {view.hiddenText.length > 0 && <p role="note" className="mail-reader__warn" data-flag="hidden_text">{t('thisMessageContainsTextYou')}</p>}
       {ordinary > 0 && !allowImages && (
         <p role="note" className="mail-reader__note">
-          {ordinary} remote {ordinary === 1 ? 'image' : 'images'} blocked. Showing {ordinary === 1 ? 'it' : 'them'} tells the sender you opened this.{' '}
-          <button type="button" onClick={() => setAllowImages(true)}>Show images</button>
+          {t('remote', { ordinary })}{' '}{ordinary === 1 ? 'image' : 'images'}{' '}{t('blockedShowing')}{' '}{ordinary === 1 ? 'it' : 'them'}{' '}{t('tellsTheSenderYouOpened')}{' '}
+          <button type="button" onClick={() => setAllowImages(true)}>{t('showImages')}</button>
         </p>
       )}
       {trackers > 0 && !allowTracking && (
         <p role="note" className="mail-reader__note" data-flag="tracking_images">
-          {trackers === 1 ? '1 image looks like tracking and stays blocked.' : `${trackers} images look like tracking and stay blocked.`}{' '}
-          <button type="button" onClick={() => setAllowTracking(true)}>{trackers === 1 ? 'Load it anyway' : 'Load them anyway'}</button>
+          {trackers === 1 ? '1 image looks like tracking and stays blocked.' : t('imagesLookLikeTrackingAnd', { trackers })}{' '}
+          <button type="button" onClick={() => setAllowTracking(true)}>{trackers === 1 ? t('loadItAnyway') : t('loadThemAnyway')}</button>
         </p>
       )}
       <iframe
-        ref={frame} title="Message body" sandbox="" referrerPolicy="no-referrer"
+        ref={frame} title={t('messageBody')} sandbox="" referrerPolicy="no-referrer"
         srcDoc={themed ? themeDocument(view.srcdoc, theme) : view.srcdoc}
         className={`mail-reader__frame${themed ? ' mail-reader__frame--themed' : ''}${height ? ' mail-reader__frame--fit' : ''}`}
         {...(height ? { style: { height } } : reading ? { style: { minHeight: reading } } : {})}
       />
       {view.links.length > 0 && (
         <details className="mail-reader__links">
-          <summary>Links ({view.links.length})</summary>
+          <summary>{t('links', { length: view.links.length })}</summary>
           <ul>{view.links.map((l, i) => <li key={i} data-mismatch={l.mismatch || undefined}>{l.text ? `${l.text} → ` : ''}{l.href}</li>)}</ul>
         </details>
       )}
-      {message.attachments.length > 0 && !onOpenAttachment && <p className="mail-reader__note">Attachments cannot be opened here. Open them in your mail program or on your provider's website.</p>}
+      {message.attachments.length > 0 && !onOpenAttachment && <p className="mail-reader__note">{t('attachmentsCannotBeOpenedHere')}</p>}
       {message.attachments.length > 0 && (
-        <ul aria-label="Attachments" className="mail-reader__attachments">
+        <ul aria-label={t('attachments')} className="mail-reader__attachments">
           {message.attachments.map((a) => (
             <li key={a.id}>
               {a.filename} <small>({formatSize(a.sizeBytes)})</small>{' '}
-              {onOpenAttachment && <button type="button" aria-label={`Open ${a.filename}`} onClick={() => onOpenAttachment(a.id)}>Open</button>}
+              {onOpenAttachment && <button type="button" aria-label={t('open3', { filename: a.filename })} onClick={() => onOpenAttachment(a.id)}>{t('open2')}</button>}
             </li>
           ))}
         </ul>
