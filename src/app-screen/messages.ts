@@ -53,6 +53,7 @@ export const english = {
   unanswered: { one: '{count} not answered (run again to retry)', other: '{count} not answered (run again to retry)' },
   leftOut: { one: '{count} left out', other: '{count} left out' },
   nothingChanged: 'Nothing was changed.',
+  capReached: 'Stopped at your spending limit. Raise it to go on.',
   waiting: 'Waiting for your approval below.',
 
   approvalTitle: 'Needs your approval',
