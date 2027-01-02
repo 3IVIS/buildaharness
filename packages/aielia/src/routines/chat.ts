@@ -4,7 +4,7 @@ import { unreadMessage } from '../error-classifier.js'
 import type { AssistantConfig } from '../config.js'
 import { applyProposal, InMemoryAdapter, routeChatMode } from '@buildaharness/runtime'
 import type { ChangeProposal, ChatModeId, ChatOutcome, ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { askRoutineOperations, describeRoutineChange, missingLine, routineChangeBatch, routineChangeHistory } from './changes.js'
+import { askRoutineOperations, describeRoutineChange, missingLine, routineChangeBatch, routineChangeHistory, routineChangeWords as say } from './changes.js'
 import type { RoutineChangePort } from './changes.js'
 import { readRoutineIntent } from './intent.js'
 import type { RoutineIntent } from './intent.js'
@@ -93,7 +93,7 @@ export async function runRoutineChatTurn(request: {
       // `confirmed`: the person asked for it, and it can be undone.
       const applied = await applyProposal(batch, asked.change, { label: 'change from chat', describe: () => line, confirmed: true })
       if (applied.status === 'applied') return { kind: 'applied', text: line, routineId: routine.id, actionId: applied.record.actionId }
-      return { kind: 'unchanged', text: applied.status === 'failed' ? `Nothing was changed. ${applied.reason}` : 'Nothing was changed.' }
+      return { kind: 'unchanged', text: applied.status === 'failed' ? say('nothingChangedFailed', { reason: applied.reason }) : say('nothingChanged') }
     }
     const line = `${describeRoutineChange(before, ops, true)}${missingLine(after)}`
     return { kind: 'proposed', text: line, proposal: { kind: 'change', routineId: routine.id, line, before, after, change: asked.change } }
@@ -123,13 +123,13 @@ export async function acceptRoutineProposal(port: RoutineChatPort, proposal: Rou
   if (proposal.kind === 'new') {
     const { routine } = proposal
     const saved = await port.store.update(routine.id, (current) => current ?? routine)
-    return saved ? { kind: 'reply', text: `Added "${routine.name}". It is off.${missingLine(routine)}` } : { kind: 'unchanged', text: 'Nothing was added.' }
+    return saved ? { kind: 'reply', text: `${say('addedRoutine', { name: routine.name })}${missingLine(routine)}` } : { kind: 'unchanged', text: say('nothingAdded') }
   }
   const line = `${describeRoutineChange(proposal.before, proposal.change.ops)}${missingLine(proposal.after)}`
   const applied = await applyProposal(routineChangeBatch(port, proposal.routineId), proposal.change, { label: 'change from chat', describe: () => line, confirmed: true })
   if (applied.status === 'applied') return { kind: 'applied', text: line, routineId: proposal.routineId, actionId: applied.record.actionId }
-  if (applied.status === 'stale') return { kind: 'unchanged', text: 'Nothing was changed: the routine was edited in the meantime. Ask again.' }
-  return { kind: 'unchanged', text: applied.status === 'failed' ? `Nothing was changed. ${applied.reason}` : 'Nothing was changed.' }
+  if (applied.status === 'stale') return { kind: 'unchanged', text: say('stale') }
+  return { kind: 'unchanged', text: applied.status === 'failed' ? say('nothingChangedFailed', { reason: applied.reason }) : say('nothingChanged') }
 }
 
 /** The newest logged change of a routine that can still be undone, read from the change log so that it outlives the screen. */

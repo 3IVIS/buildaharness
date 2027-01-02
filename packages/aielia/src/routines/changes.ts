@@ -2,6 +2,7 @@
 // shared structured change checks them, sends the reasons back once and applies all or none, and the shared change log makes it undoable.
 // The model is given the person's message and the routine's definition only, never a run or an earlier reply, and an address it writes
 // must be one the person wrote or one the routine already has. The line saying what happened is written here. Pure.
+import { messages } from '@buildaharness/runtime/i18n'
 import {
   adapterLogStore, askForChanges, canonicalJson, createChangeLog, createOperationBatch, onlyGivenValues, recurrenceWords, redoRecorded, UNTRUSTED_CONTENT_PROMPT, wrapUntrusted,
 } from '@buildaharness/runtime'
@@ -179,18 +180,65 @@ function read(raw: unknown): Answer | undefined {
   return { operations: value.operations as RoutineOperation[], ask: text(value.ask), reply: text(value.reply) }
 }
 
-const VALUE_NAMES: Record<string, string> = {
-  title: 'title', url: 'page address', about: 'part to watch', query: 'search for', maxResults: 'results at most', folder: 'folder',
-  from: 'only from', sinceHours: 'only the last hours', task: 'task', instructions: 'instructions', fields: 'to extract', to: 'to',
-  message: 'message', noteTitle: 'note title', perRunUsd: 'spend cap per run', perDayUsd: 'spend cap per day', runMinutes: 'longest run in minutes',
+const english = {
+  addedRoutine: 'Added "{name}". It is off.',
+  nothingAdded: 'Nothing was added.',
+  stale: 'Nothing was changed: the routine was edited in the meantime. Ask again.',
+  valTitle: 'title',
+  valUrl: 'page address',
+  valAbout: 'part to watch',
+  valQuery: 'search for',
+  valMaxResults: 'results at most',
+  valFolder: 'folder',
+  valFrom: 'only from',
+  valSinceHours: 'only the last hours',
+  valTask: 'task',
+  valInstructions: 'instructions',
+  valFields: 'to extract',
+  valTo: 'to',
+  valMessage: 'message',
+  valNoteTitle: 'note title',
+  valPerRunUsd: 'spend cap per run',
+  valPerDayUsd: 'spend cap per day',
+  valRunMinutes: 'longest run in minutes',
+  whichSteps: 'which steps it uses',
+  noValue: 'no {name}',
+  theStep: 'the step "{name}"',
+  aStep: 'a step',
+  added: 'Added {what}.',
+  wouldAdd: 'Would add {what}.',
+  changed: 'Changed {what}.',
+  wouldChange: 'Would change {what}.',
+  moved: 'Moved {what}.',
+  wouldMove: 'Would move {what}.',
+  removed: 'Removed {what}.',
+  wouldRemove: 'Would remove {what}.',
+  theSchedule: 'the schedule to: {schedule}',
+  theLimits: 'the limits',
+  theName: 'the name',
+  theNameTo: 'the name to “{name}”',
+  theDescription: 'the description',
+  theDescriptionTo: 'the description to “{text}”',
+  notThere: 'That routine is not there any more.',
+  nothingChanged: 'Nothing was changed.',
+  nothingChangedWhy: 'Nothing was changed: {reasons}.',
+  nothingChangedFailed: 'Nothing was changed. {reason}',
+  beforeOn: ' Before it can be turned on: {problems}.',
+}
+const t = messages('aielia.routine-changes', english)
+export const routineChangeWords = t
+
+const VALUE_NAMES: Record<string, keyof typeof english> = {
+  title: 'valTitle', url: 'valUrl', about: 'valAbout', query: 'valQuery', maxResults: 'valMaxResults', folder: 'valFolder', from: 'valFrom', sinceHours: 'valSinceHours', task: 'valTask', instructions: 'valInstructions', fields: 'valFields', to: 'valTo', message: 'valMessage', noteTitle: 'valNoteTitle', perRunUsd: 'valPerRunUsd', perDayUsd: 'valPerDayUsd', runMinutes: 'valRunMinutes',
 }
 
 /** The values a change writes, in words. A value that names another step is only said to change. */
 function newValues(set: Record<string, unknown>): string {
   return Object.entries(set).flatMap(([key, value]) => {
-    const name = VALUE_NAMES[key]
-    if (!name) return ['which steps it uses']
-    if (value === null || value === '') return [`no ${name}`]
+    const known = VALUE_NAMES[key]
+    if (!known) return [t('whichSteps')]
+    const name = t(known)
+    if (value === null || value === '') return [t('noValue', { name })]
     if (value === undefined) return []
     return [`${name} “${Array.isArray(value) ? value.join(', ') : String(value)}”`]
   }).filter((part, i, all) => all.indexOf(part) === i).join(', ')
@@ -200,10 +248,10 @@ function newValues(set: Record<string, unknown>): string {
 export function describeRoutineChange(before: Routine, ops: readonly RoutineOperation[], proposed = false): string {
   const parts: string[] = []
   const types = new Map(before.steps.map((s) => [s.id, s.type]))
-  const say = (past: string, future: string, what: string) => parts.push(`${proposed ? `Would ${future}` : past} ${what}.`)
+  const say = (past: 'added' | 'changed' | 'moved' | 'removed', future: 'wouldAdd' | 'wouldChange' | 'wouldMove' | 'wouldRemove', what: string) => parts.push(t(proposed ? future : past, { what }))
   const step = (id: string) => {
     const type = types.get(id)
-    return type ? `the step "${ROUTINE_STEP_LABELS[type]}"` : 'a step'
+    return type ? t('theStep', { name: ROUTINE_STEP_LABELS[type] }) : t('aStep')
   }
   // shown before the person's yes, so it says what the yes writes
   const to = (set: Record<string, unknown>) => {
@@ -214,17 +262,17 @@ export function describeRoutineChange(before: Routine, ops: readonly RoutineOper
     if (op.op === 'add_step') {
       types.set(op.id, op.step.type)
       const { type: _type, inputs: _inputs, input: _input, draft: _draft, onlyIf: _onlyIf, ...written } = op.step as Record<string, unknown>
-      say('Added', 'add', `${step(op.id)}${to(written)}`)
-    } else if (op.op === 'update_step') say('Changed', 'change', `${step(op.id)}${to(op.set)}`)
-    else if (op.op === 'move_step') say('Moved', 'move', step(op.id))
-    else if (op.op === 'remove_step') say('Removed', 'remove', step(op.id))
-    else if (op.op === 'set_schedule') say('Changed', 'change', `the schedule to: ${recurrenceWords(op.schedule.rule)}`)
+      say('added', 'wouldAdd', `${step(op.id)}${to(written)}`)
+    } else if (op.op === 'update_step') say('changed', 'wouldChange', `${step(op.id)}${to(op.set)}`)
+    else if (op.op === 'move_step') say('moved', 'wouldMove', step(op.id))
+    else if (op.op === 'remove_step') say('removed', 'wouldRemove', step(op.id))
+    else if (op.op === 'set_schedule') say('changed', 'wouldChange', t('theSchedule', { schedule: recurrenceWords(op.schedule.rule) }))
     else if (op.op === 'set_limits') {
       const { op: _op, ...limits } = op
-      say('Changed', 'change', `the limits${to(limits)}`)
+      say('changed', 'wouldChange', `${t('theLimits')}${to(limits)}`)
     } else {
-      if (op.name !== undefined) say('Changed', 'change', proposed ? `the name to “${op.name}”` : 'the name')
-      if (op.description !== undefined) say('Changed', 'change', proposed ? `the description to “${op.description}”` : 'the description')
+      if (op.name !== undefined) say('changed', 'wouldChange', proposed ? t('theNameTo', { name: op.name }) : t('theName'))
+      if (op.description !== undefined) say('changed', 'wouldChange', proposed ? t('theDescriptionTo', { text: op.description }) : t('theDescription'))
     }
   }
   return [...new Set(parts)].join(' ')
@@ -251,7 +299,7 @@ export type RoutineAsked =
 export async function askRoutineOperations(call: RoutineCall & { message: string; newRoutine: boolean; asked?: string }): Promise<RoutineAsked> {
   const { port, routineId, message } = call
   const found = await port.store.get(routineId)
-  if (found.status !== 'ok') return { status: 'unchanged', text: 'That routine is not there any more.' }
+  if (found.status !== 'ok') return { status: 'unchanged', text: t('notThere') }
   const before = found.value
   const batch = routineChangeBatch(port, routineId, chatRules(message, before))
   const { allowance: _allowance, on: _on, ...definition } = before
@@ -272,10 +320,10 @@ export async function askRoutineOperations(call: RoutineCall & { message: string
     signal: call.signal,
   })
   if (result.status === 'nothing') {
-    return result.answer.ask ? { status: 'question', text: result.answer.ask } : { status: 'reply', text: result.answer.reply || 'Nothing was changed.' }
+    return result.answer.ask ? { status: 'question', text: result.answer.ask } : { status: 'reply', text: result.answer.reply || t('nothingChanged') }
   }
-  if (result.status === 'rejected') return { status: 'unchanged', text: `Nothing was changed: ${[...new Set(result.reasons.map((r) => r.reason))].join('; ')}.` }
-  if (result.status !== 'proposed') return { status: 'unchanged', text: result.status === 'failed' ? `Nothing was changed. ${result.reason}` : 'Nothing was changed.' }
+  if (result.status === 'rejected') return { status: 'unchanged', text: t('nothingChangedWhy', { reasons: [...new Set(result.reasons.map((r) => r.reason))].join('; ') }) }
+  if (result.status !== 'proposed') return { status: 'unchanged', text: result.status === 'failed' ? t('nothingChangedFailed', { reason: result.reason }) : t('nothingChanged') }
   const items = new Map(routineItems(before).map((i) => [i.id, i.state]))
   for (const row of result.proposal.preview.changes.rows) {
     if (row.after === null) items.delete(row.id)
@@ -288,5 +336,5 @@ export async function askRoutineOperations(call: RoutineCall & { message: string
 /** What still stops it being turned on, as a sentence; empty when nothing does. */
 export function missingLine(routine: Routine): string {
   const problems = routineProblems(routine).map((p) => p.message)
-  return problems.length ? ` Before it can be turned on: ${problems.join('; ')}.` : ''
+  return problems.length ? t('beforeOn', { problems: problems.join('; ') }) : ''
 }
