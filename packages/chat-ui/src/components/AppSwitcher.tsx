@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { ALL_APPS, APP_LABEL, BASE_APPS, availableApps, type AppId } from '../app-switch'
 import { useButtonMenu } from '../shared-ui/menu'
+import { t } from '../messages/app-switcher'
 import './app-switcher.css'
 
 /**
@@ -33,14 +34,14 @@ export function AppSwitcher({ current, onSelect, disabled = false, apps }: { cur
         className="app-switcher__button"
         aria-haspopup="menu"
         aria-expanded={open}
-        title={`Switch between Aielia ${names.slice(0, -1).join(', ')} and ${names.at(-1)}`}
+        title={t('switchBetween', { names: names.slice(0, -1).join(', '), last: names.at(-1)! })}
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
       >
         {APP_LABEL[current]}<span className="app-switcher__caret" aria-hidden="true">▾</span>
       </button>
       {open && (
-        <div className="app-switcher__menu" role="menu" aria-label="Switch app">
+        <div className="app-switcher__menu" role="menu" aria-label={t('switchApp')}>
           {listed.map((id) => (
             <button
               key={id}

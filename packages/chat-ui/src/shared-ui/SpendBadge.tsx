@@ -1,3 +1,4 @@
+import { t } from '../messages/connection'
 import { callTypeLabel } from '@buildaharness/aielia'
 import { useState } from 'react'
 import { useDismiss } from './useDismiss'
@@ -19,14 +20,14 @@ export function SpendBadge({ usd, tokens, byType, hostName = 'browser' }: Props)
   const [place, setPlace] = useState<React.CSSProperties | undefined>(undefined)
   return (
     <details ref={box} className="write__spend" onToggle={(e) => setPlace(e.currentTarget.open ? placeBy(e.currentTarget, 320) : undefined)}>
-      <summary title={`Spent so far in this ${hostName}`} aria-label={`Spent so far in this ${hostName}: $${usd.toFixed(2)}${tokens === undefined ? '' : `, ${tokens.toLocaleString('en-US')} tokens`}`}><span>{tokens !== undefined && <span className="write__spendtokens">{`${tokens.toLocaleString('en-US')} tokens · `}</span>}${usd < 1 ? usd.toFixed(3) : usd.toFixed(2)}</span></summary>
+      <summary title={hostName === 'app' ? t('spentApp') : t('spentBrowser')} aria-label={`${hostName === 'app' ? t('spentApp') : t('spentBrowser')}: $${usd.toFixed(2)}${tokens === undefined ? '' : `, ${t('tokens', { count: tokens })}`}`}><span>{tokens !== undefined && <span className="write__spendtokens">{`${t('tokens', { count: tokens })} · `}</span>}${usd < 1 ? usd.toFixed(3) : usd.toFixed(2)}</span></summary>
       <div className="write__spendpop" style={place}>
-        <div className="write__muted">Spent so far in this {hostName}: ${usd.toFixed(2)}</div>
-        {tokens !== undefined && <div className="write__muted">{tokens.toLocaleString('en-US')} tokens used in total</div>}
-        {byType.length === 0 ? <div className="write__muted">Nothing yet.</div> : (
-          <ul className="write__rows" aria-label="Spending by kind of call">
-            {byType.map((t) => (
-              <li key={t.id}><div className="write__rowmain">{callTypeLabel(t.id)}<div className="write__reason">${t.usd.toFixed(2)} · {t.calls} call{t.calls === 1 ? '' : 's'}</div></div></li>
+        <div className="write__muted">{hostName === 'app' ? t('spentApp') : t('spentBrowser')}: ${usd.toFixed(2)}</div>
+        {tokens !== undefined && <div className="write__muted">{t('tokensTotal', { count: tokens })}</div>}
+        {byType.length === 0 ? <div className="write__muted">{t('nothing')}</div> : (
+          <ul className="write__rows" aria-label={t('byKind')}>
+            {byType.map((kind) => (
+              <li key={kind.id}><div className="write__rowmain">{callTypeLabel(kind.id)}<div className="write__reason">${kind.usd.toFixed(2)} · {t('calls', { count: kind.calls })}</div></div></li>
             ))}
           </ul>
         )}

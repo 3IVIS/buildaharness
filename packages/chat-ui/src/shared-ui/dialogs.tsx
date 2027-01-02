@@ -1,3 +1,4 @@
+import { t } from '../messages/shared'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { BACK_DIALOG, useBackCloses } from './back-layers'
 import { useKeepFocus } from './focus-keeper'
@@ -5,7 +6,7 @@ import './focus-keeper.css'
 
 export interface ConfirmOptions {
   yes?: string
-  /** Something is lost for good: a title, a red button, and Cancel holds the focus. Left out, a "Delete…" button says so. */
+  /** Something is lost for good: a title, a red button, and Cancel holds the focus. Said by the caller: the button's word cannot tell in every language. */
   danger?: boolean
   /** A heading; Cancel then holds the focus. A destructive question has one anyway (the button's words as a question). */
   title?: string
@@ -61,9 +62,9 @@ export function DialogProvider({ children }: { children: React.ReactNode }): Rea
   const dialogs = useMemo<Dialogs>(() => ({
     ask: (message, options) => new Promise((resolve) => show({ kind: 'ask', message, initial: options?.initial ?? '', done: resolve })),
     confirm: (message, options) => new Promise((resolve) => {
-      const yes = options?.yes ?? 'Yes'
-      const danger = options?.danger ?? yes.startsWith('Delete')
-      show({ kind: 'confirm', message, yes, danger, title: options?.title ?? (danger ? `${yes}?` : undefined), done: resolve })
+      const yes = options?.yes ?? t('yes')
+      const danger = options?.danger ?? false
+      show({ kind: 'confirm', message, yes, danger, title: options?.title ?? (danger ? t('asQuestion', { action: yes }) : undefined), done: resolve })
     }),
   }), [show])
   return (
@@ -137,10 +138,10 @@ function DialogBox({ open, onClose }: { open: Open; onClose: () => void }): Reac
         <form onSubmit={(e) => { e.preventDefault(); finish(true) }}>
           {title && <h2 className="write__dialog-title">{title}</h2>}
           <p>{open.message}</p>
-          {open.kind === 'ask' && <input ref={input} aria-label="Your answer" value={text} onChange={(e) => setText(e.target.value)} />}
+          {open.kind === 'ask' && <input ref={input} aria-label={t('yourAnswer')} value={text} onChange={(e) => setText(e.target.value)} />}
           <div className="write__rowacts">
-            <button type="submit" ref={primary} className={open.kind === 'confirm' && open.danger ? 'write__primary write__primary--danger' : 'write__primary'}>{open.kind === 'ask' ? 'OK' : open.yes}</button>
-            <button type="button" ref={cancel} onClick={() => finish(false)}>Cancel</button>
+            <button type="submit" ref={primary} className={open.kind === 'confirm' && open.danger ? 'write__primary write__primary--danger' : 'write__primary'}>{open.kind === 'ask' ? t('ok') : open.yes}</button>
+            <button type="button" ref={cancel} onClick={() => finish(false)}>{t('cancel')}</button>
           </div>
         </form>
       </div>

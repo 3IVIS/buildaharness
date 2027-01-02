@@ -769,7 +769,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     const working = (): boolean => (jobRef.current !== null && jobAbout.current === id) || (styleReading?.id === id && styleReading.state === 'reading')
     const refuse = (): void => setBannerText({ text: `“${name}” is being worked on, so it was not deleted. Wait for that to finish, or stop it, and delete it then.`, inChat: false })
     if (working()) return refuse()
-    if (!(await dialogs.confirm(`Delete “${name}”? Its text, versions, sources, comments, unsaved typing and the chat about it are removed. Other articles stay. This cannot be undone. Export the article first if you want to keep it.`, { yes: 'Delete article' }))) return
+    if (!(await dialogs.confirm(`Delete “${name}”? Its text, versions, sources, comments, unsaved typing and the chat about it are removed. Other articles stay. This cannot be undone. Export the article first if you want to keep it.`, { yes: 'Delete article', danger: true }))) return
     if (working()) return refuse()
     try {
       if (saveTimer.current) clearTimeout(saveTimer.current)

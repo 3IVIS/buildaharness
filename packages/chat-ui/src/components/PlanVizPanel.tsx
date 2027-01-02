@@ -3,6 +3,7 @@ import { saveFile } from '../save-file'
 import type { PlanSnapshot } from '@buildaharness/aielia'
 import { planExportMeta, isViewerReady, viewerLoadErrorText } from '@buildaharness/runtime'
 import { buildStaticHtml, loadStaticTemplate, loadViewerHtml, planExportFilename } from '../plan-viz/plan-viz-assets'
+import { t } from '../messages/plan-graph'
 
 interface Props {
   /** Latest `planToSnapshot(...).snapshot`, or null when no plan exists yet. Re-posted to the page on every change. */
@@ -80,18 +81,18 @@ export function PlanVizPanel({ snapshot, fullscreen, onToggleFullscreen, onClose
   }
 
   return (
-    <aside className={`plan-viz-panel${fullscreen ? ' plan-viz-panel--fullscreen' : ''}`} data-testid="plan-viz-panel" aria-label="Plan graph" style={fullscreen ? undefined : { top }}>
+    <aside className={`plan-viz-panel${fullscreen ? ' plan-viz-panel--fullscreen' : ''}`} data-testid="plan-viz-panel" aria-label={t('graph')} style={fullscreen ? undefined : { top }}>
       <div className="plan-viz-panel__header">
-        <span className="plan-viz-panel__title">Plan graph</span>
-        <button type="button" onClick={() => void handleExport()} disabled={!snapshot}>Export HTML snapshot</button>
-        <button type="button" onClick={onToggleFullscreen} aria-pressed={fullscreen}>{fullscreen ? 'Dock' : 'Full screen'}</button>
-        <button type="button" onClick={onClose} aria-label="Close plan graph">✕</button>
+        <span className="plan-viz-panel__title">{t('graph')}</span>
+        <button type="button" onClick={() => void handleExport()} disabled={!snapshot}>{t('export')}</button>
+        <button type="button" onClick={onToggleFullscreen} aria-pressed={fullscreen}>{fullscreen ? t('dock') : t('fullScreen')}</button>
+        <button type="button" onClick={onClose} aria-label={t('close')}>✕</button>
       </div>
-      {saveError && <div className="plan-viz-panel__empty" role="alert">Could not save the snapshot: {saveError}</div>}
-      {loadError && <div className="plan-viz-panel__empty">Could not load the plan graph viewer: {loadError}</div>}
-      {!loadError && !snapshot && <div className="plan-viz-panel__empty">No plan yet.</div>}
+      {saveError && <div className="plan-viz-panel__empty" role="alert">{t('notSaved', { reason: saveError })}</div>}
+      {loadError && <div className="plan-viz-panel__empty">{t('notLoaded', { reason: loadError })}</div>}
+      {!loadError && !snapshot && <div className="plan-viz-panel__empty">{t('none')}</div>}
       {srcDoc && (
-        <iframe ref={frameRef} className="plan-viz-panel__frame" title="Plan graph" sandbox="allow-scripts" srcDoc={srcDoc} hidden={!snapshot} />
+        <iframe ref={frameRef} className="plan-viz-panel__frame" title={t('graph')} sandbox="allow-scripts" srcDoc={srcDoc} hidden={!snapshot} />
       )}
     </aside>
   )

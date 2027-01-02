@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { appCommandSuggestions } from '@buildaharness/aielia'
+import { t } from '../messages/command-list'
 
 /**
  * The commands that match what is typed, above the message box. Arrow keys move, Tab or Enter puts the highlighted one in the box, Escape
@@ -22,7 +23,7 @@ export function useCommandList(input: string, pick: (name: string) => void): { l
     return true
   }
   const list = items.length === 0 ? null : (
-    <ul className="app__commands" role="listbox" aria-label="Commands">
+    <ul className="app__commands" role="listbox" aria-label={t('commands')}>
       {items.map((c) => (
         <li key={c.name} role="option" aria-selected={c === chosen}>
           <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(c.name)}>

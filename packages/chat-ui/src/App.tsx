@@ -843,7 +843,7 @@ function ChatApp(): React.JSX.Element {
   }
 
   async function handleDeleteProject(project: Project): Promise<void> {
-    if (!(await dialogs.confirm(t('deleteProject', { name: project.name }), { yes: t('delete') }))) return
+    if (!(await dialogs.confirm(t('deleteProject', { name: project.name }), { yes: t('delete'), danger: true }))) return
     setEditedProject(undefined)
     setShownProject('')
     await keepProjects(removeProject(projects, project.id))
@@ -1025,7 +1025,7 @@ function ChatApp(): React.JSX.Element {
   async function handleDeleteConversation(conversation: Conversation): Promise<void> {
     const assistant = assistantRef.current
     if (!assistant || busy) return
-    if (!(await dialogs.confirm(t('deleteChat', { title: conversation.title }), { yes: t('delete') }))) return
+    if (!(await dialogs.confirm(t('deleteChat', { title: conversation.title }), { yes: t('delete'), danger: true }))) return
     if (conversation.id === sessionIdRef.current) startSession(newId())
     setConversations((prev) => prev.filter((c) => c.id !== conversation.id))
     await finishDeletes(assistant, [conversation.id])

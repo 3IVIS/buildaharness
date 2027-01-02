@@ -350,7 +350,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
     if (await dialogs.confirm(text, { yes: 'Send without asking', title: 'Send without asking?' })) setAllowance(r.id, true)
   }
   async function removeAsked(id: string, name: string): Promise<void> {
-    if (await dialogs.confirm(`Delete "${name}" with its run records? This cannot be undone.`, { yes: 'Delete' })) remove(id)
+    if (await dialogs.confirm(`Delete "${name}" with its run records? This cannot be undone.`, { yes: 'Delete', danger: true })) remove(id)
   }
   const exportRoutines = (ids: string[] | undefined, file: string): void => run(async () => {
     await saveFile(file, await store.exportItems(ids), 'application/json')

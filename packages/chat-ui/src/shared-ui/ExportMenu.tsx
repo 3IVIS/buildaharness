@@ -1,3 +1,4 @@
+import { t } from '../messages/shared'
 import { Icon, ICON_PATHS } from './icons'
 import { useButtonMenu } from './menu'
 import { keepInside } from './place-by'
@@ -23,9 +24,9 @@ export function ExportMenu<Id extends string>({ choices, onExport, disabled = fa
   const { open, setOpen, box, onKeyDown } = useButtonMenu()
   return (
     <div className={`export-menu ${className}`} ref={box} onKeyDown={onKeyDown}>
-      <button type="button" className={buttonClass} aria-label={text ?? 'Export'} title={text ?? 'Export'} aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen((o) => !o)}><span className="write__export-word">{text ?? 'Export'}</span><span className="write__export-icon"><Icon d={ICON_PATHS.download} /></span></button>
+      <button type="button" className={buttonClass} aria-label={text ?? t('export')} title={text ?? t('export')} aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen((o) => !o)}><span className="write__export-word">{text ?? t('export')}</span><span className="write__export-icon"><Icon d={ICON_PATHS.download} /></span></button>
       {open && (
-        <ul className="write__menu write__menu--right" role="menu" aria-label="Export as" ref={show}>
+        <ul className="write__menu write__menu--right" role="menu" aria-label={t('exportAs')} ref={show}>
           {header?.(() => setOpen(false))}
           {choices.map((c) => (
             <li key={c.id} role="presentation"><button type="button" role="menuitem" title={c.hint} onClick={() => { setOpen(false); onExport(c.id) }}>{c.label}</button></li>

@@ -1,3 +1,4 @@
+import { t, english } from '../messages/shared'
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ScreenVisible } from './screen-visible'
 import { createPortal } from 'react-dom'
@@ -9,9 +10,7 @@ import { safeStorage } from './safe-storage'
 
 // The browser's own speech recognition. No audio passes through Aielia; where the browser sends it is the browser's business, which the
 // person is told before the first recording and again while it listens.
-export const DICTATION_NOTICE =
-  'Dictation uses your browser’s speech recognition. In most browsers your voice is sent to the browser maker’s servers (for Chrome, Google; for Safari, Apple) to be turned into text. Aielia itself does not receive or keep the audio.'
-export const DICTATION_LISTENING = 'Listening. Your browser turns the speech into text, usually on its maker’s servers.'
+export const DICTATION_NOTICE = english.dictationNotice
 const AGREED_KEY = 'aielia.dictationNotice'
 
 interface Recognition {
@@ -31,12 +30,9 @@ const recognitionClass = (): (new () => Recognition) | undefined => {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition
 }
 
-const PROBLEMS: Record<string, string> = {
-  'not-allowed': 'The microphone is not allowed for this page.',
-  'service-not-allowed': 'This browser does not allow speech recognition here.',
-  'audio-capture': 'No microphone was found.',
-  network: 'The browser’s speech service could not be reached.',
-  'no-speech': 'Nothing was heard.',
+const problemText = (error: string): string => {
+  const keys = { 'not-allowed': 'micNotAllowed', 'service-not-allowed': 'speechNotAllowed', 'audio-capture': 'noMic', network: 'speechUnreachable', 'no-speech': 'nothingHeard' } as const
+  return t(keys[error as keyof typeof keys] ?? 'dictationError')
 }
 
 const agreedBefore = (): boolean => safeStorage.getItem(AGREED_KEY) === '1'
@@ -117,13 +113,13 @@ export function DictationButton({ value, onText, disabled, className }: { value:
       latest.current.value = next
       latest.current.onText(next)
     }
-    recognition.onerror = (event) => { if (event.error !== 'aborted') setProblem(PROBLEMS[event.error] ?? 'Dictation stopped with an error.') }
+    recognition.onerror = (event) => { if (event.error !== 'aborted') setProblem(problemText(event.error)) }
     recognition.onend = () => { running.current = null; setListening(false) }
     try {
       recognition.start()
     } catch (error) {
       console.error('[could not start dictation]', error)
-      setProblem('Dictation could not be started.')
+      setProblem(t('dictationFailed'))
       return
     }
     running.current = recognition
@@ -141,23 +137,23 @@ export function DictationButton({ value, onText, disabled, className }: { value:
     start()
   }
 
-  const label = listening ? 'Stop dictation' : 'Dictate'
+  const label = listening ? t('stopDictation') : t('dictate')
   return (
     <span className="dictation">
-      <button ref={button} type="button" className={`dictation__button${listening ? ' is-on' : ''}${className ? ` ${className}` : ''}`} aria-label={label} title={listening ? label : `${label}. ${DICTATION_NOTICE}`} aria-pressed={listening} disabled={disabled && !listening} onClick={press}>
+      <button ref={button} type="button" className={`dictation__button${listening ? ' is-on' : ''}${className ? ` ${className}` : ''}`} aria-label={label} title={listening ? label : `${label}. ${t('dictationNotice')}`} aria-pressed={listening} disabled={disabled && !listening} onClick={press}>
         <Icon d={ICON_PATHS.mic} />
       </button>
       {shown && createPortal(
         asking ? (
-          <span ref={note} className="dictation__note" style={place} role="dialog" aria-label="Before you dictate">
-            <span>{DICTATION_NOTICE}</span>
+          <span ref={note} className="dictation__note" style={place} role="dialog" aria-label={t('beforeDictate')}>
+            <span>{t('dictationNotice')}</span>
             <span className="dictation__choices">
-              <button type="button" onClick={agree}>Start dictation</button>
-              <button type="button" onClick={() => { setAsking(false); button.current?.focus() }}>Not now</button>
+              <button type="button" onClick={agree}>{t('startDictation')}</button>
+              <button type="button" onClick={() => { setAsking(false); button.current?.focus() }}>{t('notNow')}</button>
             </span>
           </span>
         ) : (
-          <span ref={note} className="dictation__note" style={place} role="status">{problem ?? DICTATION_LISTENING}</span>
+          <span ref={note} className="dictation__note" style={place} role="status">{problem ?? t('dictationListening')}</span>
         ),
         document.body,
       )}
