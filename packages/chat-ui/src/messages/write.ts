@@ -383,6 +383,15 @@ export const english = {
   notInArticle: 'not in the article',
   openingArticles: 'Opening your articles…',
   connectionNotKept: 'This browser would not store your connection (its storage is full or blocked). It works until you close this page; you will have to enter the key again next time.',
+  tabComments: 'Comments',
+  tabSources: 'Sources',
+  tabIssues: 'Issues',
+  tabLinks: 'Links',
+  tabHistory: 'History',
+  tabStyle: 'Style',
+  tabIdeas: 'Ideas',
+  tabSettings: 'Settings',
+  issueCount: { one: '{count} issue', other: '{count} issues' },
 }
 
 export const t = messages('chat.write', english)

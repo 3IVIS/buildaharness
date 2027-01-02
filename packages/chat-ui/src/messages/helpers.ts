@@ -123,6 +123,7 @@ export const english = {
   locked: 'That file is protected by a password, so its text cannot be read. Save a copy without the password and try again.',
   pdfLocked: 'That PDF is protected by a password, so its text cannot be read. Save a copy without the password and try again.',
   pdfDamaged: 'That file could not be read as a PDF. It may be damaged; try exporting it again.',
+  modeMakeChanges: 'Make changes',
 }
 
 export const t = messages('chat.helpers', english)

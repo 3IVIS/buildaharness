@@ -217,6 +217,14 @@ export const english = {
   readingRun: 'Reading the run',
   explainRun: 'Explain this run.',
   emptyChat: 'Say what should happen and when, and Aielia drafts a routine. Or ask why a run ended as it did.',
+  badgeQueued: 'Queued',
+  badgeRunning: 'Running',
+  badgeWaiting: 'Waiting',
+  badgeDone: 'Done',
+  badgeStopped: 'Stopped',
+  badgeFailed: 'Failed',
+  badgeSkipped: 'Skipped',
+  badgeMissed: 'Missed',
 }
 
 export const t = messages('chat.routines', english)

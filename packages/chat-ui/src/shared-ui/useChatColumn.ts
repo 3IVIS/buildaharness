@@ -57,7 +57,12 @@ export interface ChatColumnOptions {
 /** How many of the newest lines are kept between visits. */
 const KEPT_LINES = 200
 
-const MODE_LABELS: Record<ChatModeId, string> = { auto: 'Auto', answer: 'Just answer', suggest: 'Suggest changes', change: 'Make changes' }
+const MODE_LABELS: Record<ChatModeId, string> = {
+  get auto() { return t('modeAuto') },
+  get answer() { return t('modeAnswer') },
+  get suggest() { return t('modeSuggest') },
+  get change() { return t('modeMakeChanges') },
+}
 
 export type ChatColumnProps = Omit<ChatPaneProps, 'shown' | 'onClose' | 'className'>
 

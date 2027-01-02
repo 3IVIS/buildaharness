@@ -73,11 +73,11 @@ const PLACEHOLDER: Record<NoteKind, string> = {
 }
 
 const PANES: { id: DockPane; label: string }[] = [
-  { id: 'comments', label: 'Comments' },
-  { id: 'sources', label: 'Sources' },
-  { id: 'issues', label: 'Issues' },
-  { id: 'links', label: 'Links' },
-  { id: 'history', label: 'History' },
+  { id: 'comments', get label() { return say('tabComments') } },
+  { id: 'sources', get label() { return say('tabSources') } },
+  { id: 'issues', get label() { return say('tabIssues') } },
+  { id: 'links', get label() { return say('tabLinks') } },
+  { id: 'history', get label() { return say('tabHistory') } },
 ]
 
 /** The open comments on one piece of text, as free text. What is typed is kept until stored; a comment added meanwhile is put together with it. */

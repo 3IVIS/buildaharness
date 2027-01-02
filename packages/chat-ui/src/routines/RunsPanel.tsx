@@ -10,10 +10,10 @@ const money = (usd: number | undefined): string => (usd ? ` · ${usdText(usd)}` 
 /** How long a step took, in seconds. */
 const took = (ms: number): string => (ms < 50 ? '<0.1 s' : `${(ms / 1000).toFixed(1)} s`)
 
-const BADGES: Record<RoutineRun['state'], [label: string, tone: string]> = {
-  queued: ['Queued', ''], running: ['Running', ''], waiting_for_approval: ['Waiting', 'warn'], done: ['Done', 'ok'],
-  stopped: ['Stopped', ''], failed: ['Failed', 'danger'], skipped: ['Skipped', ''], missed: ['Missed', 'warn'],
-}
+const badges = (): Record<RoutineRun['state'], [label: string, tone: string]> => ({
+  queued: [t('badgeQueued'), ''], running: [t('badgeRunning'), ''], waiting_for_approval: [t('badgeWaiting'), 'warn'], done: [t('badgeDone'), 'ok'],
+  stopped: [t('badgeStopped'), ''], failed: [t('badgeFailed'), 'danger'], skipped: [t('badgeSkipped'), ''], missed: [t('badgeMissed'), 'warn'],
+})
 
 /** A stored value as a person reads it: the words of a text, an email or a yes/no answer, never escaped JSON. */
 function plain(value: unknown): string {
@@ -79,7 +79,7 @@ export function RunsPanel({ routine, runs, onExplain, again, opened, onWaiting }
       {[...runs].sort((a, b) => b.startedAt - a.startedAt).map((run) => (
         <li key={run.id}>
           <details data-run={run.id} open={run.id === opened || undefined}>
-            <summary><span className={`routine-badge ${BADGES[run.state][1]}`}>{BADGES[run.state][0]}</span> {runWhen(run)} · {runHeadline(routine, run)}{run.trigger === 'test' && run.state !== 'done' ? ' (test)' : ''}{money(run.costUsd)}</summary>
+            <summary><span className={`routine-badge ${badges()[run.state][1]}`}>{badges()[run.state][0]}</span> {runWhen(run)} · {runHeadline(routine, run)}{run.trigger === 'test' && run.state !== 'done' ? ' (test)' : ''}{money(run.costUsd)}</summary>
             <p className="routine-actions">
               {onWaiting && run.state === 'waiting_for_approval' && <button type="button" className="write__link" onClick={onWaiting}>{t('reviewAndApprove')}</button>}
               {again && over(run) && <button type="button" className="write__link" disabled={!again.can(run)} onClick={() => again.run(run)}>{t('runAgain')}</button>}
