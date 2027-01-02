@@ -1,3 +1,4 @@
+import { dateLocale } from '../shared-ui/language'
 import { t as say } from '../messages/email'
 import { Icon } from '../shared-ui/icons'
 import type { Folder, Message } from '@buildaharness/aielia'
@@ -56,9 +57,9 @@ export function Avatar({ name, address, size = 36 }: { name?: string; address: s
 export function mailTime(iso: string, now: Date = new Date()): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' })
+  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' })
+  return d.toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
 /** The first words of the plain-text body, on one line, for the second line of a row. */

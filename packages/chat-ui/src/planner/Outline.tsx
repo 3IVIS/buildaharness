@@ -1,3 +1,4 @@
+import { dateLocale } from '../shared-ui/language'
 import { t } from '../messages/plan'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { noteUnsaved, SAVES_ON_LEAVE } from './leave-save'
@@ -52,14 +53,19 @@ export interface OutlineProps {
 }
 
 // Made once: a long plan writes hundreds of dates on each draw, and `toLocaleDateString` with options builds a formatter every time.
-const DAY_MONTH = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })
-const DAY_MONTH_YEAR = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+const formats = new Map<string, Intl.DateTimeFormat>()
+const dayFormat = (year: boolean): Intl.DateTimeFormat => {
+  const key = `${dateLocale()} ${year}`
+  let made = formats.get(key)
+  if (!made) formats.set(key, (made = new Intl.DateTimeFormat(dateLocale(), { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' as const } : {}), timeZone: 'UTC' })))
+  return made
+}
 const at = (day: string): Date => new Date(`${day}T00:00:00Z`)
 /** A day in words; the year only when it is not the current one. */
-export const shortDay = (day: string): string => (day.slice(0, 4) === localDay().slice(0, 4) ? DAY_MONTH : DAY_MONTH_YEAR).format(at(day))
+export const shortDay = (day: string): string => (day.slice(0, 4) === localDay().slice(0, 4) ? dayFormat(false) : dayFormat(true)).format(at(day))
 /** A run of days in words, with the year said once when both ends share it. */
 export const dayRange = (from: string, to: string): string =>
-  `${from.slice(0, 4) === to.slice(0, 4) ? DAY_MONTH.format(at(from)) : shortDay(from)} – ${shortDay(to)}`
+  `${from.slice(0, 4) === to.slice(0, 4) ? dayFormat(false).format(at(from)) : shortDay(from)} – ${shortDay(to)}`
 const newId = (tasks: readonly WorkplanTask[]): string => nextNumberedId(new Set(tasks.map((t) => t.id)), (n) => `t${n}`)
 
 const help = (): string => t('outlineHelp')

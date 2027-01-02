@@ -1,3 +1,4 @@
+import { dateLocale } from '../shared-ui/language'
 import { t as say } from '../messages/email'
 import { useEffect, useRef, useState } from 'react'
 import type { Folder, Message } from '@buildaharness/aielia'
@@ -16,7 +17,7 @@ function doneText(verb: MailboxVerb, n: number, folders: readonly Folder[]): str
     case 'junk': return say('movedJunk', { messages: messageCount(n) })
     case 'move': return say('movedTo', { messages: messageCount(n), folder: folders.find((f) => f.id === verb.folderId)?.name ?? say('theFolder') })
     case 'read': return verb.read ? say('markedRead', { messages: messageCount(n) }) : say('markedUnread', { messages: messageCount(n) })
-    case 'snooze': return say('snoozedUntil', { messages: messageCount(n), when: new Date(verb.until).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) })
+    case 'snooze': return say('snoozedUntil', { messages: messageCount(n), when: new Date(verb.until).toLocaleString(dateLocale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' }) })
   }
 }
 

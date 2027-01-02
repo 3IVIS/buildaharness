@@ -1,10 +1,11 @@
+import { dateLocale } from '../shared-ui/language'
 import { t } from '../messages/routines'
 import { diffForDisplay } from '@buildaharness/runtime'
 import { runHeadline, stepChanges, stepOutputText, usdText, type Routine, type RoutineRun, type RoutineStep } from '@buildaharness/aielia'
 import { stepName } from './reasons'
 
 export const MAYBE_SENT = 'It may have been sent. Check before doing anything; it is not sent again by itself.'
-export const runWhen = (run: RoutineRun): string => new Date(run.startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+export const runWhen = (run: RoutineRun): string => new Date(run.startedAt).toLocaleString(dateLocale(), { dateStyle: 'medium', timeStyle: 'short' })
 const money = (usd: number | undefined): string => (usd ? ` · ${usdText(usd)}` : '')
 
 /** How long a step took, in seconds. */

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { applyLanguage, currentLanguage, languageChoice, saveLanguageChoice } from './language'
+import { applyLanguage, currentLanguage, dateLocale, languageChoice, saveLanguageChoice, withLanguage } from './language'
 
 const system = (...languages: string[]) => vi.spyOn(navigator, 'languages', 'get').mockReturnValue(languages)
 
@@ -27,6 +27,17 @@ describe('the app language', () => {
   it('ignores a saved value that names no language', () => {
     localStorage.setItem('buildaharness:language', 'tlh')
     expect(languageChoice()).toBe('auto')
+  })
+  it("writes dates the system's way only where the system speaks the app's language", () => {
+    system('de-AT', 'en-GB')
+    expect(dateLocale('de')).toBe('de-AT')
+    expect(dateLocale('en')).toBe('en-GB')
+    expect(dateLocale('fr')).toBe('fr')
+  })
+  it('draws at once when no translation has to be fetched', () => {
+    let drawn = false
+    withLanguage(() => { drawn = true })
+    expect(drawn).toBe(true)
   })
   it('sets the page language and direction', () => {
     applyLanguage('ar')

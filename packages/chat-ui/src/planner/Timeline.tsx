@@ -1,3 +1,4 @@
+import { dateLocale } from '../shared-ui/language'
 import { t as say } from '../messages/plan'
 import { useEffect, useRef, useState } from 'react'
 import { planChain, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanTask } from '@buildaharness/aielia'
@@ -287,7 +288,7 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
     written = t.x
     return true
   })
-  const monthName = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' })
+  const monthName = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString(dateLocale(), { month: 'short', year: 'numeric', timeZone: 'UTC' })
 
   const nameRow = ({ item, hasChildren, closed: shut }: (typeof rows)[number]): React.ReactNode => (
     <>
