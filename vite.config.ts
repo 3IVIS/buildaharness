@@ -32,6 +32,7 @@ export default defineConfig({
       '@buildaharness/runtime/changes': resolve(__dirname, 'packages/runtime/src/changes.ts'),
       '@buildaharness/runtime/app': resolve(__dirname, 'packages/runtime/src/app.ts'),
       '@buildaharness/runtime/testkit': resolve(__dirname, 'packages/runtime/src/testkit.ts'),
+      '@buildaharness/runtime/i18n-browser': resolve(__dirname, 'packages/runtime/src/i18n-browser.ts'),
       '@buildaharness/runtime/i18n': resolve(__dirname, 'packages/runtime/src/i18n.ts'),
       '@buildaharness/runtime/mail/testkit': resolve(__dirname, 'packages/runtime/src/mail-testkit.ts'),
       '@buildaharness/runtime/plan-viewer/testkit': resolve(__dirname, 'packages/runtime/src/plan-viewer-testkit.ts'),
