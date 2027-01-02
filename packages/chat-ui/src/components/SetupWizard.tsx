@@ -3,6 +3,8 @@ import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
 import { dropDrafts, readDraft, useDraft } from '../shared-ui/drafts'
 import { LOCAL_SERVER_DEFAULT_URL } from '@buildaharness/runtime'
 import { listServerModels } from '../server-models'
+import { t } from '../messages/setup'
+import { withNodes } from '../messages/with-nodes'
 import {
   PROVIDER_SETUP,
   checkApiKeyFormat,
@@ -38,9 +40,9 @@ function ExternalLink({ url, label, isDesktop, copied, onCopy }: { url: string; 
   // Desktop's webview has no way to open the system browser, so offer the address to copy instead.
   return isDesktop ? (
     <p className="setup__hint">
-      Open <code>{label}</code> in your web browser{' '}
-      <button type="button" className="setup__link-button" onClick={() => void onCopy(url)}>Copy link</button>
-      {copied ? ' — copied!' : ''}
+      {withNodes(t('openInBrowser'), { address: <code>{label}</code> })}{' '}
+      <button type="button" className="setup__link-button" onClick={() => void onCopy(url)}>{t('copyLink')}</button>
+      {copied ? ` — ${t('copied')}` : ''}
     </p>
   ) : (
     <p className="setup__hint">
@@ -71,7 +73,7 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
       await onComplete(patch)
       dropDrafts('setup:')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong saving your settings. Please try again.')
+      setError(err instanceof Error ? err.message : t('saveFailed'))
       setBusy(false)
     }
   }
@@ -117,7 +119,7 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
     } finally {
       setBusy(false)
     }
-    if (!found) return setError('No answer from that address. Check that the server is running and allows this page, or type the model name.')
+    if (!found) return setError(t('noAnswer'))
     setModels(found)
     // Read now, not as it was when the search began: the person may have typed one meanwhile.
     if (!readDraft<string>('setup:model')?.value) setModel(found[0] ?? '')
@@ -141,11 +143,11 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
       <div className="setup" role="main">
         <div className="setup__card">
           <button type="button" className="setup__back" onClick={toChoice}>
-            ← Back
+            ← {t('back')}
           </button>
-          <h1>Connect {info.name}</h1>
+          <h1>{t('connectProvider', { provider: info.name })}</h1>
           {step.backend === 'openrouter' && <OpenRouterConnect />}
-          <p>Don’t have an account yet? No problem — here’s how to get a key:</p>
+          <p>{t('noAccount')}</p>
           <ol className="setup__steps">
             {info.steps.map((step) => <li key={step}>{step}</li>)}
           </ol>
@@ -161,13 +163,14 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
           )}
           {info.guide && (
             <>
-              <p className="setup__hint">Want every step spelled out, with the spending limit? See the step-by-step guide:</p>
+              <p className="setup__hint">{t('everyStep')}</p>
               <ExternalLink url={info.guide.url} label={info.guide.label} isDesktop={isDesktop} copied={copied} onCopy={copyLink} />
             </>
           )}
           <p className="setup__hint">
-            An API key is like a password that lets Aielia use your {info.name} account. It is stored{' '}
-            {isDesktop ? 'in your computer’s secure keychain' : 'only in this browser, on this device'} and is only ever sent to {info.name}.
+            {isDesktop
+              ? t('keyNoteDesktop', { provider: info.name })
+              : t('keyNoteBrowser', { provider: info.name })}
           </p>
           <form
             onSubmit={(e) => {
@@ -175,7 +178,7 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
               void handleSubmitKey(step.backend, warning !== null)
             }}
           >
-            <label className="setup__label" htmlFor="setup-api-key">API key</label>
+            <label className="setup__label" htmlFor="setup-api-key">{t('apiKey')}</label>
             <div className="setup__key-row">
               <input
                 id="setup-api-key"
@@ -191,12 +194,12 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
                 ref={focusKey}
                 disabled={busy}
               />
-              <button type="button" onClick={() => setShowKey((s) => !s)}>{showKey ? 'Hide' : 'Show'}</button>
+              <button type="button" onClick={() => setShowKey((s) => !s)}>{showKey ? t('hide') : t('show')}</button>
             </div>
             {error && <p className="setup__error" role="alert">{error}</p>}
             {warning && <p className="setup__warning" role="status">{warning}</p>}
             <button type="submit" className="setup__primary" disabled={busy || key.trim() === ''}>
-              {busy ? 'Checking…' : warning ? 'Continue anyway' : 'Check and start'}
+              {busy ? t('checking') : warning ? t('continueAnyway') : t('checkAndStart')}
             </button>
           </form>
         </div>
@@ -208,22 +211,22 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
     return (
       <div className="setup" role="main">
         <div className="setup__card">
-          <button type="button" className="setup__back" onClick={toChoice}>← Back</button>
-          <h1>Connect your own server</h1>
-          <p>Any server that speaks the OpenAI chat format works, such as Ollama or LM Studio. Your messages go to that server and no key is sent. Web search and page reading, if you use them, go to separate services.</p>
+          <button type="button" className="setup__back" onClick={toChoice}>← {t('back')}</button>
+          <h1>{t('ownServer')}</h1>
+          <p>{t('ownServerInfo')}</p>
           <form onSubmit={(e) => { e.preventDefault(); void finish({ llmBackend: 'local', localUrl: address.trim(), model: model.trim() }) }}>
-            <label className="setup__label" htmlFor="setup-address">Server address</label>
+            <label className="setup__label" htmlFor="setup-address">{t('serverAddress')}</label>
             <div className="setup__key-row">
               <input id="setup-address" value={address} onChange={(e) => { setAddress(e.target.value); setError(null) }} spellCheck={false} disabled={busy} />
-              <button type="button" disabled={busy || !address.trim()} onClick={() => void findModels()}>Find models</button>
+              <button type="button" disabled={busy || !address.trim()} onClick={() => void findModels()}>{t('findModels')}</button>
             </div>
-            <label className="setup__label" htmlFor="setup-model">Model</label>
+            <label className="setup__label" htmlFor="setup-model">{t('model')}</label>
             <div className="setup__key-row">
-              <input id="setup-model" list="setup-models" value={model} onChange={(e) => setModel(e.target.value)} placeholder="for example llama3.1" spellCheck={false} disabled={busy} />
+              <input id="setup-model" list="setup-models" value={model} onChange={(e) => setModel(e.target.value)} placeholder={t('modelExample')} spellCheck={false} disabled={busy} />
               <datalist id="setup-models">{models.map((m) => <option key={m} value={m} />)}</datalist>
             </div>
             {error && <p className="setup__error" role="alert">{error}</p>}
-            <button type="submit" className="setup__primary" disabled={busy || !address.trim() || !model.trim()}>Start</button>
+            <button type="submit" className="setup__primary" disabled={busy || !address.trim() || !model.trim()}>{t('start')}</button>
           </form>
         </div>
       </div>
@@ -233,25 +236,25 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
   return (
     <div className="setup" role="main">
       <div className="setup__card">
-        <h1>Welcome to Aielia 👋</h1>
-        <p>Aielia needs an AI model to think with. Let’s connect one — it takes about a minute.</p>
+        <h1>{t('welcome')}</h1>
+        <p>{t('needsModel')}</p>
 
         <OpenRouterConnect />
-        <h2 className="setup__subhead">{connectOffered ? 'Or choose a provider and paste a key' : 'Choose a provider and paste a key'}</h2>
+        <h2 className="setup__subhead">{connectOffered ? t('orChoose') : t('choose')}</h2>
         {PROVIDER_SETUP.map((p) => (
           <button key={p.backend} type="button" className="setup__option" disabled={busy} onClick={() => setStep({ kind: 'key', backend: p.backend })}>
-            <span className="setup__option-title">{p.name}{p.backend === 'openrouter' && <span className="setup__badge">Easiest start</span>}</span>
+            <span className="setup__option-title">{p.name}{p.backend === 'openrouter' && <span className="setup__badge">{t('easiest')}</span>}</span>
             <span className="setup__option-desc">{p.blurb}</span>
           </button>
         ))}
 
         <button type="button" className="setup__option" disabled={busy} onClick={() => setStep({ kind: 'local' })}>
-          <span className="setup__option-title">Local or other server</span>
-          <span className="setup__option-desc">A model running on your computer (Ollama, LM Studio) or your own server.</span>
+          <span className="setup__option-title">{t('localTitle')}</span>
+          <span className="setup__option-desc">{t('localDesc')}</span>
         </button>
 
         {error && <p className="setup__error" role="alert">{error}</p>}
-        <button type="button" className="setup__skip" onClick={onSkip}>Set up later</button>
+        <button type="button" className="setup__skip" onClick={onSkip}>{t('later')}</button>
       </div>
     </div>
   )
