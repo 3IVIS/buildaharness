@@ -1,3 +1,4 @@
+import { t } from '../messages/connection'
 import { ConnectionSettings } from './ConnectionSettings'
 import { SpendCapField } from './SpendCapField'
 import type { Connection } from './connection'
@@ -21,7 +22,7 @@ export function ConnectionSpendSettings(p: ConnectionSpendSettingsProps): React.
   return (
     <>
       {p.connection && p.onSaveConnection && <ConnectionSettings value={p.connection} onSave={p.onSaveConnection} onForget={p.onForgetConnection} showWeb={false} />}
-      <SpendCapField className="write__form" label="Spending cap (US dollars)" app={p.app} capUsd={p.capUsd} onCap={p.onCap} ready={p.ready} />
+      <SpendCapField className="write__form" label={t('capLabel')} app={p.app} capUsd={p.capUsd} onCap={p.onCap} ready={p.ready} />
     </>
   )
 }
