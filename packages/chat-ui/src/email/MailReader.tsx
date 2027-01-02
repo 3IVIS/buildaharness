@@ -48,7 +48,7 @@ export function MailReader({ message, onOpenAttachment, actions, spamReason, not
   const mismatched = view.links.filter((l) => l.mismatch)
   return (
     <article aria-label={t('message')} className="mail-reader">
-      <h3 className="mail-reader__subject">{message.subject || '(no subject)'}</h3>
+      <h3 className="mail-reader__subject">{message.subject || t('noSubject')}</h3>
       {note}
       {actions}
       {spamReason !== undefined && <p role="alert" className="mail-reader__warn" data-flag="probably_spam">{t('probablySpamDoNotFollow', { spamReason })}</p>}
@@ -73,7 +73,7 @@ export function MailReader({ message, onOpenAttachment, actions, spamReason, not
       {view.hiddenText.length > 0 && <p role="note" className="mail-reader__warn" data-flag="hidden_text">{t('thisMessageContainsTextYou')}</p>}
       {ordinary > 0 && !allowImages && (
         <p role="note" className="mail-reader__note">
-          {t('remote', { ordinary })}{' '}{ordinary === 1 ? 'image' : 'images'}{' '}{t('blockedShowing')}{' '}{ordinary === 1 ? 'it' : 'them'}{' '}{t('tellsTheSenderYouOpened')}{' '}
+          {t('remoteBlocked', { count: ordinary })}{' '}
           <button type="button" onClick={() => setAllowImages(true)}>{t('showImages')}</button>
         </p>
       )}

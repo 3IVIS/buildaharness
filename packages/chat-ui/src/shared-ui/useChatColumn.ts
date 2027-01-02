@@ -199,7 +199,7 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
       }
     } catch (e) {
       if (typed) giveBack(said)
-      add(controller.signal.aborted ? { from: 'aielia', text: 'Stopped.', record: true } : { from: 'aielia', text: readableError(e) }, at)
+      add(controller.signal.aborted ? { from: 'aielia', text: t('stoppedReply'), record: true } : { from: 'aielia', text: readableError(e) }, at)
     } finally {
       endRunning(name)
       session.running = undefined

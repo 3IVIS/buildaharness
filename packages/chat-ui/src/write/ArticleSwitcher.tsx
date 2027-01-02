@@ -8,12 +8,12 @@ export interface ArticleItem {
   name?: string
 }
 
-const shownName = (a: ArticleItem): string => (a.name ?? a.title) || 'Untitled'
+const shownName = (a: ArticleItem): string => (a.name ?? a.title) || t('untitledWord')
 
 /** The article's short name in the header, cut off with an ellipsis when it is long. Opens a list of articles and a way to rename the current one. */
 export function ArticleSwitcher({ articles, activeId, onSelect, onRename, onDelete, onNew, onImport, onOpenPage }: { articles: ArticleItem[]; activeId: string | undefined; onSelect: (id: string) => void; onRename: () => void; onDelete: () => void; onNew: () => void; onImport: (file: File) => void; /** Absent where pages cannot be read. */ onOpenPage?: () => void }): React.JSX.Element {
   const { open, setOpen, box, onKeyDown } = useButtonMenu()
-  const picker = useFilePicker({ accept: 'application/json,.json,.md,.mdx,.markdown,.txt,.html,.htm,.docx,.doc,.pptx,.ppsx,.ppt,.pps,application/pdf,.pdf', label: 'Choose an exported article', onFile: onImport })
+  const picker = useFilePicker({ accept: 'application/json,.json,.md,.mdx,.markdown,.txt,.html,.htm,.docx,.doc,.pptx,.ppsx,.ppt,.pps,application/pdf,.pdf', label: t('chooseExported'), onFile: onImport })
   const active = articles.find((a) => a.id === activeId)
   return (
     <div className="write__switcher" ref={box} onKeyDown={onKeyDown}>

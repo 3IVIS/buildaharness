@@ -382,7 +382,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
         {plannerChat.notKept && <p role="alert">{plannerChat.notKept}</p>}
         {offered && list && (
           <div className="plan-offer" role="region" aria-label={t('taskFromAnotherApp')}>
-            <p>{t('addTo')}{' '}{plan ? `“${nameOf(plan.title)}”` : 'a new plan'}? <strong>{offered.title}</strong></p>
+            <p>{t('addTo')}{' '}{plan ? `“${nameOf(plan.title)}”` : t('aNewPlan')}? <strong>{offered.title}</strong></p>
             {offered.notes && <p className="write__muted plan-offer__notes" tabIndex={0} aria-label={t('notes')}>{offered.notes}</p>}
             <button type="button" className="plan-primary" onClick={addOffered}>{t('addTask')}</button>{' '}
             <button type="button" className="write__link" onClick={dismissOffer}>{t('dismiss')}</button>

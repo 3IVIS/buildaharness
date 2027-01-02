@@ -1,3 +1,4 @@
+import { t } from '../messages/shared-more'
 import { Icon } from './icons'
 
 export interface RailTab {
@@ -24,7 +25,7 @@ interface Props {
 }
 
 /** The row of panel tabs: a side rail on a wide screen and a bottom bar on a phone. The tabs, icons and badges come from the host. */
-export function RailNav({ tabs, isOn, onPick, label = 'Panels', className = 'write__rail', badgeClassName = 'write__railbadge' }: Props): React.JSX.Element {
+export function RailNav({ tabs, isOn, onPick, label = t('panelsLabel'), className = 'write__rail', badgeClassName = 'write__railbadge' }: Props): React.JSX.Element {
   return (
     <nav className={className} aria-label={label}>
       {tabs.map((t) => (

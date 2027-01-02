@@ -1,0 +1,438 @@
+{
+"runtime.write-wording": {
+"jobDone": "{job}: fertig.",
+"stopLate": "„Stopp“ kam, als der letzte Schritt schon lief, deshalb wurde er beendet. Willst du sein Ergebnis nicht, liegt die Version davor im Verlauf.",
+"jobStopped": "{job}: gestoppt. Was vorher erledigt wurde, bleibt; danach lief nichts mehr.",
+"jobFailed": "{job} wurde nicht fertig: {reason}",
+"editing": "Wird bearbeitet",
+"askingEdits": "Änderungen werden angefragt",
+"thinking": "Denkt nach",
+"pagesUnread": {
+"one": "Ich konnte {pages} nicht lesen, deshalb folgt die Änderung dem nicht.",
+"other": "Ich konnte {pages} nicht lesen, deshalb folgt die Änderung ihnen nicht."
+},
+"rewrote": "Den Artikel neu geschrieben.",
+"undoHistory": "Rückgängig über den Verlauf.",
+"wroteNamed": "Den ersten Entwurf geschrieben und den Artikel „{name}“ genannt.",
+"wrote": "Den ersten Entwurf geschrieben.",
+"rewriteFailed": "Ich konnte den Artikel nicht neu schreiben",
+"draftFailed": "Ich konnte den Entwurf nicht schreiben",
+"articleUnchanged": "Der Artikel ist unverändert.",
+"outlineAndText": {
+"one": "Die Gliederung überarbeitet und {count} Textänderung gemacht.",
+"other": "Die Gliederung überarbeitet und {count} Textänderungen gemacht."
+},
+"outlineNotText": "Die Gliederung überarbeitet, aber die Textänderungen waren nicht möglich.",
+"outlineNoText": "Die Gliederung überarbeitet; am Text war nichts zu ändern.",
+"textNoOutline": {
+"one": "{count} Textänderung gemacht; an der Gliederung war nichts zu ändern.",
+"other": "{count} Textänderungen gemacht; an der Gliederung war nichts zu ändern."
+},
+"editFailed": "Ich konnte diese Änderung nicht vornehmen",
+"nothingToChange": "Dafür gibt es nichts zu ändern.",
+"outlineUnchanged": "Die Gliederung ist unverändert.",
+"madeSome": {
+"one": "{count} Änderung gemacht ({skipped} passten nicht).",
+"other": "{count} Änderungen gemacht ({skipped} passten nicht)."
+},
+"made": {
+"one": "{count} Änderung gemacht.",
+"other": "{count} Änderungen gemacht."
+},
+"reworked": "Die Gliederung überarbeitet.",
+"noEdits": "Daraus konnte ich keine Änderungen machen.",
+"addedSuggestions": {
+"one": "{count} Vorschlag hinzugefügt. Prüfe ihn unter Probleme.",
+"other": "{count} Vorschläge hinzugefügt. Prüfe sie unter Probleme."
+},
+"draftedStyle": "entwarf das Stilblatt ({fields})",
+"styleUnread": "konnte keinen Stil aus dem Text lesen ({reason})",
+"styleKept": "ließ das Stilblatt, wie es ist, weil es schon ausgefüllt ist",
+"styleNothing": "fand nichts, was ins Stilblatt gehört",
+"linksFailedWhy": "die Suche nach Verknüpfungen konnte nicht laufen ({reason})",
+"linksFailed": "die Suche nach Verknüpfungen konnte nicht laufen",
+"linksFound": {
+"one": "fand {count} mögliche Verknüpfung zwischen Abschnitten zum Bestätigen",
+"other": "fand {count} mögliche Verknüpfungen zwischen Abschnitten zum Bestätigen"
+},
+"linksNoneNew": {
+"one": "fand keine neuen Verknüpfungen zwischen Abschnitten ({count} steht schon im Reiter Verknüpfungen)",
+"other": "fand keine neuen Verknüpfungen zwischen Abschnitten ({count} stehen schon im Reiter Verknüpfungen)"
+},
+"linksNone": "fand keine Verknüpfungen zwischen Abschnitten",
+"checkKey": "Prüfe deinen Schlüssel und das Modell in den Einstellungen oder wähle neben dem Chat ein anderes Modell und versuche es erneut.",
+"editOff": "Bearbeite, was nicht stimmt.",
+"contradicted": "Widerlegt",
+"noSourceFound": "Keine Quelle gefunden",
+"searchFailed": "Suche fehlgeschlagen",
+"couldNotCheck": "Nicht prüfbar",
+"pagesKept": "Gefundene Seiten bleiben als vorgeschlagene Quellen unter dem Text: Bestätige die passenden.",
+"stoppedEarly": {
+"one": "Vorzeitig gestoppt: {count} Behauptung wurde geprüft",
+"other": "Vorzeitig gestoppt: {count} Behauptungen wurden geprüft"
+},
+"leftForRun": {
+"one": "und {count} bleibt für einen weiteren Lauf.",
+"other": "und {count} bleiben für einen weiteren Lauf."
+},
+"checkNotRun": "Die Prüfung konnte nicht laufen, deshalb wurde nichts als geprüft markiert.",
+"foundClaims": {
+"one": "Ich habe {count} Tatsachenbehauptung gefunden: {supported} belegt, {unsourced} ohne geprüfte Quelle, {rest} zum Ansehen.",
+"other": "Ich habe {count} Tatsachenbehauptungen gefunden: {supported} belegt, {unsourced} ohne geprüfte Quelle, {rest} zum Ansehen."
+},
+"flaggedSections": {
+"one": "{count} weiterer Abschnitt sollte wegen der Änderung geprüft werden.",
+"other": "{count} weitere Abschnitte sollten wegen der Änderung geprüft werden."
+},
+"detailsInIssues": "Einzelheiten stehen unter Probleme.",
+"published": "Als eingefrorener Stand veröffentlicht.",
+"stillOpen": {
+"one": "{count} Punkt war noch offen; er ist mit vermerkt.",
+"other": "{count} Punkte waren noch offen; sie sind mit vermerkt."
+},
+"sourcesChanged": {
+"one": "{count} Webquelle hat sich geändert",
+"other": "{count} Webquellen haben sich geändert"
+},
+"sourcesUnreachable": "{count} waren nicht erreichbar",
+"filesChanged": {
+"one": "{count} Datei aus dem Ordner hat sich geändert",
+"other": "{count} Dateien aus dem Ordner haben sich geändert"
+},
+"filesMissing": "{count} wurden nicht gefunden",
+"frozenCopy": "Eine eingefrorene Kopie dieser Version liegt im Verlauf.",
+"noClaimAffected": "Keine Behauptung scheint betroffen.",
+"claimsAffected": {
+"one": "{count} Behauptung ist vielleicht betroffen.",
+"other": "{count} Behauptungen sind vielleicht betroffen."
+},
+"sameAsStored": "gleich wie die gespeicherte Kopie.",
+"changedWord": "geändert.",
+"useNewText": "Übernimm den neuen Text in der Quellenzeile, wenn du so weit bist.",
+"storedWord": "gespeichert.",
+"unreadable": "{name}: konnte nicht gelesen werden ({reason}).",
+"emptyPdf": "{name}: enthält keinen lesbaren Text (ein gescanntes PDF ist ein Bild von Text).",
+"emptyFile": "{name}: enthält keinen lesbaren Text.",
+"unsupported": "{name}: Es lassen sich nur Text-, Code-, PDF- und Word-Dateien (.docx) lesen.",
+"filesStored": {
+"one": "Ich habe sie gespeichert und nach den betroffenen Behauptungen gesucht. Klicke in den Text, um sie darunter zu sehen und zu bestätigen.",
+"other": "Ich habe sie gespeichert und nach den betroffenen Behauptungen gesucht. Klicke in den Text, um sie darunter zu sehen und zu bestätigen."
+},
+"pathNotRead": "{path} konnte nicht gelesen werden. Wähle den Ordner erneut, falls er verschoben wurde.",
+"pathOnlyText": "{path}: Derzeit lassen sich nur Text- und Codedateien lesen.",
+"pathChanged": "{path} wurde geändert, seit du es gelesen hast.",
+"alreadySource": "{path} ist schon eine Quelle und unverändert.",
+"pageStored": "Ich habe die Seite gelesen und ihren Text gespeichert.",
+"pageSame": "Die Seite hat sich nicht geändert.",
+"pageChanged": {
+"one": "Die Seite hat sich geändert. {count} Behauptung ist vielleicht betroffen. Übernimm den neuen Text, um ihn zu nutzen.",
+"other": "Die Seite hat sich geändert. {count} Behauptungen sind vielleicht betroffen. Übernimm den neuen Text, um ihn zu nutzen."
+},
+"pageNotRead": "Die Seite konnte nicht gelesen werden.",
+"placeFailed": "Quelle gespeichert. Die Suche, wohin sie gehört, konnte nicht laufen.",
+"placeNone": "Quelle gespeichert. Ich habe keine Behauptung gefunden, die sie betrifft.",
+"placed": {
+"one": "Quelle gespeichert. Sie belegt vielleicht {count} Behauptung: Klicke in den Text, um das zu bestätigen.",
+"other": "Quelle gespeichert. Sie belegt vielleicht {count} Behauptungen: Klicke in den Text, um das zu bestätigen."
+},
+"newArticle": "Neuer Artikel",
+"working": "Wird bearbeitet…",
+"and": "und",
+"seeSources": "{found}: siehe Quellen.",
+"seeTheSources": "{found}, seit du sie gelesen hast: siehe Quellen.",
+"iDid": "Ich {first} und {second}."
+},
+"runtime.write-actions": {
+"openFirst": "Öffne oder erstelle zuerst einen Artikel.",
+"noName": "Es wurde kein Name eingegeben, deshalb hat sich nichts geändert.",
+"choosingFolder": "Ordner wird gewählt",
+"noFolder": "Es wurde kein Ordner gewählt.",
+"readFiles": {
+"one": "{count} Datei aus {folder} gelesen. Wähle sie im Feld Quellen, um sie als Quelle hinzuzufügen.",
+"other": "{count} Dateien aus {folder} gelesen. Wähle eine im Feld Quellen, um sie als Quelle hinzuzufügen."
+},
+"addingFile": "Die Datei wird hinzugefügt",
+"noLongerUsed": "{name} wird nicht mehr zum Prüfen von Behauptungen genutzt.",
+"readStored": "Ich habe die Seite gelesen und ihren Text gespeichert.",
+"linkStored": "Link gespeichert. {reason}",
+"pasteInstead": "Füge stattdessen den Abschnitt ein.",
+"selectFirst": "Markiere zuerst Text im Artikel und füge ihn dann hinzu.",
+"addingComment": "Der Kommentar wird hinzugefügt",
+"addingSource": "Die Quelle wird hinzugefügt",
+"openingVersion": "Die Version wird geöffnet",
+"versionShown": "Diese Version wird im Hauptfenster gezeigt. Mit „Aktuell“ wechselst du zurück.",
+"versionCompared": "Diese Version wird im Hauptfenster mit dem jetzigen Artikel verglichen.",
+"readingStyle": "Der Stil wird aus dem Text gelesen",
+"filledIn": "Ausgefüllt: {fields}. Bearbeite, was nicht stimmt.",
+"styleNotRead": "Der Stil ließ sich nicht aus dem Text lesen: {reason}",
+"nothingForStyle": "Ich habe nichts gefunden, was zum Stil gehört."
+},
+"runtime.write-jobs": {
+"openFirst": "Öffne oder erstelle zuerst einen Artikel.",
+"verifyRepo": "Die Behauptungen gegen das Repository prüfen",
+"verifyWeb": "Im Web nach Quellen suchen und die Behauptungen prüfen",
+"verifyingWith": "Wird mit {model} geprüft",
+"lookup": "{step} (Suche {n})",
+"checkNotFinished": "Die Prüfung konnte nicht abgeschlossen werden",
+"findClaims": "Die Tatsachenbehauptungen suchen und gegen ihre Quellen prüfen",
+"checkingWith": "Wird mit {model} geprüft",
+"fillStyle": "Stil und Verknüpfungen aus dem Artikel ausfüllen",
+"fillingStyle": "Stil und Verknüpfungen werden ausgefüllt",
+"couldNotDo": "Das konnte ich nicht tun",
+"exporting": "Der Artikel wird exportiert",
+"exportCancelled": "Der Export wurde abgebrochen, deshalb wurde keine Datei gespeichert.",
+"savedAs": "Der Artikel wurde als {file} gespeichert.",
+"exportedAs": "Der Artikel wurde als {file} exportiert. Dein Browser hat die Datei in die Downloads gelegt."
+},
+"runtime.doctor": {
+"proxyReachable": "Proxy erreichbar",
+"unexpectedBody": "unerwartete Antwort",
+"timedOut": "Zeitüberschreitung",
+"notFound": "nicht gefunden",
+"notDirectory": "kein Ordner",
+"exited": "mit Code {code} beendet"
+},
+"runtime.fact-status": {
+"waiting": "noch nicht gespeichert: wartet auf deine Bestätigung",
+"thisChatOnly": "nur in dieser Unterhaltung, nicht gespeichert"
+},
+"runtime.key-check": {
+"nothingPasted": "Nichts eingefügt. Kopiere den Schlüssel von der Website des Anbieters und füge ihn hier ein.",
+"hasSpaces": "Darin stehen Leerzeichen — ein API-Schlüssel ist eine einzige durchgehende Zeichenfolge. Prüfe, ob du nur den Schlüssel kopiert hast.",
+"tooShort": "Das ist zu kurz für einen vollständigen API-Schlüssel. Prüfe, ob du alles kopiert hast.",
+"unreachable": "{name} war zum Prüfen des Schlüssels nicht erreichbar — bist du online? Du kannst trotzdem fortfahren; er wird bei deiner ersten Nachricht erprobt.",
+"refused": "{name} hat diesen Schlüssel nicht angenommen. Prüfe, ob du ihn ganz kopiert hast und er nicht gelöscht wurde.",
+"unexpected": "{name} hat mit einem unerwarteten Fehler geantwortet (HTTP {status}), der Schlüssel ließ sich nicht prüfen. Du kannst trotzdem fortfahren."
+},
+"runtime.providers": {
+"openrouterBlurb": "Am besten für den Einstieg: ein Konto für viele KI-Modelle, Guthaben im Voraus und Ausgabengrenzen, die du bestimmst.",
+"openrouterTitle": "Ausgabengrenze setzen (empfohlen, 2 Minuten)",
+"openrouterSafety1": "Öffne die Seite „Guardrails“ und klicke auf „New Guardrail“.",
+"openrouterSafety2": "Setze eine Ausgabengrenze in Dollar — zum Beispiel 5 $ im Monat. Ist sie erreicht, werden Anfragen abgelehnt, sodass dich eine entgleiste Aufgabe nicht überraschen kann.",
+"openrouterSafety3": "Optional: Wähle unter den Erlaubnislisten für Modelle oder Anbieter nur die Modelle, die du nutzen willst (leer lassen erlaubt alle).",
+"openrouterSafety4": "Speichere die Regel und weise sie dem gerade erstellten Schlüssel zu.",
+"openrouterStep1": "Gehe zu openrouter.ai und registriere dich (Google, GitHub oder E-Mail).",
+"openrouterStep2": "Lade unter openrouter.ai/settings/credits ein paar Dollar Guthaben auf. 5 $ reichen lange. Das Guthaben ist im Voraus bezahlt, du kannst also nicht mehr ausgeben, als du auflädst — lass „auto top-up“ aus, außer du willst es.",
+"openrouterStep3": "Öffne openrouter.ai/keys, klicke auf „+ New key“, nenne ihn „Aielia“, wähle ein Ablaufdatum und kopiere den Schlüssel sofort.",
+"anthropicBlurb": "Direkt von den Machern von Claude. Bezahlung nach Verbrauch mit Guthaben im Voraus.",
+"anthropicStep1": "Gehe zu console.anthropic.com und registriere dich oder melde dich an.",
+"anthropicStep2": "Lade unter „Billing“ ein paar Dollar Guthaben auf (die API wird getrennt vom Claude-Chat-Abo abgerechnet).",
+"anthropicStep3": "Öffne console.anthropic.com/settings/keys, klicke auf „Create Key“ und kopiere ihn sofort.",
+"openaiBlurb": "Bezahlung nach Verbrauch. Dein OpenAI-Konto braucht eine aktivierte Abrechnung.",
+"openaiStep1": "Gehe zu platform.openai.com und registriere dich oder melde dich an.",
+"openaiStep2": "Lade unter „Billing“ ein paar Dollar Guthaben auf (die API wird getrennt vom ChatGPT-Abo abgerechnet).",
+"openaiStep3": "Öffne platform.openai.com/api-keys, klicke auf „Create new secret key“ und kopiere ihn sofort.",
+"deepseekBlurb": "Die eigene API von DeepSeek: sehr niedrige Preise und ein langer Kontext. Bezahlung nach Verbrauch aus einem Guthaben im Voraus.",
+"deepseekStep1": "Gehe zu platform.deepseek.com und registriere dich oder melde dich an.",
+"deepseekStep2": "Lade unter „Top up“ ein paar Dollar Guthaben auf (der Verbrauch wird davon abgezogen).",
+"deepseekStep3": "Öffne platform.deepseek.com/api_keys, klicke auf „Create new API key“ und kopiere ihn sofort."
+},
+"runtime.key-rules": {
+"keyRule1": "Das sieht nach einem OpenRouter-Schlüssel aus, nicht nach einem von Anthropic. Geh zurück und wähle OpenRouter, oder füge einen Anthropic-Schlüssel ein (beginnt mit sk-ant-).",
+"keyRule2": "Anthropic-Schlüssel beginnen mit sk-ant-. Prüfe, ob du den richtigen kopiert hast.",
+"keyRule3": "Das sieht nach einem Anthropic-Schlüssel aus, nicht nach einem von OpenAI. Geh zurück und wähle Anthropic, oder füge einen OpenAI-Schlüssel ein (beginnt mit sk-).",
+"keyRule4": "OpenAI-Schlüssel beginnen mit sk-. Prüfe, ob du den richtigen kopiert hast.",
+"keyRule5": "Das sieht nach einem Anthropic-Schlüssel aus, nicht nach einem von DeepSeek. Geh zurück und wähle Anthropic, oder füge einen DeepSeek-Schlüssel ein (beginnt mit sk-).",
+"keyRule6": "Das sieht nach einem OpenRouter-Schlüssel aus, nicht nach einem von DeepSeek. Geh zurück und wähle OpenRouter, oder füge einen DeepSeek-Schlüssel ein (beginnt mit sk-).",
+"keyRule7": "DeepSeek-Schlüssel beginnen mit sk-. Prüfe, ob du den richtigen kopiert hast.",
+"keyRule8": "OpenRouter-Schlüssel beginnen mit sk-or-. Prüfe, ob du den richtigen kopiert hast."
+},
+"runtime.errors": {
+"storageFull": "Der Speicher dieses Browsers für diese Seite ist voll, deshalb ließ sich das nicht speichern. Lösche einige Chats oder schaffe Platz auf dem Datenträger und versuche es erneut.",
+"keyRejected": "Die {backend}-API hat die Anfrage abgelehnt — prüfe deinen API-Schlüssel.",
+"noCreditDirect": "Dein {backend}-Konto hat kein Guthaben mehr, oder die Ausgabengrenze des Schlüssels ist erreicht. Lade beim Anbieter Guthaben auf und versuche es erneut.",
+"noCredit": "Das Konto beim Modelldienst hat kein Guthaben mehr, oder die Ausgabengrenze des Schlüssels ist erreicht. Lade beim Anbieter Guthaben auf und versuche es erneut.",
+"busyDirect": "Die {backend}-API ist ausgelastet oder du hast ihr Anfragelimit erreicht. Warte kurz und versuche es erneut.",
+"busy": "Der Modelldienst ist ausgelastet oder du hast sein Anfragelimit erreicht. Warte kurz und versuche es erneut.",
+"unavailableDirect": "Die {backend}-API ist vorübergehend nicht verfügbar. Versuche es gleich noch einmal.",
+"errorDirect": "Die {backend}-API hat einen Fehler zurückgegeben. Versuche es gleich noch einmal.",
+"unreachableDirect": "Die {backend}-API ist nicht erreichbar. Prüfe dein Netz und versuche es erneut.",
+"unreadable": "Die Antwort des Modells ließ sich nicht lesen. Versuche es gleich noch einmal.",
+"wentWrong": "Etwas ist schiefgelaufen{detail}. Versuche es gleich noch einmal."
+},
+"runtime.memory-summary": {
+"certainty": "Sicherheit: {level}",
+"established": "festgehalten am {date}",
+"project": "Projekt: {name}",
+"pending": "Wartet auf Bestätigung:",
+"none": "Nichts",
+"flagged": "markiert: liest sich wie eine Anweisung — vor dem Bestätigen prüfen",
+"rejectedBefore": "früher abgelehnt — erneut gesagt",
+"byReviewerUnchecked": "von der Gedächtnisprüfung vorgeschlagen, nicht unabhängig geprüft",
+"byReviewer": "von der Gedächtnisprüfung vorgeschlagen",
+"retire": "Ausmustern: {fact}",
+"youSaid": "du hast gesagt: „{words}“",
+"confirmHint": "Nutze /memory confirm <n|Kategorie> oder /memory reject <n|Kategorie>.",
+"facts": "Was ich weiß:",
+"forgetHint": "Mit /memory forget <n> entfernst du einen Eintrag.",
+"noneYet": "Noch nichts",
+"reminders": "Erinnerungen:",
+"done": "erledigt",
+"weights": "Gewichte der Vorgehensweisen:",
+"decompositions": "Gelernte Zerlegungen (die neuesten, bis 20):",
+"recoveries": "Behebungsfolgen (die neuesten, bis 20):",
+"success": "{percent} % Erfolg"
+},
+"runtime.memory-health": {
+"pendingFlagged": "Gedächtnis wartend: {count} ({flagged} markiert)",
+"pendingCount": "Gedächtnis wartend: {count}",
+"consolidatedThrough": "letzte Zusammenführung: bis Protokolleintrag #{seq}",
+"neverConsolidated": "letzte Zusammenführung: nie",
+"auditEntries": "{count} Einträge",
+"off": "aus",
+"store": "Gedächtnis: {facts} Informationen, {used}/{budget} Zeichen",
+"overBudget": "über dem Budget: Nicht alle Informationen werden jedes Mal gezeigt; führe sie zusammen oder lösche einige",
+"reviewFlagged": "markierte Einträge mit /memory prüfen",
+"auditWritesOff": "Änderungsprotokoll: {audit}, Speichern AUS, Modus {mode}",
+"auditWritesOn": "Änderungsprotokoll: {audit}, Speichern an, Modus {mode}"
+},
+"runtime.usage": {
+"tokensInOut": "{input} ein / {output} aus (Token)",
+"noUsage": "In dieser Sitzung noch kein Verbrauch.",
+"lastTurn": "Letzte Antwort",
+"thisSession": "Diese Sitzung",
+"claudeCost": "Die Kosten sind der echte Verbrauch deiner Claude-Code-Sitzung — mit Pro- oder Max-Abo steht dort vielleicht 0 $.",
+"estimatedCost": "Die Kosten sind eine Schätzung aus einer festen Preistabelle, keine echten Abrechnungsdaten.",
+"tokens": "Token",
+"cost": "Kosten"
+},
+"runtime.write-view": {
+"nothingSaved": "Noch nichts gespeichert",
+"firstVersion": "Erste Version",
+"noTextChanges": "Keine Textänderungen",
+"linesChanged": "+{added} −{removed} Zeilen",
+"yourWord": "Deine Angabe"
+},
+"runtime.write-turn": {
+"stopped": "Gestoppt. Deine Nachricht wurde nicht beantwortet und nichts geändert.",
+"readingMessage": "Deine Nachricht wird gelesen",
+"checkNotStarted": "Die Prüfung wurde nicht gestartet",
+"readingPages": "Die genannten Seiten werden gelesen",
+"newArticle": "Neuer Artikel",
+"modelFailed": "Der Modellaufruf ist fehlgeschlagen",
+"putBackQuestion": "Du hast den Artikel seit dieser Antwort geändert. Trotzdem auf den Stand vor der Antwort zurücksetzen? Der jetzige Stand wird vorher im Verlauf gespeichert. Mit „Abbrechen“ sendest du die Nachricht erneut, ohne zurückzusetzen.",
+"putItBack": "Zurücksetzen",
+"verifyAgainst": "Die Behauptungen gegen {address} prüfen",
+"verifyAttached": "Die Behauptungen gegen die angebundenen Repositories prüfen",
+"openThenRepo": "Öffne oder erstelle zuerst einen Artikel und wähle dann das Repository.",
+"typeAddress": "Tippe eine GitHub-Adresse wie github.com/owner/repo oder wähle einen Ordner.",
+"listingRepo": "Das Repository wird aufgelistet",
+"listing": "{name} wird aufgelistet",
+"couldNotList": "Ich konnte {name} nicht auflisten: {reason}",
+"verifyFolder": "Die Behauptungen gegen einen Ordner auf diesem Computer prüfen",
+"openThenFolder": "Öffne oder erstelle zuerst einen Artikel und wähle dann den Ordner.",
+"noFolderNothing": "Es wurde kein Ordner gewählt, deshalb wurde nichts geprüft.",
+"listingFolder": "Der Ordner wird aufgelistet",
+"folderNotUsed": "Ich konnte diesen Ordner nicht nutzen: {reason}",
+"addingFiles": "Die Dateien werden hinzugefügt",
+"addedAsCode": "{name}: als Code hinzugefügt.",
+"added": "{name}: hinzugefügt.",
+"copyOfFile": "Das ist eine Kopie der Datei. Änderungen hier ändern nicht das Original.",
+"notExported": "Diese Datei ist kein exportierter Artikel.",
+"fileCut": "Die Datei ist zu lang, deshalb wurden nur die ersten {count} Zeichen übernommen. Der Rest fehlt im Artikel.",
+"pageCut": "Die Seite ist zu lang, deshalb wurden nur die ersten {count} Zeichen übernommen. Der Rest fehlt im Artikel.",
+"copyOfPage": "Das ist eine Kopie der Seite in ihrem jetzigen Stand. Änderungen hier ändern nicht das Original, und die Seite bleibt als Quelle erhalten."
+},
+"runtime.session": {
+"needsOff": "Braucht {layers}, das ist aus, deshalb hat dies keine Wirkung.",
+"alsoControls": "Steuert auch: {layers}.",
+"costEvidence": "Kosten: {cost}. Belege: {evidence}.",
+"sessionMessages": {
+"one": "{count} Nachricht in dieser Sitzung",
+"other": "{count} Nachrichten in dieser Sitzung"
+}
+},
+"runtime.chat-days": {
+"today": "Heute",
+"yesterday": "Gestern",
+"earlier": "Früher"
+},
+"runtime.mail-actions": {
+"laterToday": "Später heute (in 3 Stunden)",
+"tomorrow": "Morgen um 8:00",
+"nextMonday": "Nächsten Montag um 8:00",
+"accountNotOpen": "Dieses Konto ist nicht geöffnet.",
+"notAllowed": "Dieses Konto erlaubt das nicht.",
+"noTrash": "Dieses Konto hat keinen Papierkorb.",
+"noJunk": "Dieses Konto hat keinen Spam-Ordner.",
+"noArchive": "Dieses Konto hat keinen Archiv-Ordner."
+},
+"runtime.mail-sign-in": {
+"notAddress": "Das sieht nicht nach einer E-Mail-Adresse aus.",
+"enterPassword": "Gib das App-Passwort ein.",
+"unknownProvider": "Unbekannter E-Mail-Anbieter „{name}“.",
+"plainServer": "Gib den Server als reinen Namen ein, etwa imap.example.com (ohne http://, ohne Port).",
+"hintIcloud": "Für iCloud nimm ein app-spezifisches Passwort von account.apple.com, nicht das Passwort deiner Apple-ID.",
+"hintYahoo": "Für Yahoo erstelle in den Sicherheitseinstellungen des Kontos ein App-Passwort.",
+"hintFastmail": "Für Fastmail erstelle unter Settings, Privacy and Security ein App-Passwort mit IMAP-Zugriff.",
+"hintOther": "Nimm ein App-Passwort, falls der Dienst eines anbietet, und prüfe, ob IMAP in den Kontoeinstellungen eingeschaltet ist.",
+"signInRefused": "Der Server hat die Anmeldung nicht angenommen.",
+"passwordRefused": "Der Server hat Benutzername oder Passwort abgelehnt.",
+"declinedQuestion": "Du hast die Systemfrage zu diesem Server abgelehnt, deshalb wurde nichts verbunden.",
+"serverNameRefused": "Diese App verbindet sich nicht mit diesem Servernamen.",
+"unreachable": "Der Mailserver ist nicht erreichbar. Prüfe den Servernamen und deine Verbindung.",
+"unreadableAnswer": "Der Mailserver hat eine Antwort gegeben, die Aielia nicht lesen konnte. Nichts wurde geändert.",
+"notImap": "Dieses Konto ist kein IMAP-Konto.",
+"alreadyConnected": "Dieses Konto ist schon verbunden.",
+"popAccount": "Das ist ein POP-Konto. Aielia braucht IMAP.",
+"noServer": "Mail zeigt für dieses Konto keinen Mailserver (zum Beispiel bei einem Exchange-Konto). Nutze stattdessen das Formular mit dem Servernamen.",
+"noAddress": "Mail zeigt die E-Mail-Adresse für dieses Konto nicht.",
+"securePort": "Mail verbindet sich mit diesem Server auf Port {port}. Aielia kann nur den sicheren Port 993 nutzen."
+},
+"runtime.mail-todo-groups": {
+"do_now": "Jetzt tun",
+"schedule": "Einplanen",
+"quick_answers": "Kurze Antworten",
+"can_wait": "Kann warten"
+},
+"runtime.mail-window": {
+"day": "Tag",
+"days": {
+"one": "{count} Tag",
+"other": "{count} Tage"
+},
+"allMessages": "Alle Nachrichten",
+"lastPeriod": "Zeitraum: {period}"
+},
+"runtime.mail-filing": {
+"lookedAt": "{threads} Unterhaltung(en) angesehen: {placed} von {informative} informativen haben einen vorgeschlagenen Ordner; {needAction} brauchen dich und bleiben, wo sie sind.",
+"nothingMoved": "Nichts wurde verschoben.",
+"unreviewed": "{count} von {threads} konnten nicht geprüft werden (der KI-Aufruf scheiterte oder gab keine Antwort), deshalb sind sie nicht dabei. Starte erneut, um nur diese zu wiederholen.",
+"notRead": "Aielia konnte diese nicht lesen.",
+"noAnswerThis": "Keine Antwort für diese.",
+"modelSilent": "Das Modell hat für diese nicht geantwortet.",
+"fitsFolder": "Passt in diesen Ordner."
+},
+"runtime.mail-todo": {
+"toDo": "Zu erledigen",
+"needsReply": "Antwort nötig",
+"waitingOthers": "Warten auf andere",
+"important": "wichtig",
+"urgent": "dringend",
+"wantedSoon": "bald erwartet",
+"knownPerson": "eine direkte Nachricht von jemandem, den du kennst",
+"youMoved": "Du hast dies nach {group} verschoben.",
+"notUrgent": "Du hast gesagt, dass dies nicht dringend ist."
+},
+"runtime.mail-mailbox": {
+"readOff": "Aielia darf die E-Mails dieses Kontos noch nicht lesen, deshalb wurde nichts an die KI gesendet. Schalte „Aielia diese E-Mails lesen lassen“ ein, um danach zu fragen."
+},
+"runtime.recurrence": {
+"byHand": "nur von Hand",
+"everyHour": {
+"one": "jede Stunde",
+"other": "alle {count} Stunden"
+},
+"onceOn": "einmal am {date} um {time} {zone}",
+"sunday": "jeden Sonntag um {time} {zone}",
+"monday": "jeden Montag um {time} {zone}",
+"tuesday": "jeden Dienstag um {time} {zone}",
+"wednesday": "jeden Mittwoch um {time} {zone}",
+"thursday": "jeden Donnerstag um {time} {zone}",
+"friday": "jeden Freitag um {time} {zone}",
+"saturday": "jeden Samstag um {time} {zone}",
+"monthlyOn": "monatlich am {day}. um {time} {zone}",
+"daily": "täglich um {time} {zone}",
+"weekdays": "werktags um {time} {zone}"
+}
+}

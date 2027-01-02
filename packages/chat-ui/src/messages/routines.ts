@@ -2,6 +2,26 @@ import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of Routines. */
 export const english = {
+  sampleLong: 'Changes here are not kept. Add your AI key in Settings to use Aielia on your own routines.',
+  sampleShort: 'Not kept.',
+  tabRoutines: 'Routines',
+  tabWaiting: 'Waiting',
+  tabWaitingCount: 'Waiting ({count})',
+  tabSettings: 'Settings',
+  tabRoutine: 'Routine',
+  refusedWhy: ' Refused: {reasons}',
+  emailText: 'Subject: {subject}\n\n{body}',
+  capNone: 'no cap',
+  capARun: '{amount} a run',
+  capADay: '{amount} a day',
+  dateField: 'Date',
+  couldNotRun: 'Routines could not run',
+  aRoutine: 'A routine',
+  runFailedWhy: 'It failed: {reason}',
+  seeRunRecord: 'see the run record',
+  waitsForYes: 'It waits for your yes in Routines.',
+  couldNotEmailYou: 'Aielia could not email you',
+  routineWas: 'This routine was {state}.',
   noRoutineYet: 'No routine yet',
   aRoutineIsAFixed: 'A routine is a fixed list of steps with a schedule. It is kept',
   whatShouldHappenAndWhen: 'What should happen, and when?',
@@ -56,7 +76,7 @@ export const english = {
   thisRoutineWasSeeRuns: 'This routine was {state}. See Runs for why.',
   missingBeforeItCan: 'Missing before it can',
   runs: 'Runs',
-  sendsToWithoutAsking: 'Sends to {unattendedRecipientsroutine} without asking.',
+  sendsToWithoutAsking: 'Sends to {addresses} without asking.',
   asksBeforeItSends: 'Asks before it sends.',
   show: 'Show',
   importAndExport: 'Import and export',
@@ -225,6 +245,10 @@ export const english = {
   badgeFailed: 'Failed',
   badgeSkipped: 'Skipped',
   badgeMissed: 'Missed',
+  missingToTurnOn: 'Missing before it can be turned on',
+  missingToRun: 'Missing before it can run',
+  aboutRoutineComputer: 'A routine is a fixed list of steps with a schedule. It is kept on this computer.',
+  aboutRoutineBrowser: 'A routine is a fixed list of steps with a schedule. It is kept in this browser.',
 }
 
 export const t = messages('chat.routines', english)

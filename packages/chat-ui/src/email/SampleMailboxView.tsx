@@ -725,10 +725,10 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
         const from = getKept<string | undefined>(o.scope, 'address', () => undefined)
         return (
           <p key={`${o.scope}:${o.key}`} role="alert" className="mail-done__problem">
-            {name} {o.how === 'save' ? tr('notSavedToDrafts') : o.maybeSent ? tr('mayNotBeSent') : 'was not sent'}: {o.error}{' '}
+            {name} {o.how === 'save' ? tr('notSavedToDrafts') : o.maybeSent ? tr('mayNotBeSent') : tr('wasNotSent')}: {o.error}{' '}
             {o.scope === scope
               ? <button type="button" onClick={() => reopen(o.key)}>{tr('openMessage')}</button>
-              : <span>{tr('itIsKeptOpen')}{' '}{from ?? 'that mailbox'}{' '}{tr('againToSeeIt')}</span>}{' '}
+              : <span>{tr('itIsKeptOpen')}{' '}{from ?? tr('thatMailbox')}{' '}{tr('againToSeeIt')}</span>}{' '}
             <button type="button" onClick={() => clearOutgoingError(o.scope, o.key)}>{tr('dismiss')}</button>
           </p>
         )

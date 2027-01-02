@@ -107,6 +107,7 @@ const isDesktop = (): boolean => typeof window !== 'undefined' && window.matchMe
 const isWide = (): boolean => typeof window !== 'undefined' && window.matchMedia?.('(min-width: 640px)').matches === true
 
 const STATUS_LABEL = CLAIM_STATUS_LABEL
+const VERDICT_WORD = { supported: 'verdictSupported', partly_supported: 'verdictPartlySupported', contradicted: 'verdictContradicted', not_supported: 'verdictNotSupported' } as const
 
 const sectionAt = sectionUnderCursor
 
@@ -408,7 +409,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     for (const id of held) if (id && !there.has(id) && !deletedHere.current.has(id) && !(await store.load(id))) gone.add(id)
     if (gone.size === 0) return false
     const isGone = (id: string): boolean => gone.has(id)
-    const names = [...gone].map((id) => { const a = knownArticles.current.find((x) => x.id === id); return `“${(a?.name ?? a?.title) || 'Untitled'}”` })
+    const names = [...gone].map((id) => { const a = knownArticles.current.find((x) => x.id === id); return `“${(a?.name ?? a?.title) || say('untitledWord')}”` })
     const open = activeIdRef.current
     const openGone = Boolean(open && gone.has(open))
     if (jobAbout.current && gone.has(jobAbout.current)) jobRef.current?.stop('hard')
@@ -584,7 +585,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         if (saysDone) setBannerText({ text: `${label}: done.${doneNote}`, inChat: false })
       } catch (e) {
         jobAbout.current = about
-        setBannerText({ text: `${label} did not finish: ${storageProblem(e) ?? (e instanceof Error ? e.message : String(e))}`, inChat: false })
+        setBannerText({ text: say('jobNotFinished', { job: label, reason: storageProblem(e) ?? (e instanceof Error ? e.message : String(e)) }), inChat: false })
       }
       return
     }
@@ -602,7 +603,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       // The step running at the Stop was given up, so the job did not finish and is not said to have.
       if (gate?.cut) { gate.cut = false; throw new TurnAbortedError() }
       const failed = explain ? services.modelError?.() : undefined
-      if (failed && !saidInJob.current.some((t) => t.includes(failed.replace(/[.\s]+$/, '')))) setNotice(failureText(`${label} did not work`, new Error(failed), services.backend))
+      if (failed && !saidInJob.current.some((t) => t.includes(failed.replace(/[.\s]+$/, '')))) setNotice(failureText(say('jobNotWork', { job: label }), new Error(failed), services.backend))
     }
     await runWriteJob<WorkKind, Step, ChatLine>({
       jobs, spend: services.spend, lastLineId: () => lineId,
@@ -766,7 +767,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     const id = activeIdRef.current
     if (!id) return
     const current = articles.find((a) => a.id === id)
-    const name = (current?.name ?? current?.title) || 'Untitled'
+    const name = (current?.name ?? current?.title) || say('untitledWord')
     const working = (): boolean => (jobRef.current !== null && jobAbout.current === id) || (styleReading?.id === id && styleReading.state === 'reading')
     const refuse = (): void => setBannerText({ text: say('beingWorkedOn', { name }), inChat: false })
     if (working()) return refuse()
@@ -973,7 +974,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   async function importWordFile(file: File, step: Step): Promise<void> {
     const { html, comments } = await readWordFile(file)
     const ports = importPorts()
-    const added = comments.length === 0 ? '' : ` ${comments.length} reviewer comment${comments.length === 1 ? ' is' : 's are'} in Issues.`
+    const added = comments.length === 0 ? '' : ` ${say('reviewerComments', { count: comments.length })}`
     await importArticleWork({
       ...ports,
       setNotice: (text) => ports.setNotice(`${text}${added}`),
@@ -1312,7 +1313,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       busy={busy !== null}
       badge={<span className="write__badge" title={say('earlyStageAlphaSoftwareExpect')}>{say('alpha')}</span>}
       headerItems={<>
-        <ArticleSwitcher articles={articles} activeId={activeId} onSelect={(id) => void run(say('jobOpeningArticle'), async () => { await select(id) }, true, ' It is open.').then(() => { switchedByWriter.current = true })} onRename={() => void renameArticle()} onDelete={() => void deleteArticle()} onNew={() => void createArticle()} onImport={(f) => void importArticle(f)} onOpenPage={services.canReadPages ? () => void openPage() : undefined} />
+        <ArticleSwitcher articles={articles} activeId={activeId} onSelect={(id) => void run(say('jobOpeningArticle'), async () => { await select(id) }, true, ` ${say('itIsOpen')}`).then(() => { switchedByWriter.current = true })} onRename={() => void renameArticle()} onDelete={() => void deleteArticle()} onNew={() => void createArticle()} onImport={(f) => void importArticle(f)} onOpenPage={services.canReadPages ? () => void openPage() : undefined} />
         <ExportMenu disabled={!activeId || busy !== null} open={meta ? openWork(meta) : []} sources={meta ? citedSourceCount(draft, meta) : 0} claimsUnknown={Boolean(meta && meta.claims.length === 0 && bundle?.markdown.trim() && meta.claimsCheckedText !== textFingerprint(bundle.markdown))} onReview={() => { if (meta) showIssues(collectIssues(meta).map((b) => b.category).filter((c) => c !== 'links' && c !== 'stale')) }} onExport={(format, withSources) => void exportArticle(format, withSources)} />
         {showPublish && <button type="button" className="write__primary" onClick={() => void publish()} disabled={!activeId || busy !== null}>{say('publish')}</button>}
       </>}
@@ -1326,7 +1327,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       tabs={SIDE_TABS.map((t) => ({ ...t, icon: RAIL_ICONS[t.id], badge: t.id === 'issues' ? issues : undefined, badgeLabel: say('issueCount', { count: issues }) }))}
       panel={panelOf}
       keepPanels
-      mainTab={{ label: 'Text', icon: RAIL_ICONS.text }}
+      mainTab={{ label: say('textTab'), icon: RAIL_ICONS.text }}
       chatIcon={RAIL_ICONS.chat}
       chatBefore="settings"
       view={{ tab: tab === 'text' ? 'main' : tab, open: railOpen, set: (change) => { if (change.tab !== undefined) setTab(change.tab === 'main' ? 'text' : change.tab as Tab); if (change.open !== undefined) setRailOpen(change.open) } }}
@@ -1441,7 +1442,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
               }}
               onAcceptNew={(sourceId) => change(say('jobSaving'), async (id) => { const r = await service.acceptSourceChange(id, sourceId); if (!r.ok && r.reason) setNotice(r.reason) })}
               onVerify={(claimId) => change(say('lookingWith', { model: modelLabel(chatModel) }), async (id) => { const r = await service.verifyClaims(id, { claimIds: [claimId], model: chatModel }); setNotice(verifyText(r)) })}
-              onCheck={(claimId) => change(say('checkingWith', { model: modelLabel(chatModel) }), async (id) => { const r = await service.checkClaim(id, claimId, chatModel); setNotice(r.status === 'checked' ? say('checkedWith', { chatModel, verdict: r.verdict.replace('_', ' '), reason: r.reason }) : r.status === 'no_sources' ? say('thereIsNoStoredPassage') : r.reason) })}
+              onCheck={(claimId) => change(say('checkingWith', { model: modelLabel(chatModel) }), async (id) => { const r = await service.checkClaim(id, claimId, chatModel); setNotice(r.status === 'checked' ? say('checkedWith', { chatModel, verdict: say(VERDICT_WORD[r.verdict]), reason: r.reason }) : r.status === 'no_sources' ? say('thereIsNoStoredPassage') : r.reason) })}
             />}
           </>
         ) : (

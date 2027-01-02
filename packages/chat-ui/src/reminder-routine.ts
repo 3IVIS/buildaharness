@@ -3,7 +3,7 @@ import { isTauri } from '@tauri-apps/api/core'
 import { routineFromReminder, type AssistantConfig, type ReminderRepeat } from '@buildaharness/aielia'
 import type { ReminderRecord } from '@buildaharness/runtime'
 
-const REPEAT_WORD: Record<ReminderRepeat, string> = { daily: 'daily', weekdays: 'weekday', weekly: 'weekly', monthly: 'monthly' }
+const REPEAT_WORD = { daily: 'freqDaily', weekdays: 'freqWeekday', weekly: 'freqWeekly', monthly: 'freqMonthly' } as const satisfies Record<ReminderRepeat, string>
 
 const routineId = (reminderId: string): string => `reminder-${reminderId}`
 
@@ -20,7 +20,7 @@ export async function hasReminderRoutine(reminderId: string): Promise<boolean> {
  */
 export async function makeReminderRoutine(config: AssistantConfig, reminder: ReminderRecord, repeat: ReminderRepeat): Promise<{ said: string; replaced: boolean }> {
   const routine = routineFromReminder({ id: routineId(reminder.id), text: reminder.rawText, due: new Date(reminder.dueAt!), repeat, zone: Intl.DateTimeFormat().resolvedOptions().timeZone })
-  const word = REPEAT_WORD[repeat]
+  const word = t(REPEAT_WORD[repeat])
   if (isTauri()) {
     const { desktopRoutinesKit, desktopRoutinesServices } = await import('./routines/desktop-platform')
     const services = desktopRoutinesServices(config, await desktopRoutinesKit(config))

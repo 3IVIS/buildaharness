@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { t } from '../messages/plan'
 import { outlineCommand } from '@buildaharness/runtime'
 import type { PlanStoreService, Workplan } from '@buildaharness/aielia'
 
@@ -27,6 +28,6 @@ export function useUndoKeys(step: (way: 'undo' | 'redo') => void): void {
 export async function stepPlan(plans: PlanStoreService, planId: string, way: 'undo' | 'redo', say: (text: string) => void, show: (plan: Workplan) => void): Promise<void> {
   const done = await plans[way](planId)
   if (!done.ok) return say(done.reason)
-  say(`${way === 'undo' ? 'Undid' : 'Redid'}: ${done.label}`)
+  say(t(way === 'undo' ? 'undidWord' : 'redidWord', { label: done.label }))
   show(done.plan)
 }

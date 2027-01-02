@@ -106,13 +106,13 @@ export function FilingReview({ view, onOpen, mover }: { view: FilingView; onOpen
           })}
           <div className="fr__foot">
             <span>{t('selected', { picked })}{plan.staying > 0 ? t('stayInTheInbox2', { staying: plan.staying }) : ''}</span>
-            <button type="button" className="fr__primary" disabled={picked === 0} onClick={() => setReviewing(true)}>{t('review', { picked })}{' '}{picked === 1 ? 'move' : 'moves'}</button>
+            <button type="button" className="fr__primary" disabled={picked === 0} onClick={() => setReviewing(true)}>{t('reviewMoves', { count: picked })}</button>
           </div>
         </>
       )}
       {reviewing && (
         <div className="fr__plan" role="region" aria-label={t('movesToReview')}>
-          <p className="wb__lead">{picked} {picked === 1 ? 'email' : 'emails'} {mover ? 'will move' : 'would move'}:</p>
+          <p className="wb__lead">{mover ? t('willMove', { count: picked }) : t('wouldMove', { count: picked })}</p>
           <ul className="wb__list">
             {plan.moves.map((m) => <li key={m.folderId}>{m.threadIds.length} → {m.folder}</li>)}
           </ul>

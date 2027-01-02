@@ -7,39 +7,40 @@ import { localDay } from '../shared-ui/dates'
 import { shortDay, STATUS_WORDS } from './Outline'
 import { keepFocus } from './keep-focus'
 
-const FIELD_WORDS: Record<string, string> = { title: 'title', notes: 'notes', doneWhen: 'done when', status: 'status', blockedReason: 'blocked because', duration: 'working days', notBefore: 'not before', due: 'due', actualStart: 'started', actualFinish: 'finished', owner: 'owner' }
+const FIELD_KEYS = { title: 'fieldTitle', notes: 'fieldNotes', doneWhen: 'fieldDoneWhen', status: 'fieldStatus', blockedReason: 'fieldBlockedReason', duration: 'fieldDuration', notBefore: 'fieldNotBefore', due: 'fieldDue', actualStart: 'fieldActualStart', actualFinish: 'fieldActualFinish', owner: 'fieldOwner' } as const
+const fieldWord = (k: string): string => (k in FIELD_KEYS ? t(FIELD_KEYS[k as keyof typeof FIELD_KEYS]) : k)
 const weekdayNames = (): string[] => [t('daySun'), t('dayMon'), t('dayTue'), t('dayWed'), t('dayThu'), t('dayFri'), t('daySat')]
 
 /** One operation in words. Names come from the plan before and after, so an added task can be named too. */
 function opLine(op: WorkplanOperation, before: Workplan, after: Workplan): string {
   const name = (id: string): string => `"${(after.tasks.find((t) => t.id === id) ?? before.tasks.find((t) => t.id === id))?.title ?? id}"`
   const value = (k: string, v: unknown): string => (v === null ? t('cleared') : k === 'status' ? STATUS_WORDS[v as keyof typeof STATUS_WORDS] ?? String(v) : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? shortDay(v) : Array.isArray(v) ? v.join(', ') : String(v))
-  const fields = (skip: string[]): string => Object.entries(op).filter(([k]) => !skip.includes(k)).map(([k, v]) => `${FIELD_WORDS[k] ?? k}: ${value(k, v)}`).join('; ')
+  const fields = (skip: string[]): string => Object.entries(op).filter(([k]) => !skip.includes(k)).map(([k, v]) => `${fieldWord(k)}: ${value(k, v)}`).join('; ')
   switch (op.op) {
     case 'add_task': return op.parentId ? t('addTaskUnder', { title: op.title, parent: name(op.parentId) }) : t('addTaskNamed', { title: op.title })
-    case 'update_task': return `Change ${name(op.id)} (${fields(['op', 'id'])})`
-    case 'move_task': return `Move ${name(op.id)}${op.parentId ? ` under ${name(op.parentId)}` : ''}`
-    case 'remove_task': return `Remove ${name(op.id)}`
-    case 'add_link': return `${name(op.to)} waits for ${name(op.from)}`
+    case 'update_task': return t('opChange', { name: name(op.id), fields: fields(['op', 'id']) })
+    case 'move_task': return op.parentId ? t('opMoveUnder', { name: name(op.id), parent: name(op.parentId) }) : t('opMove', { name: name(op.id) })
+    case 'remove_task': return t('opRemove', { name: name(op.id) })
+    case 'add_link': return t('opWaits', { name: name(op.to), other: name(op.from) })
     case 'update_link':
     case 'remove_link': {
       const link = before.links.find((l) => l.id === op.id)
-      const which = link ? `the wait of ${name(link.to.id)} for ${name(link.from.id)}` : 'a dependency'
-      return op.op === 'remove_link' ? `Remove ${which}` : `Change ${which}`
+      const which = link ? t('opTheWait', { name: name(link.to.id), other: name(link.from.id) }) : t('opADependency')
+      return op.op === 'remove_link' ? t('opRemove', { name: which }) : t('opChangeLink', { name: which })
     }
     case 'set_calendar': {
       const day = (v: string | null): string => (v === null ? t('none') : shortDay(v))
       const parts = [
-        op.projectStart !== undefined && `project start ${day(op.projectStart)}`,
-        op.deadline !== undefined && `deadline ${day(op.deadline)}`,
-        op.workingDays && `working days ${op.workingDays.map((d) => weekdayNames()[d]).join(', ')}`,
-        op.holidays && `holidays ${op.holidays.map(shortDay).join(', ') || 'none'}`,
+        op.projectStart !== undefined && t('opProjectStart', { day: day(op.projectStart) }),
+        op.deadline !== undefined && t('opDeadline', { day: day(op.deadline) }),
+        op.workingDays && t('opWorkingDays', { days: op.workingDays.map((d) => weekdayNames()[d]!).join(', ') }),
+        op.holidays && t('opHolidays', { days: op.holidays.map(shortDay).join(', ') || t('none') }),
       ].filter(Boolean)
-      return `Set ${parts.join(', ')}`
+      return t('opSet', { parts: parts.join(', ') })
     }
     case 'update_plan': {
-      const parts = [op.title !== undefined && `title "${op.title}"`, op.goal !== undefined && `goal "${op.goal}"`, op.doneMeans !== undefined && `done means "${op.doneMeans}"`].filter(Boolean)
-      return `Set ${parts.join(', ')}`
+      const parts = [op.title !== undefined && t('opTitle', { value: op.title }), op.goal !== undefined && t('opGoal', { value: op.goal ?? '' }), op.doneMeans !== undefined && t('opDoneMeans', { value: op.doneMeans ?? '' })].filter(Boolean)
+      return t('opSet', { parts: parts.join(', ') })
     }
     default: return t('changeThePlan')
   }

@@ -57,7 +57,7 @@ export function ScheduleEditor({ routine, onChange, onCancel, wanted, onOpened }
     else { opened.current = true; setForm(formOf(routine)) }
     onOpened?.()
   }, [wanted]) // eslint-disable-line react-hooks/exhaustive-deps -- only a new request opens it
-  const caps = `${limits.perRunUsd === undefined ? 'no cap' : `$${limits.perRunUsd.toFixed(2)}`} a run, ${limits.perDayUsd === undefined ? 'no cap' : `$${limits.perDayUsd.toFixed(2)}`} a day`
+  const caps = `${t('capARun', { amount: limits.perRunUsd === undefined ? t('capNone') : `$${limits.perRunUsd.toFixed(2)}` })}, ${t('capADay', { amount: limits.perDayUsd === undefined ? t('capNone') : `$${limits.perDayUsd.toFixed(2)}` })}`
 
   if (!onChange) return <p className="routine-schedule">{recurrenceWords(schedule.rule)} · {caps}</p>
 
@@ -94,7 +94,7 @@ export function ScheduleEditor({ routine, onChange, onCancel, wanted, onOpened }
           {kinds().map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
         </select>
       </label>
-      {form.kind === 'once' && input('date', 'Date', 'date')}
+      {form.kind === 'once' && input('date', t('dateField'), 'date')}
       {form.kind === 'weekly' && (
         <label>{t('dayOfTheWeek')}
           <select value={form.weekday} onChange={(e) => put('weekday', e.target.value)}>

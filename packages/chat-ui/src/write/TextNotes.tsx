@@ -106,6 +106,8 @@ const SHORT_WINDOW = '(max-height: 500px)'
  * paragraph or a section: its comments and sources show here. One line adds to it: type a comment, paste a link or passage, or state your own
  * word; drop a file anywhere in this box, or use the paperclip.
  */
+const UNIT_TITLE = { sentence: 'sentenceTitle', paragraph: 'paragraphTitle', section: 'sectionTitle', article: 'articleTitle' } as const
+
 export function TextNotes({ issues, issuesCount, links, history, meta, markdown, selection, grownUnit, busy, model, height, onHide, onHeight, onAdd, onFiles, onSaveComments, onDetach, onConfirm, onRead, onAcceptNew, onLines, onVerify, folder, onPickFolder, onUseFolderFile, onCloseFolder, onCheck, canSearch, candidates, onFindSources, onUseCandidate, onDismissCandidates }: Props): React.JSX.Element {
   // On a short window (a zoomed page, a phone on its side) the box starts as its one line, so that the text above it can be read.
   const [collapsed, setCollapsed] = useState(() => window.matchMedia?.(SHORT_WINDOW).matches === true)
@@ -124,7 +126,7 @@ export function TextNotes({ issues, issuesCount, links, history, meta, markdown,
   const unit = selection ? textUnitAt(markdown, selection.start, selection.end) : undefined
   const claims = unit ? claimsInRange(meta, unit) : []
   /** What the box is about, whichever tab is open: the unit picked with Select more, the sentence under the cursor, or a phrase picked out by hand. */
-  const unitLabel = grownUnit ? grownUnit[0].toUpperCase() + grownUnit.slice(1) : selection && selection.start === selection.end ? 'Sentence' : say('selectedText')
+  const unitLabel = grownUnit ? say(UNIT_TITLE[grownUnit as keyof typeof UNIT_TITLE]) : selection && selection.start === selection.end ? say('sentenceTitle') : say('selectedText')
   const comments = unit ? commentsInRange(meta, unit) : []
   const open = comments.filter((c) => c.state === 'open')
   const saveComments = (typed: string): unknown => {

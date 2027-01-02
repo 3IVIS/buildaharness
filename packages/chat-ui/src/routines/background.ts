@@ -1,5 +1,6 @@
 // Keeps the desktop app's routines on time while it runs: src-tauri/src/background.rs sends the tick, this runs what is due.
 // The model, the pages and the mail account are only connected once a routine is on.
+import { t } from '../messages/routines'
 import type { AssistantConfig } from '@buildaharness/aielia'
 import type { LockFiles } from '@buildaharness/runtime'
 import { announceRoutinesChanged } from './changes'
@@ -32,7 +33,7 @@ export async function startRoutinesBackground(config: AssistantConfig, host: Bac
     const text = error instanceof Error ? error.message : String(error)
     if (text === told) return
     told = text
-    await host.notify('Routines could not run', text).catch(() => {})
+    await host.notify(t('couldNotRun'), text).catch(() => {})
   }
 
   const tick = async (): Promise<void> => {
@@ -51,8 +52,8 @@ export async function startRoutinesBackground(config: AssistantConfig, host: Bac
       for (const run of runs) {
         if (run.state !== 'waiting_for_approval' && run.state !== 'failed') continue
         const found = await store.get(run.routineId)
-        const name = found.status === 'ok' ? found.value.name : 'A routine'
-        await host.notify(name, run.state === 'failed' ? `It failed: ${run.reason ?? 'see the run record'}` : 'It waits for your yes in Routines.').catch(() => {})
+        const name = found.status === 'ok' ? found.value.name : t('aRoutine')
+        await host.notify(name, run.state === 'failed' ? t('runFailedWhy', { reason: run.reason ?? t('seeRunRecord') }) : t('waitsForYes')).catch(() => {})
       }
       for (const e of errors) await trouble(new Error(e.reason))
       if (!errors.length) told = undefined

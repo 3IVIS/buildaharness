@@ -1,11 +1,12 @@
 import { t, english } from '../messages/shared'
+import { t as tr } from '../messages/helpers'
 import type { ChatModeBox as ModeOptions } from '@buildaharness/runtime'
 import { ModelPicker } from './ModelPicker'
 import { Markdown } from './Markdown'
 import { DictationButton } from './Dictation'
 import { PRIVACY_URL, TERMS_URL } from '@buildaharness/aielia'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AI_DISCLOSURE, CLI_DEFAULT_LABEL, NAME_CLOSE, NAME_OPEN, modelLabel, checklistAt, elapsedText, stageSentence, workPlan, type WorkKind, type ResultLine } from '@buildaharness/aielia'
+import { CLI_DEFAULT_LABEL, NAME_CLOSE, NAME_OPEN, modelLabel, checklistAt, elapsedText, stageSentence, workPlan, type WorkKind, type ResultLine } from '@buildaharness/aielia'
 import { ICON_PATHS, Icon, IconButton } from './icons'
 import './chat-pane.css'
 
@@ -260,7 +261,7 @@ export function ChatPane(p: ChatPaneProps): React.JSX.Element {
       {p.spend}
       {p.footer}
       <p className="write__disclaimer">
-        {AI_DISCLOSURE}{' '}
+        {tr('aiDisclosure')}{' '}
         <a href={TERMS_URL} target="_blank" rel="noreferrer">{t('terms')}</a> · <a href={PRIVACY_URL} target="_blank" rel="noreferrer">{t('privacy')}</a>
       </p>
     </section>

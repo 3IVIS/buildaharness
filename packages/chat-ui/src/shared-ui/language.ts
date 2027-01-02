@@ -5,7 +5,12 @@ import { safeStorage } from './safe-storage'
 export type Translations = Record<string, MessageCatalog>
 
 /** The translations the app ships, each fetched only when its language is used. A language is added here with its catalogs. */
-export const TRANSLATIONS: Partial<Record<LanguageCode, () => Promise<{ default: Translations }>>> = {}
+export const TRANSLATIONS: Partial<Record<LanguageCode, () => Promise<{ default: Translations }>>> = {
+  de: () => import('../i18n/de'),
+}
+
+/** Translated by machine and not yet read through by someone who speaks the language; the menu says so. */
+export const BETA_LANGUAGES: readonly LanguageCode[] = ['de']
 
 /** The languages that can be chosen. */
 export const AVAILABLE_LANGUAGES: readonly LanguageCode[] = ['en', ...(Object.keys(TRANSLATIONS) as LanguageCode[])]

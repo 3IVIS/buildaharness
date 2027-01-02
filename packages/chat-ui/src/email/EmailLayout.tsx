@@ -141,10 +141,10 @@ export function EmailLayout({ appSwitch, actions, banner, folders, list, reader,
     <AppShell
       app="email" className="email-shell" {...(appSwitch ? { appSwitch } : {})} {...(actions ? { actions } : {})} notice={banner} {...(goTo ? { goTo } : {})} store={safeStorage}
       tabs={[
-        { id: 'folders', label: 'Folders', icon: MAIL_ICONS.folder },
-        { id: 'todo', label: t('toDoHeading'), icon: MAIL_ICONS.todo, badge: todoCount, ...(todoCount > 0 ? { name: t('toDoOpen', { count: todoCount }), badgeLabel: `${todoCount} open` } : {}) },
+        { id: 'folders', label: t('foldersTab'), icon: MAIL_ICONS.folder },
+        { id: 'todo', label: t('toDoHeading'), icon: MAIL_ICONS.todo, badge: todoCount, ...(todoCount > 0 ? { name: t('toDoOpen', { count: todoCount }), badgeLabel: t('openCount', { count: todoCount }) } : {}) },
       ]}
-      mainTab={{ label: 'Email', icon: MAIL_ICONS.mail }} chatIcon={MAIL_ICONS.chat} {...(chat ? { chat } : {})}
+      mainTab={{ label: t('emailTab'), icon: MAIL_ICONS.mail }} chatIcon={MAIL_ICONS.chat} {...(chat ? { chat } : {})}
       panel={(tab) => tab === 'folders'
         ? <div className="email__tree" onClick={() => { fromTodo.current = undefined; giveWay() }}>{folders}</div>
         : <div

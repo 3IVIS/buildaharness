@@ -1,6 +1,6 @@
 import { keepSnapshot, takeSnapshotBefore } from '@buildaharness/runtime'
 import { auditReply, replyAuditEnabled } from './reply-audit.js'
-import { plannedReminderCount, BEYOND_PLAN_NOTICE, type ReminderAllowance } from './planned-actions.js'
+import { plannedReminderCount, beyondPlanNotice, type ReminderAllowance } from './planned-actions.js'
 import type { MemoryImport, ImportedMessage } from './import-files.js'
 import { withSideCallPolicy } from '@buildaharness/runtime'
 import { containsActionRecord, stripActionRecord, FORGED_ACTION_RECORD_NOTE } from './action-record.js'
@@ -1096,7 +1096,7 @@ export class PersonalAssistant {
       if (allowance) {
         // Said by the system, whatever the reply itself claims.
         if (allowance.exceeded && delivered.status === 'ok') {
-          delivered.reply = [delivered.reply, BEYOND_PLAN_NOTICE].filter(Boolean).join('\n\n')
+          delivered.reply = [delivered.reply, beyondPlanNotice()].filter(Boolean).join('\n\n')
           allowance.exceeded = false
         }
         await this.memory.set(reminderAllowanceKey(sessionId), allowance)

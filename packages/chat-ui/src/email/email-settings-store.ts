@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import type { RemovableSettings } from '@buildaharness/aielia'
 
 /**
@@ -13,7 +14,7 @@ export const NOT_STORED = 'this device would not store it (its storage is full o
  */
 export const localStorageSettings = ({ strict = false }: { strict?: boolean } = {}): RemovableSettings => ({
   getSetting: async (k) => { try { const v = localStorage.getItem(`aielia-email.${k}`); return v ? JSON.parse(v) : undefined } catch { return undefined } },
-  setSetting: async (k, v) => { try { localStorage.setItem(`aielia-email.${k}`, JSON.stringify(v)) } catch { if (strict) throw new Error(NOT_STORED) } },
-  removeSetting: async (k) => { try { localStorage.removeItem(`aielia-email.${k}`) } catch { if (strict) throw new Error(NOT_STORED) } },
+  setSetting: async (k, v) => { try { localStorage.setItem(`aielia-email.${k}`, JSON.stringify(v)) } catch { if (strict) throw new Error(t('notStored')) } },
+  removeSetting: async (k) => { try { localStorage.removeItem(`aielia-email.${k}`) } catch { if (strict) throw new Error(t('notStored')) } },
 })
 

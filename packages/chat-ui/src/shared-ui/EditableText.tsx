@@ -1,3 +1,4 @@
+import { t } from '../messages/shared-more'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useLeaveField } from './drafts'
 import { StaleDraft } from './StaleDraft'
@@ -73,7 +74,7 @@ function Editable({ value, onSave, label, draftKey, memoryOnly, multiline = fals
         role="button"
         tabIndex={0}
         aria-label={label}
-        title={trigger === 'dblclick' ? 'Double-click to edit' : 'Click to edit'}
+        title={trigger === 'dblclick' ? t('doubleClickToEdit') : t('clickToEdit')}
         className={`write__editable ${value.trim() === '' ? 'is-empty' : ''} ${className ?? ''}`}
         onClick={trigger === 'click' ? start : onActivate}
         onDoubleClick={trigger === 'dblclick' ? start : undefined}
@@ -83,7 +84,7 @@ function Editable({ value, onSave, label, draftKey, memoryOnly, multiline = fals
       </span>
       {field.stale && <StaleDraft saved={value} typed={field.text} onKeepMine={field.keepMine} onUseSaved={field.revert} />}
       {field.failed && !field.stale && (
-        <span className="write__reason" role="status">Not saved: “{field.text}”. <button type="button" className="write__link" onClick={field.commit}>Try again</button> <button type="button" className="write__link" onClick={field.revert}>Discard</button></span>
+        <span className="write__reason" role="status">{t('notSaved', { text: field.text })}{' '}<button type="button" className="write__link" onClick={field.commit}>{t('tryAgain')}</button> <button type="button" className="write__link" onClick={field.revert}>{t('discard')}</button></span>
       )}
     </>
   )

@@ -65,7 +65,7 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
 
   async function job(kind: PlanWorkKind, turn: ChatTurn, run: (planId: string, port: PlanChatPort) => Promise<string>): Promise<ChatReply> {
     // With no model at all nothing is started: the reply says what is missing and how to add it.
-    if (services.noModel) return canAddKey ? { text: NEEDS_KEY, action: { id: 'add-key', label: t('addKey') } } : { text: services.noModel }
+    if (services.noModel) return canAddKey ? { text: t('needsKey'), action: { id: 'add-key', label: t('addKey') } } : { text: services.noModel }
     const started = Date.now()
     const spent = conn.spentUsd()
     let outcome: 'done' | 'stopped' | 'failed' = 'failed'
@@ -96,7 +96,7 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
 
   async function review(port: PlanChatPort, signal: AbortSignal): Promise<string> {
     const done = await reviewPlan({ port, llmClient: llm, model: conn.models.chat(), signal })
-    return done.kind === 'reviewed' && done.open.length > 0 ? `${done.text} They are under Issues.` : done.text
+    return done.kind === 'reviewed' && done.open.length > 0 ? t('underIssues', { text: done.text }) : done.text
   }
 
   /** Keeps what a change or a draft left waiting and returns its words. */

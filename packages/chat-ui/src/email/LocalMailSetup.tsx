@@ -95,7 +95,7 @@ export function LocalMailSetup({ source, listAccountNames, openFullDiskAccessSet
           {namesError && <p role="alert">{t('couldNotGetTheNames', { namesError })}</p>}
           <p className="local-setup__note">{t('aieliaNeverReadsAnAccounts')}</p>
           <p>
-            <button type="button" className="reply__primary" disabled={picked.size === 0} onClick={() => onUse([...picked], Object.fromEntries(phase.d.accounts.map((a, i) => [a.id, `${names.get(a.id) ?? (a.scheme === 'local' ? t('onThisComputer') : `Account ${i + 1}`)} · ${recent.get(a.id) ?? 0} recent`])))}>{t('useTheseAccounts')}</button>
+            <button type="button" className="reply__primary" disabled={picked.size === 0} onClick={() => onUse([...picked], Object.fromEntries(phase.d.accounts.map((a, i) => [a.id, `${names.get(a.id) ?? (a.scheme === 'local' ? t('onThisComputer') : t('accountNumbered', { number: i + 1 }))} · ${t('recentCount', { count: recent.get(a.id) ?? 0 })}`])))}>{t('useTheseAccounts')}</button>
             {' '}<button type="button" onClick={onSignIn}>{t('signInToAnAccount')}</button>
             {' '}<button type="button" onClick={onCancel}>{t('back')}</button>
           </p>

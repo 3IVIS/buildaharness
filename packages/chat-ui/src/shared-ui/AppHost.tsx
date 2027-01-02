@@ -1,3 +1,4 @@
+import { t } from '../messages/shared-more'
 import { startFailure } from './safe-storage'
 import { useEffect, useState } from 'react'
 
@@ -36,13 +37,13 @@ export function AppHost<T>({ name, opening, load, onClose, backClass, bodyClass,
   useEffect(() => { if (up) onOpened?.() }, [up]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const reload = (): void => { setOpened(undefined); setFresh((n) => n + 1) }
-  const waiting = error ? <p role="alert">{name} could not start: {error}</p> : <p>{opening}</p>
+  const waiting = error ? <p role="alert">{t('couldNotStart', { name, error })}</p> : <p>{opening}</p>
 
   return (
     <div className="write-host">
       {opened ? children(opened.value, reload) : (
         <>
-          <div className="write-host__bar"><button type="button" className={backClass} onClick={onClose}>← Back to chat</button></div>
+          <div className="write-host__bar"><button type="button" className={backClass} onClick={onClose}>{t('backToChat')}</button></div>
           {bodyClass ? <div className={bodyClass}>{waiting}</div> : waiting}
         </>
       )}

@@ -19,7 +19,7 @@ export async function attachFiles(files: readonly File[], already: readonly Atta
   for (const file of files) {
     if (file.type.startsWith('image/')) {
       if (!intake?.accepted) problems.push(t('cannotReadPictures', { file: file.name }))
-      else if (intake.already + pictures.length >= ATTACHMENT_MAX_PICTURES) problems.push(`${file.name} was left out: one message takes ${ATTACHMENT_MAX_PICTURES} pictures.`)
+      else if (intake.already + pictures.length >= ATTACHMENT_MAX_PICTURES) problems.push(t('leftOutPictures', { file: file.name, max: ATTACHMENT_MAX_PICTURES }))
       else {
         try {
           pictures.push({ name: file.name || 'picture', id: await intake.keep(file) })
@@ -45,14 +45,14 @@ export async function attachFiles(files: readonly File[], already: readonly Atta
       if (documentFormatForFile(file) !== 'pdf') { problems.push(t('noText', { file: file.name })); continue }
       const room = ATTACHMENT_MAX_PICTURES - (intake?.already ?? 0) - pictures.length
       if (!intake?.accepted) problems.push(t('scannedNeedsModel', { file: file.name }))
-      else if (room <= 0) problems.push(`${file.name} was left out: one message takes ${ATTACHMENT_MAX_PICTURES} pictures.`)
+      else if (room <= 0) problems.push(t('leftOutPictures', { file: file.name, max: ATTACHMENT_MAX_PICTURES }))
       else {
         try {
           const { pages, total } = await draw(file, room)
           for (const page of pages) pictures.push({ name: page.name, id: await intake.keep(page) })
           problems.push(total > pages.length
             ? t('scannedFirstPages', { file: file.name, pages: pages.length, total })
-            : `${file.name} looks scanned, so its ${total === 1 ? 'page was' : `${total} pages were`} attached as ${total === 1 ? 'a picture' : 'pictures'}.`)
+            : t('scannedAttached', { file: file.name, count: total }))
         } catch (error) {
           console.error('[could not draw a PDF]', error)
           problems.push(t('pagesNotDrawn', { file: file.name }))

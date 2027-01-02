@@ -1,4 +1,5 @@
 import type { ILLMClient } from '@buildaharness/runtime'
+import { t } from '../messages/email'
 import { assembleMailboxWith, type AssembleMailboxOptions, type MailboxPartOf } from '@buildaharness/runtime/mail'
 import { EmailWorkbench, createMailboxEmailApp, resultOf, type MailJobRecorder, type WorkbenchEvent } from '@buildaharness/aielia'
 import { filingRuleStorage } from './rule-storage'
@@ -27,5 +28,5 @@ export const assembleMailbox = (parts: MailboxPartOf[], o: AssembleOptions, reco
       context?.signal?.addEventListener('abort', () => job.stop('soft'), { once: true })
       return resultOf(job)
     },
-    notConnectedReply: 'Aielia\'s mail chat is not connected to a model here, so it cannot answer about this mailbox. You can still read and search it.',
+    get notConnectedReply() { return t('mailChatNotConnected') },
   })

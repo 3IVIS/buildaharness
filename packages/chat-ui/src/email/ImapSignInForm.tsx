@@ -87,14 +87,14 @@ export function ImapSignInForm({ onSubmit, onCancel, loadSuggestions }: Props): 
       <form onSubmit={(e) => { e.preventDefault(); void submit() }} className="local-setup__form">
         <label>{t('mailProvider')}{' '}
           <select value={preset} onChange={(e) => setPreset(e.target.value)} disabled={busy}>
-            {IMAP_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}{p.status === 'untested' ? ' (not yet tried)' : ''}</option>)}
+            {IMAP_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}{p.status === 'untested' ? ` ${t('notYetTried')}` : ''}</option>)}
             <option value={OTHER}>{t('anotherServer')}</option>
           </select>
         </label>
         {typed && (
           <>
             <label>{t('incomingServerImap')}{' '}<input value={imapHost} onChange={(e) => setImapHost(e.target.value)} placeholder="imap.example.com" disabled={busy} autoCapitalize="off" spellCheck={false} /></label>
-            <label>{t('outgoingServerSmtp')}{' '}<input value={smtpHost} onChange={(e) => setSmtpHost(e.target.value)} placeholder="smtp.example.com (optional)" disabled={busy} autoCapitalize="off" spellCheck={false} /></label>
+            <label>{t('outgoingServerSmtp')}{' '}<input value={smtpHost} onChange={(e) => setSmtpHost(e.target.value)} placeholder={t('smtpExample')} disabled={busy} autoCapitalize="off" spellCheck={false} /></label>
             <p className="local-setup__note">{t('onlyServersThatUseThe')}</p>
           </>
         )}

@@ -1,3 +1,4 @@
+import { t } from '../messages/shared-more'
 import { useRef } from 'react'
 
 interface Props {
@@ -60,7 +61,7 @@ export function Splitter({ label, axis, grow, measure, limits, onSize, onReset, 
       aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'}
       aria-label={label}
       tabIndex={0}
-      title={`${label}: drag, or use the arrow keys. Double-click to reset.`}
+      title={t('dragOrUseTheArrow', { label })}
       className={`write__split write__split--${axis}${className ? ` ${className}` : ''}`}
       style={style}
       onPointerDown={onPointerDown}

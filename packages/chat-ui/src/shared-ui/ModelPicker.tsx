@@ -1,3 +1,4 @@
+import { t } from '../messages/shared-more'
 import { useEffect, useRef, useState } from 'react'
 
 /**
@@ -33,12 +34,12 @@ export function ModelPicker({ label, value, suggestions, onChange, placeholder, 
   return (
     <span className="write__model" ref={box}>
       <input aria-label={label} title={label} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape' && text !== value) { e.preventDefault(); e.stopPropagation(); reverted.current = true; e.currentTarget.blur() } }} spellCheck={false} />
-      <button type="button" className="write__chev" aria-label={`${label}: choose from the list`} aria-haspopup="listbox" aria-expanded={open} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="write__chev" aria-label={t('chooseFromTheList', { label })} aria-haspopup="listbox" aria-expanded={open} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen((o) => !o)}>
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>
       {open && (
-        <ul className="write__menu write__menu--right" role="listbox" aria-label={`${label}: models`}>
-          {suggestions.length === 0 && <li className="write__muted">No list for this provider. Type a model id.</li>}
+        <ul className="write__menu write__menu--right" role="listbox" aria-label={t('models', { label })}>
+          {suggestions.length === 0 && <li className="write__muted">{t('noListForThisProvider')}</li>}
           {suggestions.map((m) => (
             <li key={m} role="option" aria-selected={m === value}>
               <button type="button" className={m === value ? 'is-on' : ''} onClick={() => { setOpen(false); setText(m); if (m !== value) onChange(m) }}>{m}</button>

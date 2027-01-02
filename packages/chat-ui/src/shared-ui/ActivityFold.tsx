@@ -1,3 +1,4 @@
+import { t } from '../messages/shared-more'
 import { useEffect, useState } from 'react'
 import { activityReport, summarizeActivity, type ActivityLog } from '@buildaharness/aielia'
 import { Hint } from './Hint'
@@ -26,9 +27,9 @@ export function ActivityFold({ activity, tick, app, hint, label }: Props): React
   if (report === undefined) return null
   return (
     <details className="write__activity">
-      <summary>How you have used {app}<Hint text={hint} /></summary>
-      <pre aria-label={`Your use of ${app}`}>{report}</pre>
-      <button type="button" className="write__link" onClick={() => void navigator.clipboard?.writeText(report).catch(() => undefined)}>Copy</button>
+      <summary>{t('howYouHaveUsed', { app })}<Hint text={hint} /></summary>
+      <pre aria-label={t('yourUseOf', { app })}>{report}</pre>
+      <button type="button" className="write__link" onClick={() => void navigator.clipboard?.writeText(report).catch(() => undefined)}>{t('copy')}</button>
     </details>
   )
 }

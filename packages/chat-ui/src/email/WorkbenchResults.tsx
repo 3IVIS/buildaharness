@@ -34,7 +34,7 @@ export function SpamResult({ view }: { view: SpamView }): React.JSX.Element {
   if (view.note) return <p role="status" className="wb__note">{view.note}</p>
   return (
     <p>
-      {t('probablySpamUnsureNotSpam', { length: view.rows.length, unsure: view.unsure, notSpam: view.notSpam, threads: view.threads })}{' '}{view.threads === 1 ? 'thread' : 'threads'}{' '}{t('lastDays', { windowDays: view.windowDays })}
+      {t('spamSummary', { spam: view.rows.length, unsure: view.unsure, notSpam: view.notSpam, count: view.threads })}{' '}{t('lastDays', { windowDays: view.windowDays })}
       {view.rows.length > 0 ? t('theyAreListedAboveYour') : ' '}{t('nothingWasMoved')}{view.failedCalls > 0 ? t('someThreadsCouldNotBe') : ''}{' '}{t('aCompanysNewsletterIsNever')}
     </p>
   )
@@ -44,11 +44,11 @@ export function SendersResult({ view }: { view: SendersView }): React.JSX.Elemen
   if (view.note) return <p role="status" className="wb__note">{view.note}</p>
   return (
     <div>
-      <p className="wb__lead">{view.total} {view.total === 1 ? 'sender' : 'senders'}{' '}{t('inTheLast', { windowDays: view.windowDays })}{' '}{view.windowDays === 1 ? 'day' : 'days'}{t('byKind')}{view.unsorted > 0 ? t('couldNotBePlacedYet', { unsorted: view.unsorted }) : ''}</p>
+      <p className="wb__lead">{t('sendersByKind', { count: view.total })}{' '}{t('inLastByKind', { count: view.windowDays })}{view.unsorted > 0 ? t('couldNotBePlacedYet', { unsorted: view.unsorted }) : ''}</p>
       {view.groups.map((g) => (
         <details key={g.kind} className="wb__group" open={g.kind === 'suspicious' || g.kind === 'cold_outreach'}>
           <summary>{g.label} ({g.senders.length})</summary>
-          <ul className="wb__list">{g.senders.map((r) => <li key={r.sender} title={r.reason}>{r.name ? `${r.name} ` : ''}<span className="wb__muted">{r.sender} · {r.threads} {r.threads === 1 ? 'thread' : 'threads'} · {r.reason}</span></li>)}</ul>
+          <ul className="wb__list">{g.senders.map((r) => <li key={r.sender} title={r.reason}>{r.name ? `${r.name} ` : ''}<span className="wb__muted">{r.sender} · {t('threadCount', { count: r.threads })} · {r.reason}</span></li>)}</ul>
         </details>
       ))}
     </div>

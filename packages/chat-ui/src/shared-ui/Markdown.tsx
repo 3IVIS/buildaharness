@@ -1,3 +1,4 @@
+import { t } from '../messages/shared-more'
 import { useRef } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -31,9 +32,9 @@ function CodeBlock({ children }: { children?: React.ReactNode }): React.JSX.Elem
   return (
     <div className="bubble__code">
       <div className="bubble__code-bar">
-        <span className="bubble__code-lang">{language ?? 'code'}</span>
-        <button type="button" className="bubble__code-copy" onClick={() => void copy(preRef.current?.textContent ?? '')} aria-label="Copy code">
-          {failed ? 'Could not copy' : copied ? 'Copied' : 'Copy'}
+        <span className="bubble__code-lang">{language ?? t('codeWord')}</span>
+        <button type="button" className="bubble__code-copy" onClick={() => void copy(preRef.current?.textContent ?? '')} aria-label={t('copyCode')}>
+          {failed ? t('couldNotCopy') : copied ? t('copied') : t('copy')}
         </button>
       </div>
       <pre ref={preRef}>{children}</pre>
@@ -43,7 +44,7 @@ function CodeBlock({ children }: { children?: React.ReactNode }): React.JSX.Elem
 
 const BASE: Components = {
   table: ({ children }) => <div className="bubble__table-scroll"><table>{children}</table></div>,
-  img: ({ src, alt }) => <span className="bubble__blocked-image">[image not loaded{alt ? `: ${alt}` : ''}{typeof src === 'string' && src ? ` (${src})` : ''}]</span>,
+  img: ({ src, alt }) => <span className="bubble__blocked-image">{t('imageNotLoaded')}{alt ? `: ${alt}` : ''}{typeof src === 'string' && src ? ` (${src})` : ''}]</span>,
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
 }
 

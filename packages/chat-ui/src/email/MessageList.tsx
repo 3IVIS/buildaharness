@@ -122,7 +122,7 @@ export function MessageList(p: Props): React.JSX.Element {
       {p.preview && (
         <div className="mlist__bar" role="region" aria-label={t('bulkChangePreview')}>
           <span>
-            {t('aieliaWantsTo')}{' '}{describeChange(p.preview.change, p.folderName)} {affected} {affected === 1 ? 'message' : 'messages'}
+            {t('aieliaWantsTo')}{' '}{describeChange(p.preview.change, p.folderName)} {t('messageCount', { count: affected })}
             {p.preview.overCeiling ? ` (${t('moreThanOneGo')})` : ''}.
           </span>
           <button type="button" onClick={p.onConfirmPreview} disabled={p.preview.overCeiling || affected === 0}>{t('confirm')}</button>
@@ -151,7 +151,7 @@ export function MessageList(p: Props): React.JSX.Element {
           {rows.slice(range.start, range.end).map((r, k) => {
             const i = range.start + k
             const style = { position: 'absolute' as const, top: tops[i]!, height: tops[i + 1]! - tops[i]!, left: 0, right: 0 }
-            if (r.kind === 'header') return <div key={r.key} className="mlist__group" role="presentation" style={style}>{r.label}</div>
+            if (r.kind === 'header') return <div key={r.key} className="mlist__group" role="presentation" style={style}>{r.label === 'Today' ? t('groupToday') : r.label === 'Earlier' ? t('groupEarlier') : r.label}</div>
             const { item } = r
             const label = triageLabel(p.triage?.[item.threadId])
             const mark = p.marks?.[item.id]
@@ -159,7 +159,7 @@ export function MessageList(p: Props): React.JSX.Element {
             // A search hit from another folder still names its sender.
             const outgoing = p.recipientsIn !== undefined && item.latest.folderIds.includes(p.recipientsIn)
             const person = outgoing ? item.latest.to[0] : item.latest.from
-            const who = outgoing ? `To: ${item.latest.to.map((a) => a.name ?? a.address).join(', ') || '(no recipient)'}` : (item.latest.from.name ?? item.latest.from.address)
+            const who = outgoing ? t('toList', { names: item.latest.to.map((a) => a.name ?? a.address).join(', ') || t('noRecipientNamed') }) : (item.latest.from.name ?? item.latest.from.address)
             const node = (
               <div
                 key={r.key}
@@ -201,7 +201,7 @@ export function MessageList(p: Props): React.JSX.Element {
                     <time className="mlist__time" dateTime={item.latest.date}>{mailTime(item.latest.date, p.now)}</time>
                   </span>
                   <span className="mlist__bottom">
-                    <span className="mlist__subject">{item.latest.subject || '(no subject)'}</span>
+                    <span className="mlist__subject">{item.latest.subject || t('noSubject')}</span>
                     <span className="mlist__snippet">{mailSnippet(item.latest)}</span>
                   </span>
                 </span>

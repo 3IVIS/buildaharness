@@ -26,7 +26,7 @@ export default defineConfig({
       formats: ['es'],
     },
     rollupOptions: {
-      external: ['@buildaharness/app-node', '@buildaharness/harness', '@buildaharness/memory', '@buildaharness/memory/sqlite', '@buildaharness/runtime', '@buildaharness/runtime/tool-args', '@buildaharness/runtime/web', 'ink', 'nodemailer', 'react', 'react/jsx-runtime', 'node:readline', 'node:process', 'node:fs', 'node:fs/promises', 'node:os', 'node:path', 'node:child_process', 'node:url', 'node:dns/promises', 'node:crypto', 'node:net', 'node:stream', 'node:util', 'node:module', 'node:stream/promises'],
+      external: ['@buildaharness/app-node', '@buildaharness/harness', '@buildaharness/memory', '@buildaharness/memory/sqlite', /^@buildaharness\/runtime(\/|$)/, 'ink', 'nodemailer', 'react', 'react/jsx-runtime', 'node:readline', 'node:process', 'node:fs', 'node:fs/promises', 'node:os', 'node:path', 'node:child_process', 'node:url', 'node:dns/promises', 'node:crypto', 'node:net', 'node:stream', 'node:util', 'node:module', 'node:stream/promises'],
     },
     minify: false,
     sourcemap: true,

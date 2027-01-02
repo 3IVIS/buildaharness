@@ -2,6 +2,13 @@ import { messages } from '@buildaharness/runtime/i18n'
 
 /** Words the app's helper modules put on screen. */
 export const english = {
+  aiDisclosure: 'You are talking to an AI assistant, not a person. It can make mistakes, so verify anything important.',
+  leftOutPictures: '{file} was left out: one message takes {max} pictures.',
+  scannedAttached: { one: '{file} looks scanned, so its page was attached as a picture.', other: '{file} looks scanned, so its {count} pages were attached as pictures.' },
+  stoppedReply: 'Stopped.',
+  underIssues: '{text} They are under Issues.',
+  needsKey: 'Aielia needs your model key to do this.',
+  messageAielia: 'Message Aielia',
   cannotReadPictures: '{file}: the model you picked cannot read pictures. Pick one that can, or attach a text file.',
   pictureNotRead: '{file} could not be read. PNG, JPEG, GIF and WebP pictures work.',
   notSupported: '{file} is not a text, PDF, Word or PowerPoint file.',
@@ -117,6 +124,10 @@ export const english = {
   pdfThroughPrint: 'PDF (through Print)',
   webPage: 'web page',
   saveAs: 'Save as {format}',
+  freqDaily: 'daily',
+  freqWeekday: 'weekday',
+  freqWeekly: 'weekly',
+  freqMonthly: 'monthly',
   nowRoutine: 'Now a {frequency} routine: “{name}”.',
   savedRoutineOff: 'Saved to Routines as a {frequency} routine, switched off: a browser page cannot run it on schedule, so this reminder stays.',
   damaged: 'That file could not be read. It may be damaged; try saving it again.',

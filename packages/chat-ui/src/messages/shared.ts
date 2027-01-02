@@ -83,6 +83,11 @@ export const english = {
   steps: 'Steps',
   longNote: 'This one takes a while. You can keep working in the meantime.',
   moreTab: 'More',
+  goToSite: 'Go to myaielia.com',
+  panelWidth: 'Side panel width',
+  chatWidth: 'Chat width',
+  sidePanel: 'Side panel',
+  closePanel: 'Close the panel',
 }
 
 export const t = messages('chat.shared', english)

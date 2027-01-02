@@ -73,7 +73,7 @@ export function AdjustBar({ disabled, checkLabel, verifyLabel, repos = [], onRep
             autoFocus
             onChange={(e) => setRepoAddress(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); const a = repoAddress; setRepoAddress(''); setParamId(''); onRepoVerify(a) } }}
-            placeholder={repos.length > 0 ? t('anotherGithubAddressOrEnter') : 'github.com/owner/repo, then Enter'}
+            placeholder={repos.length > 0 ? t('anotherGithubAddressOrEnter') : t('repoExample')}
           />
           {onPickRepoFolder && <button type="button" className="write__iconbtn" aria-label={t('useARepositoryFolderOn')} title={t('useARepositoryFolderOn')} disabled={disabled} onClick={() => { setParamId(''); onPickRepoFolder() }}><Icon d={ICON_PATHS.folder} /></button>}
         </div>

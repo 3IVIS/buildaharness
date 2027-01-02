@@ -1,4 +1,5 @@
 import { groupListRows, itemIndices, nextActive, rangeKeys, scrollToRow, todayOrEarlier, windowRange, type ListRow as RuntimeListRow, type NavKey, type WindowRange } from '@buildaharness/runtime'
+import { t as say } from '../messages/email'
 import { describeChange, groupConversations, type BulkPreview, type Message, type Triage } from '@buildaharness/aielia'
 
 /** One line of the message list: a message, or the thread it stands for when the list is threaded. */
@@ -49,13 +50,17 @@ export function rangeIds(rows: readonly ListRow[], a: number, b: number): string
   return rangeKeys(rows, a, b, (item) => item.id)
 }
 
+const CATEGORY_WORD: Partial<Record<Triage['category'], 'catNewsletter' | 'catReceipt' | 'catNotification' | 'catPromotion'>> = { newsletter: 'catNewsletter', receipt: 'catReceipt', notification: 'catNotification', promotion: 'catPromotion' }
+
 /** The word on a row for its triage: the one thing the user most needs to know. */
 export function triageLabel(t: Triage | undefined): string | undefined {
   if (!t) return undefined
-  if (t.needsReply) return 'Needs reply'
-  if (t.waitingOn) return 'Waiting'
-  if (t.priority === 'high') return 'Important'
-  return t.category === 'person' || t.category === 'other' ? undefined : t.category[0].toUpperCase() + t.category.slice(1)
+  if (t.needsReply) return say('rowNeedsReply')
+  if (t.waitingOn) return say('rowWaiting')
+  if (t.priority === 'high') return say('rowImportant')
+  if (t.category === 'person' || t.category === 'other') return undefined
+  const key = CATEGORY_WORD[t.category]
+  return key ? say(key) : t.category[0].toUpperCase() + t.category.slice(1)
 }
 
 export { describeChange }
