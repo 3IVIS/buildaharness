@@ -508,9 +508,12 @@ nor the `/memory/*` service. Aielia can use it instead of its own fact lists (`m
 
 - **Two layers.** The record holds every message and action, numbered per conversation. Memories are claims worked out from
   it, each with statements pointing back to the messages. Strength and status are computed by rule, not by the model.
-- **Ports.** `Model` (reads conversations), `Embedder` (optional), `Reranker` (optional) and `RecordStore` (SQLite or in
-  memory). The core imports no Node module; the SQLite store does.
-- **Ways in.** The library, Vercel AI SDK middleware, an MCP server and a REST server. Agents, through any of them, cannot
+- **Ports.** `Model` (reads conversations), `Embedder` (optional), `Reranker` (optional) and `RecordStore` (SQLite, Postgres,
+  the browser's IndexedDB, or in memory). The core imports no Node module; the SQLite store does.
+- **Other frameworks.** mem0 can serve as a further search index or keep its own records behind the same method names,
+  and its memories can be imported.
+- **Ways in.** The library, Vercel AI SDK middleware, an MCP server (with Claude Code hooks) and a REST server (with a
+  Python client). Agents, through any of them, cannot
   approve or delete, and what they add waits. REST tokens name the users they reach.
 
 Details and limitations: [the package README](../packages/memory/README.md).

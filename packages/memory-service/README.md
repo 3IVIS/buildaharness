@@ -1,5 +1,8 @@
 # @buildaharness/memory-service
 
+This is not [`@buildaharness/memory`](../memory/README.md), the memory package for any agent. If you are looking for
+memory to add to your own app, start there.
+
 The `/memory/*` REST service (docs/api.md, "Agent memory") written in TypeScript over the shared fact-memory parts of
 `@buildaharness/runtime` (`FactMemoryService`, `KeyValueFactRepository`, `FactTransaction`, the gate, routing, supersession, audit, undo and render
 parts). It is the only implementation of `/memory/*` since 2026-12-09, when the Python router and its twin (`adapter/harness/agent_memory/*`) were
