@@ -15,7 +15,7 @@ export type { LayerGroup, LayerSetting }
 // The rows as typed settings is the runtime part `setting_table_rows` (layerSettingsFromRows).
 export const LAYER_SETTINGS: readonly LayerSetting[] = layerSettingsFromRows(tableDesign.config.layers.rows as readonly LayerRowData[])
 
-const TEXTS = ['summary', 'cost', 'caution'] as const
+const TEXTS = ['summary', 'cost', 'evidence', 'caution'] as const
 
 // The words of each row, as `<id>.<field>`, made from the rows themselves.
 const words: Record<string, string> = Object.fromEntries(

@@ -7,6 +7,7 @@ import { layerGroupState, layerIsOn, prepareSettingsSave, withLayerChoice } from
 const english = {
   needsOff: 'Needs {layers}, which is off, so this has no effect.',
   alsoControls: 'Also controls: {layers}.',
+  costEvidence: 'Cost: {cost}. Evidence: {evidence}.',
   sessionMessages: { one: '{count} message this session', other: '{count} messages this session' },
 }
 const t = messages('runtime.session', english)
@@ -148,7 +149,7 @@ export function layerGroupViews<L extends LayerLike>(args: {
         summary: layer.summary,
         caution: layer.caution,
         needs: unmet.length > 0 ? t('needsOff', { layers: unmet.map((u) => u.id).join(', ') }) : null,
-        cost: `Cost: ${layer.cost}. Evidence: ${layer.evidence}.`,
+        cost: t('costEvidence', { cost: layer.cost, evidence: layer.evidence }),
         controls: followers.length > 0 ? t('alsoControls', { layers: followers.map((f) => f.id).join(', ') }) : null,
       }
     })
