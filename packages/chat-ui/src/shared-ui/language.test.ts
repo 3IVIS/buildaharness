@@ -14,6 +14,8 @@ describe('the app language', () => {
   it('follows the system among the languages the app has', () => {
     system('de-DE', 'en')
     expect(currentLanguage(['en', 'de'])).toBe('de')
+    expect(currentLanguage()).toBe('de') // what the app ships
+    system('nl-NL')
     expect(currentLanguage()).toBe('en')
   })
   it("keeps the person's own choice over the system's, until they choose automatic again", () => {

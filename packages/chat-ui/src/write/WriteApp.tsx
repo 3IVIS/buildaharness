@@ -107,6 +107,7 @@ const isDesktop = (): boolean => typeof window !== 'undefined' && window.matchMe
 const isWide = (): boolean => typeof window !== 'undefined' && window.matchMedia?.('(min-width: 640px)').matches === true
 
 const STATUS_LABEL = CLAIM_STATUS_LABEL
+const VERDICT_WORD = { supported: 'verdictSupported', partly_supported: 'verdictPartlySupported', contradicted: 'verdictContradicted', not_supported: 'verdictNotSupported' } as const
 
 const sectionAt = sectionUnderCursor
 
@@ -1441,7 +1442,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
               }}
               onAcceptNew={(sourceId) => change(say('jobSaving'), async (id) => { const r = await service.acceptSourceChange(id, sourceId); if (!r.ok && r.reason) setNotice(r.reason) })}
               onVerify={(claimId) => change(say('lookingWith', { model: modelLabel(chatModel) }), async (id) => { const r = await service.verifyClaims(id, { claimIds: [claimId], model: chatModel }); setNotice(verifyText(r)) })}
-              onCheck={(claimId) => change(say('checkingWith', { model: modelLabel(chatModel) }), async (id) => { const r = await service.checkClaim(id, claimId, chatModel); setNotice(r.status === 'checked' ? say('checkedWith', { chatModel, verdict: r.verdict.replace('_', ' '), reason: r.reason }) : r.status === 'no_sources' ? say('thereIsNoStoredPassage') : r.reason) })}
+              onCheck={(claimId) => change(say('checkingWith', { model: modelLabel(chatModel) }), async (id) => { const r = await service.checkClaim(id, claimId, chatModel); setNotice(r.status === 'checked' ? say('checkedWith', { chatModel, verdict: say(VERDICT_WORD[r.verdict]), reason: r.reason }) : r.status === 'no_sources' ? say('thereIsNoStoredPassage') : r.reason) })}
             />}
           </>
         ) : (

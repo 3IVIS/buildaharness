@@ -25,7 +25,7 @@ export const english = {
   aieliaCouldNotReadThat: 'Aielia could not read that mail: {why}',
   savingTheReviewWindowFor: 'Saving the review window for {name}…',
   loadingMailFor: 'Loading mail for {name}…',
-  doneNowCovers: 'Done: {name} now covers {reviewWindowLabelnext}.',
+  doneNowCovers: 'Done: {name} now covers {window}.',
   savedForUsedTheNext: 'Saved for {name}. Used the next time it is opened.',
   couldNotLoadMailFor: 'Could not load mail for {name}.',
   emailCouldNotStart: 'Email could not start',

@@ -23,7 +23,7 @@
 "aieliaCouldNotReadThat": "Aielia konnte diese E-Mails nicht lesen: {why}",
 "savingTheReviewWindowFor": "Zeitraum für {name} wird gespeichert…",
 "loadingMailFor": "E-Mails für {name} werden geladen…",
-"doneNowCovers": "Fertig: {name} umfasst jetzt {reviewWindowLabelnext}.",
+"doneNowCovers": "Erledigt: {name} umfasst jetzt: {window}.",
 "savedForUsedTheNext": "Für {name} gespeichert. Gilt beim nächsten Öffnen.",
 "couldNotLoadMailFor": "E-Mails für {name} konnten nicht geladen werden.",
 "emailCouldNotStart": "Email konnte nicht starten",

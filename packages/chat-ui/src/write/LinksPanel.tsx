@@ -1,6 +1,6 @@
 import { t } from '../messages/write'
 import { useState } from 'react'
-import { DEPENDENCY_KINDS, DEPENDENCY_LABEL, dependenciesOf, type ArticleMeta, type DependencyKind } from '@buildaharness/aielia'
+import { DEPENDENCY_KINDS, dependenciesOf, type ArticleMeta, type DependencyKind } from '@buildaharness/aielia'
 import { IconButton } from '../shared-ui/icons'
 
 interface Props {
@@ -22,7 +22,7 @@ export function LinksPanel({ meta, sectionId, onConfirm, onRemove, onAdd }: Prop
   const row = (l: NonNullable<typeof d>['uses'][number], otherId: string, uses: boolean): React.JSX.Element => (
     <li key={l.id}>
       <div className="write__rowmain">
-        {uses ? <>{DEPENDENCY_LABEL[l.kind as DependencyKind]} <strong>{name(otherId)}</strong></> : <><strong>{name(otherId)}</strong>{' '}{t('thisSection', { value: DEPENDENCY_LABEL[l.kind as DependencyKind] })}</>}
+        {uses ? <>{t(l.kind === 'repeats' ? 'repeatsWord' : 'restsOn')} <strong>{name(otherId)}</strong></> : <><strong>{name(otherId)}</strong>{' '}{t(l.kind === 'repeats' ? 'repeatsThisSection' : 'restsOnThisSection')}</>}
         <span className="write__badge">{l.origin === 'proposed' ? `${t('suggestedWord')}${l.confidence !== undefined ? ` ${Math.round(l.confidence * 100)}%` : ''}` : l.origin === 'confirmed' ? t('confirmedWord') : t('drawnByYou')}</span>
         {l.reason && <div className="write__reason">{l.reason}</div>}
       </div>
@@ -47,7 +47,7 @@ export function LinksPanel({ meta, sectionId, onConfirm, onRemove, onAdd }: Prop
             <summary>{t('addOneYourself')}</summary>
             <form className="write__linkform" onSubmit={(e) => { e.preventDefault(); if (to && to !== here.id) { onAdd(here.id, to, kind); setTo('') } }}>
               <select aria-label={t('kindOfLink')} value={kind} onChange={(e) => setKind(e.target.value as DependencyKind)}>
-                {DEPENDENCY_KINDS.map((k) => <option key={k} value={k}>{t('thisSection2', { value: DEPENDENCY_LABEL[k] })}</option>)}
+                {DEPENDENCY_KINDS.map((k) => <option key={k} value={k}>{t(k === 'repeats' ? 'thisSectionRepeats' : 'thisSectionRestsOn')}</option>)}
               </select>
               <select aria-label={t('sectionItDependsOn')} value={to} onChange={(e) => setTo(e.target.value)}>
                 <option value="">{t('whichSection')}</option>

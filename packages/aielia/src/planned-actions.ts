@@ -28,6 +28,8 @@ export const PLANNED_ACTIONS_HEADING = english.heading
 export const PLANNED_ACTIONS_NOTE = english.note
 export const NO_PLANNED_ACTIONS_NOTE = english.noListNote
 export const BEYOND_PLAN_NOTICE = english.beyondPlan
+/** The same notice in the language in use, for the reply a person reads. */
+export const beyondPlanNotice = (): string => t('beyondPlan')
 
 /** Reads the model's answer: a malformed entry is dropped, anything else unusable gives an empty list (the approval is asked either way). */
 export function readPlannedActions(value: unknown): PlannedAction[] {

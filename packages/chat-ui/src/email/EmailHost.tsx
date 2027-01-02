@@ -1,4 +1,5 @@
 import { t } from '../messages/email'
+import { messageLanguage } from '@buildaharness/runtime/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { OPEN_ACCOUNTS_KEY, useEmailSession, type OpenAccounts } from './session'
 import {
@@ -377,7 +378,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     // A reload that failed leaves the mailbox out of the kept set and says why in the notice; only a loaded one is reported as done.
     const ok = !open || session.loaded.has(key)
     showAccount(id, { windowStatus: ok ? (open ? 'Done.' : t('savedNextOpen')) : t('couldNotLoad') })
-    say(ok ? (open ? t('doneNowCovers', { name, reviewWindowLabelnext: reviewWindowLabel(next).toLowerCase() }) : t('savedForUsedTheNext', { name })) : t('couldNotLoadMailFor', { name }))
+    say(ok ? (open ? t('doneNowCovers', { name, window: messageLanguage() === 'en' ? reviewWindowLabel(next).toLowerCase() : reviewWindowLabel(next) }) : t('savedForUsedTheNext', { name })) : t('couldNotLoadMailFor', { name }))
     setTimeout(() => { showAccount(id, { windowStatus: undefined }); say(undefined) }, 6000)
   }
 

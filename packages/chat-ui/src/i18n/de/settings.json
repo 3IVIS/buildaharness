@@ -187,7 +187,10 @@
 "savingOff": "Speichern ist aus",
 "savingOn": "Speichern ist an",
 "nothingYet": "{saving}. Noch nichts gemerkt.",
-"factsSaved": { "one": "{count} Information gespeichert", "other": "{count} Informationen gespeichert" },
+"factsSaved": {
+"one": "{count} Information gespeichert",
+"other": "{count} Informationen gespeichert"
+},
 "thisChatOnly": "{count} nur für diesen Chat",
 "waiting": "{count} warten auf dich",
 "moreActions": "Weitere Aktionen zum Gedächtnis",
@@ -270,7 +273,10 @@
 "tokensTotal": "Insgesamt {count} Tokens verbraucht",
 "nothing": "Noch nichts.",
 "byKind": "Ausgaben nach Art des Aufrufs",
-"calls": { "one": "{count} Aufruf", "other": "{count} Aufrufe" },
+"calls": {
+"one": "{count} Aufruf",
+"other": "{count} Aufrufe"
+},
 "capAria": "Ausgabengrenze",
 "notAmount": "Das ist kein Betrag, deshalb wurde die Grenze nicht geändert. Gib eine Zahl über 0 ein, etwa 5 oder 0.50, oder lass das Feld leer für kein Limit.",
 "noLimit": "kein Limit"
@@ -423,12 +429,16 @@
 "pdfThroughPrint": "PDF (über Drucken)",
 "webPage": "Webseite",
 "saveAs": "Speichern als {format}",
-"nowRoutine": "Ist jetzt eine Routine ({frequency}): „{name}“.",
-"savedRoutineOff": "Unter Routines als Routine ({frequency}) gespeichert, ausgeschaltet: Eine Browserseite kann sie nicht nach Zeitplan ausführen, deshalb bleibt diese Erinnerung.",
+"nowRoutine": "Jetzt eine Routine ({frequency}): „{name}“.",
+"savedRoutineOff": "In Routines als Routine ({frequency}) gespeichert, ausgeschaltet: Eine Browserseite kann sie nicht nach Zeitplan ausführen, deshalb bleibt diese Erinnerung.",
 "damaged": "Diese Datei konnte nicht gelesen werden. Vielleicht ist sie beschädigt; speichere sie noch einmal.",
 "locked": "Diese Datei ist mit einem Passwort geschützt, deshalb lässt sich ihr Text nicht lesen. Speichere eine Kopie ohne Passwort und versuche es erneut.",
 "pdfLocked": "Dieses PDF ist mit einem Passwort geschützt, deshalb lässt sich sein Text nicht lesen. Speichere eine Kopie ohne Passwort und versuche es erneut.",
 "pdfDamaged": "Diese Datei konnte nicht als PDF gelesen werden. Vielleicht ist sie beschädigt; exportiere sie noch einmal.",
-"modeMakeChanges": "Änderungen vornehmen"
+"modeMakeChanges": "Änderungen vornehmen",
+"freqDaily": "täglich",
+"freqWeekday": "werktäglich",
+"freqWeekly": "wöchentlich",
+"freqMonthly": "monatlich"
 }
 }

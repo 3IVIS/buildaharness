@@ -29,6 +29,7 @@ const t = messages('aielia.approval', english)
 
 export const DEFAULT_APPROVAL_REASON = english.approvalReason
 export const DEFAULT_ESCALATION_REASON = english.escalationReason
+export const defaultEscalationReason = (): string => t('escalationReason')
 export const DEFAULT_CLARIFICATION_REASON = english.clarificationReason
 export const MISSING_PLAN_APPROVAL_ID_REASON = english.missingPlanId
 

@@ -72,7 +72,6 @@
 "whatYouCorrected": "Was du korrigiert hast",
 "correction": "Korrektur",
 "replaces": "ersetzt: {supersedes}",
-"thisSection": "{value} diesen Abschnitt",
 "confirmThisLink": "Verknüpfung bestätigen",
 "dismissThisLink": "Verknüpfung verwerfen",
 "removeThisLink": "Verknüpfung entfernen",
@@ -81,7 +80,6 @@
 "nothingLinksToOrFrom": "Noch ist nichts mit diesem Abschnitt verknüpft.",
 "addOneYourself": "Selbst eine hinzufügen",
 "kindOfLink": "Art der Verknüpfung",
-"thisSection2": "Dieser Abschnitt {value}…",
 "sectionItDependsOn": "Abschnitt, von dem er abhängt",
 "whichSection": "…welcher Abschnitt?",
 "addLink": "Verknüpfung hinzufügen",
@@ -410,6 +408,20 @@
 "drawnByYou": "von dir angelegt",
 "theGithubToken": "das GitHub-Token",
 "noClaimsYet": "noch keine Behauptungen",
-"noTextKept": "(kein Text aufbewahrt)"
+"noTextKept": "(kein Text aufbewahrt)",
+"restsOnThisSection": "stützt sich auf diesen Abschnitt",
+"repeatsThisSection": "wiederholt diesen Abschnitt",
+"restsOn": "stützt sich auf",
+"repeatsWord": "wiederholt",
+"thisSectionRestsOn": "Dieser Abschnitt stützt sich auf…",
+"thisSectionRepeats": "Dieser Abschnitt wiederholt…",
+"verdictSupported": "belegt",
+"verdictPartlySupported": "teilweise belegt",
+"verdictContradicted": "widerlegt",
+"verdictNotSupported": "nicht belegt",
+"unitSentence": "Satz",
+"unitParagraph": "Absatz",
+"unitSection": "Abschnitt",
+"unitArticle": "Artikel"
 }
 }
