@@ -1,4 +1,5 @@
 import { TurnAbortedError, callTypeByOpening, createActivityLog, createJobRunner, type CallType, type SettingsStore as KeyValueStore } from '../shared-parts.js'
+import { callTypeWords } from '../call-type-words.js'
 import type { ActivityLog } from '../writer/write-activity.js'
 import { CALL_TYPES, CHAT_CALL } from '../writer/write-spend.js'
 import type { JobRecord } from '../writer/write-activity.js'
@@ -43,7 +44,7 @@ export function classifyMailCall(messages: readonly PromptMessage[]): CallType {
 }
 
 export function mailCallTypeLabel(id: string): string {
-  return [...MAIL_CALL_TYPES, ...CALL_TYPES, CHAT_CALL].find((t) => t.id === id)?.label ?? id
+  return callTypeWords([...MAIL_CALL_TYPES, ...CALL_TYPES, CHAT_CALL].find((t) => t.id === id)?.label ?? id)
 }
 
 /**

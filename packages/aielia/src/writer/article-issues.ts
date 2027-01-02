@@ -1,4 +1,5 @@
 import { collectIssueBatches, issueCount as countIssues, recordInRange, renderIssueLines } from '@buildaharness/runtime'
+import { messages } from '@buildaharness/runtime/i18n'
 import { currentLookup } from './article-verify.js'
 import type { ArticleMeta, Claim } from './article-model.js'
 import { effectiveSourceStatus } from './article-rules.js'
@@ -34,7 +35,7 @@ export interface IssueBatch {
   needsYourChoice?: IssueItem[]
 }
 
-const CATEGORY_TITLE: Record<IssueCategory, string> = {
+const english = {
   suggestions: 'Suggested changes',
   comments: 'Reviewer comments',
   checkable: 'Claims to check',
@@ -42,6 +43,23 @@ const CATEGORY_TITLE: Record<IssueCategory, string> = {
   sections: 'Sections to review',
   links: 'Links to confirm',
   stale: 'Suggestions that no longer fit',
+  noSourceSearched: 'no source found when searched',
+  noSource: 'no source',
+  noPassage: 'no passage to check against',
+  detailNotSupported: 'not supported',
+  detailContradicted: 'contradicted',
+  detailPartly: 'partly supported',
+}
+const t = messages('aielia.article-issues', english)
+
+const CATEGORY_TITLE: Record<IssueCategory, string> = {
+  get suggestions() { return t('suggestions') },
+  get comments() { return t('comments') },
+  get checkable() { return t('checkable') },
+  get unsupported() { return t('unsupported') },
+  get sections() { return t('sections') },
+  get links() { return t('links') },
+  get stale() { return t('stale') },
 }
 
 export const ISSUE_CATEGORIES: IssueCategory[] = ['suggestions', 'comments', 'checkable', 'unsupported', 'sections', 'links', 'stale']
@@ -65,8 +83,11 @@ export function unsupportedClaims(meta: ArticleMeta): Claim[] {
 
 function unsupportedDetail(meta: ArticleMeta, c: Claim): string {
   const status = effectiveSourceStatus(c, meta.sources)
-  if (status === 'none') return currentLookup(c) && currentLookup(c)?.outcome !== 'unavailable' ? 'no source found when searched' : 'no source'
-  if (status === 'attached' || status === 'not_checked' || status === 'stale') return 'no passage to check against'
+  if (status === 'none') return currentLookup(c) && currentLookup(c)?.outcome !== 'unavailable' ? t('noSourceSearched') : t('noSource')
+  if (status === 'attached' || status === 'not_checked' || status === 'stale') return t('noPassage')
+  if (status === 'not_supported') return t('detailNotSupported')
+  if (status === 'contradicted') return t('detailContradicted')
+  if (status === 'partly_supported') return t('detailPartly')
   return status.replace('_', ' ')
 }
 

@@ -70,12 +70,12 @@ export async function runRoutineChatTurn(request: {
     const id = port.newId()
     const memory = (name: string) => new InMemoryAdapter({ scope: 'thread', namespace: `routine-draft-${name}-${id}` })
     const scratch: RoutineChangePort = { store: createRoutineStore({ routines: memory('items'), runs: memory('runs') }), log: memory('log') }
-    await scratch.store.update(id, () => createRoutine({ id, name: 'New routine' }))
+    await scratch.store.update(id, () => createRoutine({ id, name: say('newRoutine') }))
     const asked = await askRoutineOperations({ ...call, port: scratch, routineId: id, message: said, asked: pending?.question, newRoutine: true })
     if (asked.status === 'question') return asQuestion(asked.text)
     if (asked.status !== 'ready') return { kind: asked.status, text: asked.text }
     const created: Routine = { ...asked.after, on: false, revision: 0 }
-    const line = `A new routine, "${created.name}". ${describeRoutineChange(asked.before, asked.change.ops, true)} It starts off.${missingLine(created)}`
+    const line = `${say('proposedNew', { name: created.name, changes: describeRoutineChange(asked.before, asked.change.ops, true) })}${missingLine(created)}`
     return { kind: 'proposed', text: line, proposal: { kind: 'new', line, routine: created } }
   }
 
@@ -108,14 +108,14 @@ export async function runRoutineChatTurn(request: {
     outcomeOf: (intent) => OUTCOME_OF[intent],
   })
   if (unread) {
-    return { kind: 'unchanged', text: `${unreadMessage(unread.error, request.backend)} Then send it again.` }
+    return { kind: 'unchanged', text: say('sendAgain', { why: unreadMessage(unread.error, request.backend) }) }
   }
   if (route?.outcome === 'draft') return draft()
   if (route?.outcome === 'apply') return change(false)
   if (route?.outcome === 'propose') return change(true)
   if (route?.outcome !== 'review') return { kind: 'answer' }
-  if (!routine) return { kind: 'check', text: 'No routine is open.' }
-  return { kind: 'check', text: missingLine(routine).trim() || 'Nothing is missing: it can be turned on.' }
+  if (!routine) return { kind: 'check', text: say('noneOpen') }
+  return { kind: 'check', text: missingLine(routine).trim() || say('nothingMissing') }
 }
 
 /** The person's yes to a preview. A change is refused if the routine changed since; a new routine is stored switched off. */
@@ -140,6 +140,6 @@ export async function latestRoutineChange(port: RoutineChangePort, routineId: st
 export async function undoRoutineChange(port: RoutineChangePort, routineId: string, actionId: string): Promise<{ ok: boolean; text: string }> {
   const outcome = await routineChangeBatch(port, routineId).undo(actionId)
   return outcome.restored.length > 0 && outcome.conflicts.length === 0
-    ? { ok: true, text: 'The change was undone.' }
-    : { ok: false, text: 'It could not be undone: the routine has changed since.' }
+    ? { ok: true, text: say('undone') }
+    : { ok: false, text: say('notUndone') }
 }

@@ -1,3 +1,4 @@
+import { callTypeWords } from '../call-type-words.js'
 import { callTypeByOpening, type CallType, type ChatMessage } from '@buildaharness/runtime'
 
 /**
@@ -32,5 +33,5 @@ export function classifyCall(messages: readonly ChatMessage[]): CallType {
 }
 
 export function callTypeLabel(id: string): string {
-  return [...CALL_TYPES, CHAT_CALL].find((t) => t.id === id)?.label ?? id
+  return callTypeWords([...CALL_TYPES, CHAT_CALL].find((t) => t.id === id)?.label ?? id)
 }
