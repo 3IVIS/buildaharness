@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createMemorySettingsStore, type ILLMClient } from '@buildaharness/runtime'
 import { createSessionKeyHolder, openIdbFsBackend } from '@buildaharness/runtime/browser'
 import { AppScreen } from './AppScreen'
+import { inProcessBox } from './box/in-process'
 import { createRunController, type RunTemplate } from './run-controller'
 import { sharedApp } from './shared-app'
 
@@ -19,7 +20,7 @@ async function open(limit: number | null) {
   const fs = await openIdbFsBackend({ factory: null })
   const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ data: { limit, limit_remaining: limit, limit_reset: null } })))
   const controller = (t: RunTemplate) => createRunController(t, { fs, settings: createMemorySettingsStore(), keys: createSessionKeyHolder() })
-  const app = sharedApp(design, { client: model, store: createMemorySettingsStore() })
+  const app = sharedApp(design, { client: model, store: createMemorySettingsStore(), port: inProcessBox })
   render(<AppScreen app={app} controller={controller} fetchImpl={fetchImpl as unknown as typeof fetch} />)
   return { fs, fetchImpl }
 }

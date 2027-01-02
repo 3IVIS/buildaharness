@@ -1,4 +1,5 @@
 // A preview of the shared-app page for the three sample apps (app.html?sample=<id>). Not part of any published build yet.
+import './app-screen/box/jitless'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AppScreen } from './app-screen/AppScreen'

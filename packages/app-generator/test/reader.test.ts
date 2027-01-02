@@ -147,7 +147,7 @@ describe('what the reader refuses', () => {
     const junk = [null, 0, -1, 1e12, '', 'x', '../..', '__proto__', [], {}, true, { type: 'object' }]
     let seed = 7
     const next = (n: number): number => (seed = (seed * 48271) % 2147483647) % n
-    for (let i = 0; i < 400; i++) {
+    for (let i = 0; i < 5000; i++) {
       const d = structuredClone(original)
       let at: any = d
       for (;;) {
