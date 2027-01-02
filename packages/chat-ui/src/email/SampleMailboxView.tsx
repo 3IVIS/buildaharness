@@ -15,7 +15,7 @@ import { EmailLayout } from './EmailLayout'
 import { MessageList } from './MessageList'
 import { MailReader } from './MailReader'
 import { ReaderEmpty } from './ReaderEmpty'
-import { CUT_SHORT, endRunning, markRunning, takeCutShort } from '../shared-ui/useChatColumn'
+import { cutShort, endRunning, markRunning, takeCutShort } from '../shared-ui/useChatColumn'
 import { useAielaChat, type AielaChatLine, type TaskMenu } from './AielaChat'
 import { TodoView } from './TodoView'
 import { ProbablySpam } from './ProbablySpam'
@@ -160,7 +160,7 @@ export function SampleMailboxView({ sample, onConnect, onAllowRead, appSwitch, s
   const idle = (): void => { if (!getKept(scope, 'busy', () => false) && !getKept(scope, 'running', () => undefined)) endRunning(marker) }
   useEffect(() => {
     if (getKept(scope, 'busy', () => false) || getKept(scope, 'running', () => undefined)) return
-    if (takeCutShort(marker) !== undefined) say(CUT_SHORT)
+    if (takeCutShort(marker) !== undefined) say(cutShort())
   }, [scope]) // eslint-disable-line react-hooks/exhaustive-deps
   const sayIfCapped = (): void => { const why = spendNotice?.(); if (why && !getKept<ViewLine[]>(scope, 'lines', () => []).slice(-1).some((l) => l.text.includes(why))) say(tr('anythingThatNeededTheAi', { why })) }
   const runWb = async (what: string, fn: () => Promise<void>): Promise<void> => {

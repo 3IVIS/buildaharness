@@ -1,3 +1,4 @@
+import { t } from '../messages/helpers'
 import { invoke } from '@tauri-apps/api/core'
 import { folderFromListing, type ArticleStore, type AssistantConfig, type FolderReader } from '@buildaharness/aielia'
 import { isStoredSecret, storedSecret } from '../stored-secret'
@@ -50,7 +51,7 @@ export function keychainGithubToken(store: ArticleStore, invoke: Invoke): Articl
       await invoke('keychain_set_secret', { name, secret: token })
       return true
     } catch (err) {
-      console.warn('Could not keep the GitHub token in the OS keychain; it stays in the app storage.', err)
+      console.warn(t('tokenNotKept'), err)
       return false
     }
   }
@@ -71,7 +72,7 @@ export function keychainGithubToken(store: ArticleStore, invoke: Invoke): Articl
       if (key !== GITHUB_TOKEN_SETTING) return store.setSetting(key, value)
       const token = typeof value === 'string' ? value.trim() : ''
       if (isStoredSecret(token)) return
-      if (!token) await Promise.resolve(invoke('keychain_delete_secret', { name })).catch((err) => console.warn('Could not remove the GitHub token from the OS keychain.', err))
+      if (!token) await Promise.resolve(invoke('keychain_delete_secret', { name })).catch((err) => console.warn(t('tokenNotRemoved'), err))
       return store.setSetting(key, token && !(await keep(token)) ? token : '')
     },
   }

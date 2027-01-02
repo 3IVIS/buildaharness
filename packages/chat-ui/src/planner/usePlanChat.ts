@@ -1,3 +1,4 @@
+import { t } from '../messages/helpers'
 import { useMemo, useRef, useState } from 'react'
 import { acceptPlanProposal, applyWorkplanOperations, draftPlanByMessage, fixPlanIssue, namePlanTasks, unreadMessage, planWorkPlan, proposeMoveToToday, recordPlanMessage, reviewPlan, runPlanChatTurn, type PlanChatPort, type PlanChangeOutcome, type PlanDraftOutcome, type PlanDraftPending, type PlanProposal, type PlanWorkKind, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
 import { SpendCapReachedError } from '@buildaharness/runtime'
@@ -12,14 +13,14 @@ const MODE_KEY = 'planner:chat-mode'
 const LINES_KEY = 'planner:chat-lines'
 const WAITING_KEY = 'planner:chat-waiting'
 
-const SKIP_READING = ' Send it again, or choose "Just answer" or "Change the plan" in the box below to skip the reading.'
+const skipReading = (): string => ` ${t('skipReading')}`
 export const NEEDS_KEY = 'Aielia needs your model key to do this.'
 
-const MODES = proposingModes('Change the plan', {
-  auto: 'change the plan, propose changes, draft, review or only answer',
-  answer: 'the plan is never changed',
-  suggest: 'any change becomes proposals to accept or reject',
-  change: 'changes are applied, with a preview for the larger ones and undo.',
+const modes = (): ReturnType<typeof proposingModes> => proposingModes(t('changeThePlan'), {
+  auto: t('planAuto'),
+  answer: t('planAnswer'),
+  suggest: t('planSuggest'),
+  change: t('planChange'),
 })
 
 export interface PlanChatOptions {
@@ -46,7 +47,7 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     get: (key: string) => settings.getSetting(key),
     set: (key: string, value: unknown) => settings.setSetting(key, value ?? undefined).then(
       () => setNotKept(undefined),
-      (e: unknown) => setNotKept(`The chat could not be saved, so it may be gone after a reload. ${e instanceof Error ? e.message : String(e)}`),
+      (e: unknown) => setNotKept(t('planChatNotSaved', { reason: e instanceof Error ? e.message : String(e) })),
     ),
   }), [settings])
   const waiting = useWaiting<PlanProposal, PlanDraftPending>(memory, WAITING_KEY, plan?.id, { proposal: (p) => p.planId, pending: (q) => q.planId })
@@ -64,11 +65,11 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
 
   async function job(kind: PlanWorkKind, turn: ChatTurn, run: (planId: string, port: PlanChatPort) => Promise<string>): Promise<ChatReply> {
     // With no model at all nothing is started: the reply says what is missing and how to add it.
-    if (services.noModel) return canAddKey ? { text: NEEDS_KEY, action: { id: 'add-key', label: 'Add key' } } : { text: services.noModel }
+    if (services.noModel) return canAddKey ? { text: NEEDS_KEY, action: { id: 'add-key', label: t('addKey') } } : { text: services.noModel }
     const started = Date.now()
     const spent = conn.spentUsd()
     let outcome: 'done' | 'stopped' | 'failed' = 'failed'
-    turn.progress('Working on the plan', planWorkPlan(kind))
+    turn.progress(t('workingOnPlan'), planWorkPlan(kind))
     const planId = current.current.plan ?? (await createPlan())
     try {
       const before = await plans.load(planId)
@@ -111,8 +112,8 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     linesKey: LINES_KEY,
     readWaiting: waiting.read,
     mode: { load: () => settings.getSetting(MODE_KEY), save: (m) => settings.setSetting(MODE_KEY, m) },
-    modes: MODES,
-    longNote: 'This one takes a while. You can keep working on the plan.',
+    modes: modes(),
+    longNote: t('planTakesAWhile'),
     send: (message, turn) => {
       const kind: PlanWorkKind = turn.mode === 'answer' ? 'answer' : 'change'
       // Set when the message came to nothing, so it goes back into the box.
@@ -122,14 +123,14 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
         // Only the two hand-back outcomes carry no words of their own.
         again = (done.kind === 'unchanged' && !!done.failed) || done.kind === 'unread'
         if ('text' in done) return take(id, done)
-        if (done.kind === 'unread') return `${unreadMessage(done.error, services.backend)}${done.error instanceof SpendCapReachedError ? '' : SKIP_READING}`
+        if (done.kind === 'unread') return `${unreadMessage(done.error, services.backend)}${done.error instanceof SpendCapReachedError ? '' : skipReading()}`
         return done.kind === 'answer' ? answer(message, done.port, turn.signal) : review(port, turn.signal)
       }).then((reply) => (again ? { ...reply, again } : reply))
     },
     model,
     suggestions: conn.models.suggestions,
     onModel,
-    emptyText: 'Describe your project and Aielia drafts a plan, or tell it what changed.',
+    emptyText: t('describeProject'),
   })
 
   return {
@@ -154,7 +155,7 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
       if (ops && ops.length < proposal.change.ops.length) {
         const applied = applyWorkplanOperations(proposal.before, ops, { by: 'model' })
         const preview = await plans.changeBatch(proposal.planId).preview(ops)
-        if (!applied.ok || preview.status !== 'ready') return { text: 'Nothing was changed: those changes do not fit the plan on their own.' }
+        if (!applied.ok || preview.status !== 'ready') return { text: t('changesDoNotFit') }
         // The new preview is of the plan as it is now. It keeps the suggestion's own revision, so a plan changed since is refused as for the whole.
         const basis = proposal.change.preview
         chosen = { ...proposal, change: { ops, preview: basis.status === 'ready' ? { ...preview, revision: basis.revision } : preview }, after: applied.plan }
@@ -185,7 +186,7 @@ export function usePlanChat({ services, plan, selected, model, onModel, createPl
     review: () => chat.act((turn) => job('check', turn, (_id, port) => review(port, turn.signal))),
     breakDown: (taskId: string) => chat.act((turn) => job('draft', turn, async (id, port) => {
       const title = plan?.tasks.find((t) => t.id === taskId)?.title ?? ''
-      return take(id, await draftPlanByMessage({ message: `Break down the task "${title}".`, taskId, port, llmClient: llm, model: conn.models.chat(), signal: turn.signal }))
+      return take(id, await draftPlanByMessage({ message: t('breakDown', { title }), taskId, port, llmClient: llm, model: conn.models.chat(), signal: turn.signal }))
     })),
     fix: (issueId: string) => chat.act((turn) => job('change', turn, async (id, port) => take(id, await fixPlanIssue(port, issueId)))),
   }

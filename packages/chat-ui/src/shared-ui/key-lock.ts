@@ -1,3 +1,4 @@
+import { t } from '../messages/helpers'
 import { createKeyLock } from '@buildaharness/runtime'
 
 /**
@@ -17,7 +18,7 @@ export const keyLock = createKeyLock({
   lockKey: KEY_LOCK_KEY,
   records: KEY_RECORDS,
   fields: KEY_FIELDS,
-  onFail: (err) => console.warn('The encrypted keys could not be saved.', err),
+  onFail: (err) => console.warn(t('encryptedNotSaved'), err),
 })
 
 /** Where keys are read and written; the same as `localStorage` until a passphrase is set. */

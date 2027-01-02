@@ -1,3 +1,4 @@
+import { t } from './messages/helpers'
 import { EXPLAIN_COMMANDS, formatEmailCommand, type parseEmailCommand } from '@buildaharness/aielia'
 
 /**
@@ -13,5 +14,5 @@ export const COMPOSER_COMMANDS: readonly string[] = [...EXPLAIN_COMMANDS, '/emai
  */
 export function appEmailLines(command: ReturnType<typeof parseEmailCommand>, desktop: boolean): string[] {
   if (command.kind !== 'run') return formatEmailCommand(command, true)
-  return [command.message, desktop ? 'This is done on the Email screen, which is now open. Ask Aielia there.' : 'Mail is worked on in the Aielia desktop app, on its Email screen. This web page cannot reach your mail.']
+  return [command.message, desktop ? t('doneOnEmail') : t('mailIsDesktop')]
 }

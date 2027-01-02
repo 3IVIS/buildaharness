@@ -1,3 +1,4 @@
+import { t } from '../messages/helpers'
 import { useEffect, useRef, useState } from 'react'
 import { chatModeOf, type ChatModeId, type ILLMClient } from '@buildaharness/runtime'
 import type { ChatLine } from './ChatPane'
@@ -13,7 +14,7 @@ export interface ChatMemory {
 /** Writes without waiting; a store that refuses is reported, never left unhandled. */
 const keepIn = (memory: ChatMemory, key: string, value: unknown, failed?: () => void): void =>
   void new Promise((done) => done(memory.set(key, value))).catch((error) => {
-    console.warn('The chat could not be saved.', error)
+    console.warn(t('chatNotSavedShort'), error)
     failed?.()
   })
 
@@ -62,7 +63,7 @@ export function useWaiting<P, Q, R = string>(memory: ChatMemory, key: string, op
     }
     const id = openId.current
     if (id !== undefined) await Promise.all([readSlot('proposal', id), readSlot('pending', id)])
-  })().catch((error: unknown) => console.warn('What was waiting in the chat could not be read.', error))
+  })().catch((error: unknown) => console.warn(t('waitingNotRead'), error))
   useEffect(read, [memory, open]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
@@ -88,12 +89,12 @@ export function useWaiting<P, Q, R = string>(memory: ChatMemory, key: string, op
 
 /** The mode box of such a screen. `does` is what each mode does to the app's items, as the rest of the hover sentence. */
 export function proposingModes(changeLabel: string, does: Record<ChatModeId, string>): { labels: Record<ChatModeId, string>; hints: Record<ChatModeId, string> } {
-  const off = 'Automatic detection is off until you choose Auto again: '
+  const off = `${t('autoOff')} `
   return {
-    labels: { auto: 'Auto', answer: 'Just answer', suggest: 'Suggest changes', change: changeLabel },
+    labels: { auto: t('modeAuto'), answer: t('modeAnswer'), suggest: t('modeSuggest'), change: changeLabel },
     hints: {
-      auto: `Auto: Aielia reads each message and decides whether to ${does.auto}. Choosing any other mode turns this detection off.`,
-      answer: `${off}every message is only answered and ${does.answer}.`,
+      auto: t('autoHint', { does: does.auto }),
+      answer: `${off}${t('answerHint', { does: does.answer })}`,
       suggest: `${off}${does.suggest}.`,
       change: `${off}${does.change}`,
     },

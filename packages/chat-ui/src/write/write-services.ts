@@ -1,3 +1,4 @@
+import { t } from '../messages/helpers'
 import {
   ACTIVITY_KEY,
   type ActivityLog,
@@ -177,7 +178,7 @@ export async function assembleWriteServices(parts: {
       return read
     },
     async readReferences(urls) {
-      const { pages, failed } = await readReferencePages(urls, { fetchPage: parts.fetchWeb, maxChars: MAX_REFERENCE_CHARS, noReader: 'no web proxy is set up for reading pages (Settings, Connection)', noText: 'the page had no text' })
+      const { pages, failed } = await readReferencePages(urls, { fetchPage: parts.fetchWeb, maxChars: MAX_REFERENCE_CHARS, noReader: t('noPageProxy'), noText: t('pageNoText') })
       mirrorPost('references', 'read', { urls, readChars: pages.map((p) => p.text.length), failed })
       return { block: pages.length ? ArticleService.referencePagesBlock(pages) : '', failed }
     },

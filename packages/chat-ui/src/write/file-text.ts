@@ -1,3 +1,4 @@
+import { t } from '../messages/helpers'
 import { documentFormatForFile } from '@buildaharness/aielia'
 import { unreadableAsText, NOT_TEXT_REASON } from '@buildaharness/runtime'
 
@@ -8,7 +9,7 @@ async function openPdf(file: File): Promise<import('pdfjs-dist').PDFDocumentProx
   const data = new Uint8Array(await file.arrayBuffer())
   // The library's own words ("Invalid PDF structure") mean nothing to a writer.
   return pdfjs.getDocument({ data }).promise.catch((err: unknown) => {
-    throw new Error((err as { name?: string } | null)?.name === 'PasswordException' ? 'That PDF is protected by a password, so its text cannot be read. Save a copy without the password and try again.' : 'That file could not be read as a PDF. It may be damaged; try exporting it again.')
+    throw new Error((err as { name?: string } | null)?.name === 'PasswordException' ? t('pdfLocked') : t('pdfDamaged'))
   })
 }
 

@@ -1,3 +1,4 @@
+import { t, english } from '../messages/helpers'
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { chatModeBox, chatModeOf, type ChatModeId } from '@buildaharness/runtime'
 import type { ChatLine, ChatPaneProps, WorkProgress } from './ChatPane'
@@ -99,7 +100,8 @@ export function resetChatSessions(name?: string): void {
 }
 
 const RUNNING = 'running:'
-export const CUT_SHORT = 'What you last asked was still running when this page was closed, so it may not have finished. Check, and ask again if needed.'
+export const CUT_SHORT = english.interrupted
+export const cutShort = (): string => t('interrupted')
 
 /** Notes that a job asked for in this chat is running, so that a page closed under it can say so. `at` is the thread it was asked in. */
 export const markRunning = (name: string, at = ''): void => writeDraft(RUNNING + name, at, '\u0000')
@@ -166,11 +168,11 @@ export function useChatColumn(o: ChatColumnOptions): ChatColumnProps & {
       session.read = true
       publish(session, { threads: merged })
       const cut = session.running ? undefined : takeCutShort(name)
-      if (cut !== undefined) add({ from: 'aielia', text: CUT_SHORT, record: true }, cut)
+      if (cut !== undefined) add({ from: 'aielia', text: cutShort(), record: true }, cut)
     }
     if (!load) merge(undefined)
     // A read that failed must not count as read: the next save would put this visit's lines in place of the kept ones. Tried again on the next visit.
-    else void load.then(merge, (error: unknown) => { console.warn('The earlier chat could not be read.', error); session.loading = false })
+    else void load.then(merge, (error: unknown) => { console.warn(t('earlierNotRead'), error); session.loading = false })
   }, [session]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function act(job: (turn: ChatTurn) => Promise<ChatReply | undefined | null>, said?: string, typed = false): Promise<void> {

@@ -1,3 +1,4 @@
+import { t } from '../messages/helpers'
 import { readDraft, writeDraft } from '../shared-ui/drafts'
 import { applyStoredTheme } from '../shared-ui/theme'
 import { applyLanguage } from '../shared-ui/language'
@@ -33,7 +34,7 @@ const noDrop = (e: Event): void => e.preventDefault()
  */
 export async function boot(root: HTMLElement, load: () => Promise<Screen>, { composer, reload = () => window.location.reload() }: BootOptions): Promise<void> {
   applyLanguage()
-  const status = el('p', 'boot__status', 'Loading Aielia…')
+  const status = el('p', 'boot__status', t('loading'))
   status.setAttribute('role', 'status')
   const screen = el('div', 'boot')
   screen.append(status)
@@ -44,17 +45,17 @@ export async function boot(root: HTMLElement, load: () => Promise<Screen>, { com
     applyStoredTheme()
     box = el('textarea', 'boot__input')
     box.rows = 2
-    box.placeholder = 'Message Aielia…'
-    box.setAttribute('aria-label', 'Message Aielia')
+    box.placeholder = t('messagePlaceholder')
+    box.setAttribute('aria-label', t('messageLabel'))
     box.value = readDraft<string>(COMPOSER_KEY)?.value ?? ''
     const form = el('form', 'boot__composer')
-    const send = el('button', 'boot__send', 'Send')
+    const send = el('button', 'boot__send', t('send'))
     form.append(box, send)
     const pressSend = (): void => {
       if (!box!.value.trim()) return
       askSend()
-      // After a failed load the reason stays on screen; the message goes once "Try again" has worked.
-      if (!failed) status.textContent = 'Your message will be sent as soon as Aielia has loaded.'
+      // After a failed load the reason stays on screen; the message goes once t('tryAgain') has worked.
+      if (!failed) status.textContent = t('sentWhenLoaded')
     }
     box.addEventListener('input', () => writeDraft(COMPOSER_KEY, box!.value, ''))
     box.addEventListener('keydown', (e) => {
@@ -63,7 +64,7 @@ export async function boot(root: HTMLElement, load: () => Promise<Screen>, { com
       pressSend()
     })
     form.addEventListener('submit', (e) => { e.preventDefault(); pressSend() })
-    screen.prepend(el('header', 'boot__title', 'Aielia Chat'))
+    screen.prepend(el('header', 'boot__title', t('chatName')))
     screen.append(form)
     root.replaceChildren(screen)
     // A file dropped on a page that does not take it is opened in its place.
@@ -84,10 +85,10 @@ export async function boot(root: HTMLElement, load: () => Promise<Screen>, { com
     console.error('[could not load Aielia]', error)
     failed = true
     status.setAttribute('role', 'alert')
-    status.textContent = 'Aielia could not be loaded. Check your connection and try again.'
+    status.textContent = t('couldNotLoad')
     // Where the browser keeps nothing, the reload would lose the text.
-    if (box?.value && readStored() === null) status.textContent += ' Copy your message first: this browser is not keeping it.'
-    const retry = el('button', 'boot__retry', 'Try again')
+    if (box?.value && readStored() === null) status.textContent += ` ${t('copyFirst')}`
+    const retry = el('button', 'boot__retry', t('tryAgain'))
     retry.type = 'button'
     // The page is loaded again: a browser remembers a failed import and would give the same failure.
     retry.addEventListener('click', () => { keepPendingSend(); reload() })

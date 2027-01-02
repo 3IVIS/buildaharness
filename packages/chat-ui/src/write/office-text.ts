@@ -1,3 +1,4 @@
+import { t } from '../messages/helpers'
 /**
  * The text of Office files the browser can unpack itself: old Word (.doc), and PowerPoint (.pptx, .ppt). Only words are read: pictures,
  * charts and layout are left behind. The unpacking libraries are loaded only when such a file is dropped.
@@ -6,8 +7,8 @@
 export type OfficeFormat = 'doc' | 'pptx' | 'ppt'
 
 /** What the page shows when a file cannot be read; the words are for the person who dropped it. */
-const DAMAGED = 'That file could not be read. It may be damaged; try saving it again.'
-const LOCKED = 'That file is protected by a password, so its text cannot be read. Save a copy without the password and try again.'
+const damaged = (): string => t('damaged')
+const locked = (): string => t('locked')
 
 /** A very large or hostile file stops here rather than filling the tab. */
 const MAX_CHARS = 2_000_000
@@ -19,10 +20,10 @@ export async function officeText(bytes: ArrayBuffer, format: OfficeFormat): Prom
   if (format === 'pptx' && zipped) return pptxText(data)
   // A locked .pptx is not a zip any more: it is the old container holding the encrypted package.
   const container = await openContainer(data)
-  if (container.stream('EncryptedPackage')) throw new Error(LOCKED)
+  if (container.stream('EncryptedPackage')) throw new Error(locked())
   if (format === 'doc') return docText(container)
   if (format === 'ppt') return pptText(container)
-  throw new Error(DAMAGED)
+  throw new Error(damaged())
 }
 
 interface Container { stream(name: string): Uint8Array | undefined }
@@ -30,7 +31,7 @@ interface Container { stream(name: string): Uint8Array | undefined }
 async function openContainer(data: Uint8Array): Promise<Container> {
   const CFB = await import('cfb')
   let file: ReturnType<typeof CFB.read>
-  try { file = CFB.read(data, { type: 'array' }) } catch { throw new Error(DAMAGED) }
+  try { file = CFB.read(data, { type: 'array' }) } catch { throw new Error(damaged()) }
   return {
     stream: (name) => {
       const entry = CFB.find(file, name)
@@ -45,11 +46,11 @@ const utf16 = (b: Uint8Array): string => new TextDecoder('utf-16le').decode(b)
 /** Old Word: the text lives in pieces, listed by the table stream (MS-DOC, "Retrieving Text"). */
 function docText(container: Container): string {
   const word = container.stream('WordDocument')
-  if (!word || word.length < 0x1aa) throw new Error(DAMAGED)
+  if (!word || word.length < 0x1aa) throw new Error(damaged())
   const flags = view(word).getUint16(0x0a, true)
-  if (flags & 0x0100) throw new Error(LOCKED)
+  if (flags & 0x0100) throw new Error(locked())
   const table = container.stream(flags & 0x0200 ? '1Table' : '0Table')
-  if (!table) throw new Error(DAMAGED)
+  if (!table) throw new Error(damaged())
   try {
     const head = view(word)
     const wanted = Math.min(head.getUint32(0x4c, true), MAX_CHARS)
@@ -57,7 +58,7 @@ function docText(container: Container): string {
     const end = at + head.getUint32(0x01a6, true)
     const t = view(table)
     while (at < end && table[at] === 0x01) at += 3 + t.getUint16(at + 1, true)
-    if (table[at] !== 0x02) throw new Error(DAMAGED)
+    if (table[at] !== 0x02) throw new Error(damaged())
     const length = t.getUint32(at + 1, true)
     const plc = at + 5
     const pieces = (length - 4) / 12
@@ -73,7 +74,7 @@ function docText(container: Container): string {
     }
     return tidyWord(out)
   } catch (error) {
-    throw error instanceof RangeError ? new Error(DAMAGED) : error
+    throw error instanceof RangeError ? new Error(damaged()) : error
   }
 }
 
@@ -105,7 +106,7 @@ const SLIDE_LIST = 4080
 /** Old PowerPoint: records inside records. A slide's words are in the outline list, in its own drawing, or both in turn. */
 function pptText(container: Container): string {
   const doc = container.stream('PowerPoint Document')
-  if (!doc) throw new Error(DAMAGED)
+  if (!doc) throw new Error(damaged())
   const d = view(doc)
   const outline: string[][] = []
   const drawn: string[][] = []
@@ -140,7 +141,7 @@ const slides = (all: string[][]): string => all.map((lines, i) => (lines.length 
 /** PowerPoint: a zip of XML, one file a slide, in the order the presentation lists them, each with its speaker notes. */
 async function pptxText(data: Uint8Array): Promise<string> {
   const { default: JSZip } = await import('jszip')
-  const zip = await JSZip.loadAsync(data).catch(() => { throw new Error(DAMAGED) })
+  const zip = await JSZip.loadAsync(data).catch(() => { throw new Error(damaged()) })
   const xml = async (path: string): Promise<Document | undefined> => {
     const text = await zip.file(path)?.async('string')
     return text && text.length <= MAX_CHARS * 4 ? new DOMParser().parseFromString(text, 'application/xml') : undefined
@@ -157,7 +158,7 @@ async function pptxText(data: Uint8Array): Promise<string> {
 
   const main = 'ppt/presentation.xml'
   const presentation = await xml(main)
-  if (!presentation) throw new Error(DAMAGED)
+  if (!presentation) throw new Error(damaged())
   const rels = await relations(main)
   const order = named(presentation, 'sldId').map((s) => rels.get(s.getAttribute('r:id') ?? '')?.path).filter((p): p is string => !!p)
   const out: string[][] = []

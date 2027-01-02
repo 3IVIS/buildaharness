@@ -1,3 +1,4 @@
+import { t } from '../messages/helpers'
 import { DOCUMENT_FORMATS, exportDocument, type DocumentFormat, type DocumentMeta } from '@buildaharness/runtime'
 import { saveFile } from '../save-file'
 import { printDocument } from './print-document'
@@ -6,12 +7,12 @@ import { printDocument } from './print-document'
 export type TextFormat = DocumentFormat | 'pdf'
 
 export const TEXT_CHOICES: readonly { id: TextFormat; label: string }[] = [
-  { id: 'pdf', label: 'PDF (through Print)' },
+  { id: 'pdf', get label() { return t('pdfThroughPrint') } },
   ...DOCUMENT_FORMATS.map((f) => ({ id: f.id as TextFormat, label: f.label })),
 ]
 
 /** The same formats as items of a menu that also holds other actions. */
-export const SAVE_AS_CHOICES: readonly { id: TextFormat; label: string }[] = TEXT_CHOICES.map((c) => ({ id: c.id, label: `Save as ${{ pdf: 'PDF', markdown: 'Markdown', word: 'Word', html: 'web page' }[c.id]}` }))
+export const SAVE_AS_CHOICES: readonly { id: TextFormat; label: string }[] = TEXT_CHOICES.map((c) => ({ id: c.id, get label() { return t('saveAs', { format: c.id === 'html' ? t('webPage') : { pdf: 'PDF', markdown: 'Markdown', word: 'Word' }[c.id] }) } }))
 
 /** Hands the person the text in the chosen format. `false` when they cancel the save dialog. */
 export async function exportText(format: TextFormat, markdown: string, meta: DocumentMeta & { name?: string } = {}): Promise<boolean> {
