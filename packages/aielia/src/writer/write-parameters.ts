@@ -6,6 +6,7 @@
  * Settings that are not about the text itself live elsewhere (Style tab, Sources tab, the Do actions) and are deliberately not repeated here.
  */
 
+import { messages } from '@buildaharness/runtime/i18n'
 import { createMenus, menuItem } from '@buildaharness/runtime'
 
 export type ParameterGroup = 'tone' | 'audience' | 'length' | 'structure' | 'seo' | 'sources' | 'promotion' | 'brand' | 'revise'
@@ -99,16 +100,29 @@ const menus = createMenus<ParameterGroup, ParameterKind>(WRITE_PARAMETERS, {
 
 export const findParameter = (id: string): WriteParameter | undefined => menus.find(id)
 
+const english = {
+  groupTone: 'Tone and voice',
+  groupAudience: 'Audience and reading level',
+  groupLength: 'Length and detail',
+  groupStructure: 'Structure and format',
+  groupSeo: 'Search (SEO)',
+  groupSources: 'Sources and citations',
+  groupPromotion: 'Goal and calls to action',
+  groupBrand: 'Brand and language',
+  groupRevise: 'Revise the text',
+}
+const t = messages('aielia.write-parameters', english)
+
 export const PARAMETER_GROUPS: { id: ParameterGroup; label: string }[] = [
-  { id: 'tone', label: 'Tone and voice' },
-  { id: 'audience', label: 'Audience and reading level' },
-  { id: 'length', label: 'Length and detail' },
-  { id: 'structure', label: 'Structure and format' },
-  { id: 'seo', label: 'Search (SEO)' },
-  { id: 'sources', label: 'Sources and citations' },
-  { id: 'promotion', label: 'Goal and calls to action' },
-  { id: 'brand', label: 'Brand and language' },
-  { id: 'revise', label: 'Revise the text' },
+  { id: 'tone', get label() { return t('groupTone') } },
+  { id: 'audience', get label() { return t('groupAudience') } },
+  { id: 'length', get label() { return t('groupLength') } },
+  { id: 'structure', get label() { return t('groupStructure') } },
+  { id: 'seo', get label() { return t('groupSeo') } },
+  { id: 'sources', get label() { return t('groupSources') } },
+  { id: 'promotion', get label() { return t('groupPromotion') } },
+  { id: 'brand', get label() { return t('groupBrand') } },
+  { id: 'revise', get label() { return t('groupRevise') } },
 ]
 
 /** The suggestions of a category, each one "Aspect: option". */
