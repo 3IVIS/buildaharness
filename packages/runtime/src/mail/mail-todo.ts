@@ -1,4 +1,13 @@
 import type { Message, Thread, Triage, TodoItem } from './model'
+import { messages } from '../i18n'
+
+const english = {
+  do_now: 'Do now',
+  schedule: 'Schedule',
+  quick_answers: 'Quick answers',
+  can_wait: 'Can wait',
+}
+const t = messages('runtime.mail-todo-groups', english)
 
 /**
  * The to-do list (A3, plan section 7). Built from triage records: threads that need a reply, plus threads the user is waiting
@@ -14,6 +23,9 @@ export const TODO_GROUPS: readonly TodoGroup[] = ['do_now', 'schedule', 'quick_a
 export const TODO_GROUP_LABEL: Record<TodoGroup, string> = {
   do_now: 'Do now', schedule: 'Schedule', quick_answers: 'Quick answers', can_wait: 'Can wait',
 }
+
+/** A group's name as a screen shows it. `TODO_GROUP_LABEL` stays English: stored reasons are written and read back with it. */
+export const todoGroupLabel = (group: TodoGroup): string => t(group)
 
 export type TodoCorrectionKind = 'move' | 'not_urgent' | 'not_important' | 'no_reply_needed'
 export interface TodoCorrection {
@@ -240,5 +252,5 @@ export function sortTodo<T extends ScoredTodo>(items: readonly T[]): T[] {
 /** The open items, grouped in display order (empty groups kept so a surface can show all four). */
 export function groupTodo(items: readonly ScoredTodo[]): Array<{ group: TodoGroup; label: string; items: ScoredTodo[] }> {
   const open = items.filter((i) => i.status === 'open')
-  return TODO_GROUPS.map((group) => ({ group, label: TODO_GROUP_LABEL[group], items: open.filter((i) => i.group === group) }))
+  return TODO_GROUPS.map((group) => ({ group, label: todoGroupLabel(group), items: open.filter((i) => i.group === group) }))
 }
