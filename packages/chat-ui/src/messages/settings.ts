@@ -136,6 +136,9 @@ export const english = {
   health: 'Health',
   memoryAndGoals: 'Memory and goals',
   saveFirst: 'Save or discard your other changes first, so they are not lost.',
+  languageLabel: 'Language',
+  languageHint: 'Automatic follows your system. Changing it loads the page again.',
+  languageAutomatic: 'Automatic',
 }
 
 export const t = messages('chat.settings', english)

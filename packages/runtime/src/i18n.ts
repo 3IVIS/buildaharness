@@ -126,11 +126,17 @@ export function setMessageLanguage(language: LanguageCode, catalogs: Record<stri
 
 export const messageLanguage = (): LanguageCode => current.language
 
+const areas = new Map<string, MessageCatalog>()
+
+/** The English catalog of every area loaded so far, for a translation to be made from and checked against. */
+export const englishCatalogs = (): Record<string, MessageCatalog> => Object.fromEntries(areas)
+
 /**
  * `t` for one area's English catalog, in the language in use when it is called: call it while drawing or answering, not
  * while a module loads. `area` names the catalog among the translations.
  */
 export function messages<Source extends MessageCatalog>(area: string, english: Source): Translator<Source> {
+  areas.set(area, english)
   let made: { from: typeof current; t: Translator<Source> } | undefined
   return (key, params) => {
     if (made?.from !== current) made = { from: current, t: createTranslator(english, current.language, current.catalogs[area] as Translation<Source> | undefined) }

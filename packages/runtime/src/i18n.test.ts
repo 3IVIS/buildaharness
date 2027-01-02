@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createTranslator, LANGUAGES, matchLanguage, messages, setMessageLanguage, translationProblems, type LanguageCode, type Translation } from './i18n'
+import { createTranslator, LANGUAGES, englishCatalogs, matchLanguage, messages, setMessageLanguage, translationProblems, type LanguageCode, type Translation } from './i18n'
 
 const en = {
   greeting: 'Hello {name}',
@@ -61,6 +61,7 @@ describe('messages', () => {
     const t = messages('greet', en)
     const other = messages('other', en)
     expect(t('greeting', { name: 'Ana' })).toBe('Hello Ana')
+    expect(englishCatalogs().greet).toBe(en)
     setMessageLanguage('de', { greet: de })
     try {
       expect(t('greeting', { name: 'Ana' })).toBe('Hallo Ana')

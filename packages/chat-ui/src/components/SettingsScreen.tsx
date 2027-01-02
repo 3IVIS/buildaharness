@@ -34,6 +34,8 @@ import { ENV_VAR_FOR_CONFIG_KEY } from '../browser-config'
 import { useServerModels } from '../server-models'
 import { DeleteAll } from '../shared-ui/DeleteAll'
 import { t } from '../messages/settings'
+import { AVAILABLE_LANGUAGES, languageChoice, saveLanguageChoice, type LanguageChoice } from '../shared-ui/language'
+import { languageInfo } from '@buildaharness/runtime/i18n'
 
 const layerGroups = (): [LayerGroup, string][] => [
   ['escalation', t('groupEscalation')],
@@ -533,6 +535,15 @@ export function SettingsScreen({
               <option value="light">{t('themeLight')}</option>
             </select>
           </FieldRow>
+          {AVAILABLE_LANGUAGES.length > 1 && (
+            <FieldRow hint={t('languageHint')} label={t('languageLabel')}>
+              {/* Applies at once: the page is loaded again in the chosen language, so it is not part of Save. */}
+              <select aria-label={t('languageLabel')} value={languageChoice()} disabled={disabled} onChange={(e) => { saveLanguageChoice(e.target.value as LanguageChoice); window.location.reload() }}>
+                <option value="auto">{t('languageAutomatic')}</option>
+                {AVAILABLE_LANGUAGES.map((code) => <option key={code} value={code}>{languageInfo(code).name}</option>)}
+              </select>
+            </FieldRow>
+          )}
         </section>
 
         <section className="settings__section">
