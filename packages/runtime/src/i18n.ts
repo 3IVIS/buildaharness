@@ -91,7 +91,9 @@ const placeholders = (message: Message): string[] => {
  */
 export function translationProblems(source: MessageCatalog, translation: MessageCatalog, language: LanguageCode): string[] {
   const problems: string[] = []
-  const forms = new Intl.PluralRules(language).resolvedOptions().pluralCategories
+  // The forms a count people meet can take. "many" in Spanish, French and Portuguese is only for millions, and falls back to "other".
+  const rules = new Intl.PluralRules(language)
+  const forms = [...new Set(Array.from({ length: 201 }, (_, n) => rules.select(n)))]
   for (const [key, original] of Object.entries(source)) {
     const message = translation[key]
     if (message === undefined) {
