@@ -21,6 +21,22 @@ allowed to happen next. That layer is a **harness**. Here it is a set of shared,
 the action a person was shown, undo, spend caps, untrusted-text handling, memory and verification. [What they guarantee and where they stop](packages/runtime/README.md#what-the-safety-parts-guarantee-and-where-they-stop). You can use
 them in a browser Studio, as libraries, or in front of an agent you already have.
 
+## An approval that notices the facts changed
+
+Most approval steps check that the tool and its arguments are the ones approved. This one also checks that the facts behind
+the question still hold. From the [Vercel AI SDK example](examples/approval/ai-sdk/), which runs without a key:
+
+```
+3. A changed state is refused
+   shown: Refund 10 on o2 (already refunded: 0)
+   meanwhile refunded elsewhere: 85
+   result: refused changed | refunded: 85
+```
+
+With the SDK's own approval and no library, [the same refund goes through](examples/approval/built-in/).
+Examples for [LangGraph.js, Vercel AI SDK, Mastra and MCP](examples/approval/); `npm install @buildaharness/runtime` to
+[use it in your own code](#use-the-libraries).
+
 [![Aielia Chat asks before it sets three reminders, then lists what it did, each with Undo](docs/assets/chat-approval.gif)](https://myaielia.com/chat/)
 
 <sub>Aielia Chat, built from these parts: a recorded sample you can click through <a href="https://myaielia.com/chat/">without a key</a>.</sub>
@@ -65,16 +81,6 @@ npm install @buildaharness/memory
 
 ```bash
 npm install @buildaharness/runtime
-```
-
-Most approval steps check that the tool and its arguments are the ones approved. This one also checks that the facts behind
-the question still hold. From the [Vercel AI SDK example](examples/approval/ai-sdk/), which runs without a key:
-
-```
-3. A changed state is refused
-   shown: Refund 10 on o2 (already refunded: 0)
-   meanwhile refunded elsewhere: 85
-   result: refused changed | refunded: 85
 ```
 
 Hold an action until a person approves it, and refuse the approval if the action changes afterwards:
