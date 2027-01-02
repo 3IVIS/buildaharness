@@ -290,7 +290,7 @@ describe('export panel', () => {
   it('names each of these sections as the reason a framework is refused', () => {
     renderDesign(<DesignSurface />)
     showCheck()
-    expect(screen.getByLabelText('Export check').textContent).toMatch(/can export to: langgraph/)
+    expect(screen.getByLabelText('Framework check').textContent).toMatch(/can export to: langgraph/)
     showSettings()
     add('New tool name', 'read_file')
     add('New loop name', 'chat')
@@ -303,7 +303,7 @@ describe('export panel', () => {
     add('New turn name', 'main')
     fireEvent.click(screen.getByText('Add commands'))
     showCheck()
-    const list = screen.getByLabelText('Export check')
+    const list = screen.getByLabelText('Framework check')
     for (const framework of ['langgraph', 'crewai', 'mastra', 'microsoft_agent_framework']) {
       const item = list.querySelector(`[data-framework="${framework}"]`)!.textContent!
       expect(item).toMatch(/not yet/)

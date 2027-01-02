@@ -26,7 +26,7 @@ export const CONTROL_W = 300
 export const CONTROL_H = 64
 /** The title of the app, top left, and beside it the limits on the whole app. */
 export const HEADER_W = 340
-export const HEADER_H = 72
+export const HEADER_H = 160
 const CONTROLS_GAP = 32
 /** A limits chip stacked under the title is about two lines of text. */
 const CHIP_H = 52

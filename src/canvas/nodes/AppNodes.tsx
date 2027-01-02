@@ -14,6 +14,7 @@ export function AppTitleNode({ data }: { data: Record<string, unknown> }) {
       <span className="app-title__tag">App</span>
       <span className="app-title__name">{String(data.name ?? '')}</span>
       <span className="app-title__sub">{actions.length === 0 ? 'no actions yet' : actions.length === 1 ? '1 action' : `${actions.length} actions`}{actions.length > 0 ? ': each lane below is one thing this app can do' : ''}</span>
+      <span className="app-title__what">What is an app here? A small set of actions that work on your files with a model. It asks before it changes anything, you can undo, and it stops at your spending limit.</span>
     </div>
   )
 }

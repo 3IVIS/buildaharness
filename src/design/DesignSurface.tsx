@@ -11,6 +11,7 @@ import {
   booleanSettings, convertValue, FEATURE_KINDS, featureIds, HARNESS_CLASSES, stepConfigOptional, stepConfigOptions, TOOL_EFFECTS, designFileName, designReducer, describeParts, exportChecks, expectedEqualsKind, explainRefusal, fieldChoices, FRAMEWORKS, initialState,
   issuesUnder, listChoices, parseCondition, parseDesignFile, parseFlowTree, partApproval, serialiseDesign, stateKeys, stepConfigKeys, validateDraft, valueKind,
 } from './design-state'
+import { downloadCode } from '../studio/download-code'
 import { adoptChosenApp, chooseApp } from '../studio/current-app'
 import { useStudioKeyHeld } from '../studio/session-key'
 import { HANDOFF_EVENT, handOffFlow, takeHandedOffCases, takeHandedOffDesign } from '../studio/handoff'
@@ -707,7 +708,7 @@ export function DesignSurface({ catalogueOverride, startWith, canvasPaused = fal
             ))}
           </ul>
           <div className="dock-tabs" role="tablist" aria-label="Panels beside the design">
-            {([['cases', 'Cases'], ['ask', 'Ask for a change'], ['export', 'Export check']] as const).map(([id, label]) => (
+            {([['cases', 'Cases'], ['ask', 'Ask for a change'], ['export', 'Framework check']] as const).map(([id, label]) => (
               <button key={id} type="button" role="tab" id={`dock-tab-${id}`} aria-selected={dockTab === id} aria-controls={`dock-panel-${id}`} className={dockTab === id ? 'dock-tab dock-tab--on' : 'dock-tab'} onClick={() => setDockTab(id)}>{label}</button>
             ))}
           </div>
@@ -718,8 +719,8 @@ export function DesignSurface({ catalogueOverride, startWith, canvasPaused = fal
           <AskForChange design={draft} onApply={(next) => { setBefore(draft); dispatch({ type: 'load', draft: next as Draft, dirty: true }) }} />
           {before && <p role="status">The design was changed. <button className="btn btn--secondary" onClick={() => { dispatch({ type: 'load', draft: before, dirty: true }); setBefore(null) }}>Put the previous design back</button></p>}
           </div>
-          <div role="tabpanel" id="dock-panel-export" aria-label="Export panel" hidden={dockTab !== 'export'}>
-          <ul className="ds-list" aria-label="Export check">
+          <div role="tabpanel" id="dock-panel-export" aria-label="Framework panel" hidden={dockTab !== 'export'}>
+          <ul className="ds-list" aria-label="Framework check">
             {exports.map((c) => (
               <li key={c.framework} data-framework={c.framework}>
                 {c.ok
@@ -802,6 +803,7 @@ export function DesignSurface({ catalogueOverride, startWith, canvasPaused = fal
       { label: 'Open the flow editor…', href: '#canvas' },
       { label: 'Open a design file…', onSelect: () => fileInput.current?.click(), separated: true },
       { label: `Save ${designFileName(draft)}`, onSelect: save },
+      { label: 'Download the code (for developers)', onSelect: () => void downloadCode(draft, cases).then((r) => { if (!r.ok) setMessage(r.message) }) },
       { label: 'Compare versions', href: '#compare', separated: true },
       { label: 'Import an agent…', href: '#import' },
     ]

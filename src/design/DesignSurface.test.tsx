@@ -77,12 +77,12 @@ describe('DesignSurface', () => {
   it('explains per framework what can and cannot be exported', () => {
     renderDesign(<DesignSurface />)
     showCheck()
-    const list = screen.getByLabelText('Export check')
+    const list = screen.getByLabelText('Framework check')
     expect(list.textContent).toMatch(/can export to: langgraph/)
     showSettings()
     add('New app step name', 'tidy')
     showCheck()
-    expect(screen.getByLabelText('Export check').textContent).toMatch(/not yet: langgraph because app_steps/)
+    expect(screen.getByLabelText('Framework check').textContent).toMatch(/not yet: langgraph because app_steps/)
   })
   it('chooses exports and starts a new design', () => {
     renderDesign(<DesignSurface />)
@@ -246,7 +246,7 @@ describe('DesignSurface', () => {
     add('New tool name', 'fetch')
     add('New custom action name', 'go-now')
     showCheck()
-    const text = screen.getByLabelText('Export check').textContent ?? ''
+    const text = screen.getByLabelText('Framework check').textContent ?? ''
     expect(text).toMatch(/not yet: langgraph because .*features: exports do not carry features/)
     expect(text).toMatch(/tools: exports do not carry a tool manifest/)
     expect(text).toMatch(/custom_actions\.go-now: exports refuse a hand-written action/)
