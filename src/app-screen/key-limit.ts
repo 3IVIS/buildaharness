@@ -36,10 +36,12 @@ function deepSeek(body: unknown): KeyVerdict {
   const infos = (body as { balance_infos?: { currency?: string; total_balance?: unknown }[] })?.balance_infos
   if (!Array.isArray(infos) || infos.length === 0) return no(t('deepSeekUnreadable'))
   let usable: KeyVerdict = no(t('deepSeekEmpty'))
+  // an account may hold both currencies: together they stay within one ceiling
+  let used = 0
   for (const info of infos) {
     const total = num(info.total_balance)
     if (total === undefined || (info.currency !== 'USD' && info.currency !== 'CNY')) return no(t('deepSeekBalanceUnreadable'))
-    if (total > CEILING[info.currency]) return no(t('deepSeekHigh', { total, currency: info.currency, ceiling: CEILING[info.currency] }))
+    if ((used += Math.max(total, 0) / CEILING[info.currency]) > 1) return no(t('deepSeekHigh', { total, currency: info.currency, ceiling: CEILING[info.currency] }))
     if (total > 0) usable = { ok: true, left: total, currency: info.currency }
   }
   return usable

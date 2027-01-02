@@ -61,6 +61,7 @@ describe('the shared app screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move' }))
     const approval = await screen.findByRole('region', { name: 'Needs your approval' })
     expect(await fs.readTextFile('/docs/bill.txt')).toBe(text)
+    expect(approval.textContent).toContain('bill.txt → needs-action/bill.txt')
     fireEvent.click(within(approval).getByRole('button', { name: /approve|move/i }))
     await waitFor(async () => expect(await fs.readTextFile('/docs/needs-action/bill.txt')).toBe(text))
 

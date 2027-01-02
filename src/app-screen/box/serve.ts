@@ -32,8 +32,17 @@ export function serveBox(port: Port): void {
   const run = (job: number, made: () => { subscribe(l: (e: unknown) => void): unknown; done: Promise<unknown> }): void => {
     try {
       const running = made()
-      running.subscribe((event) => send({ t: 'event', job, event }))
-      void running.done.then((outcome) => send({ t: 'done', job, outcome }))
+      // in order, each decision with the moves it would make: the page shows those and allows no others
+      let sent: Promise<unknown> = Promise.resolve()
+      running.subscribe((raw) => {
+        sent = sent.then(async () => {
+          const event = raw as { kind?: string; request?: { id: string } }
+          if (event.kind !== 'decision' || !event.request) return send({ t: 'event', job, event })
+          const moves = await app!.proposed(event.request.id).catch(() => [])
+          send({ t: 'event', job, event: { ...event, request: { ...event.request, moves } } })
+        })
+      })
+      void running.done.then((outcome) => sent.then(() => send({ t: 'done', job, outcome })))
     } catch (e) {
       send({ t: 'done', job, outcome: { status: 'failed', message: e instanceof Error ? e.message : String(e), retryable: false, partial: false, unread: [] } })
     }

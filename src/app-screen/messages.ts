@@ -56,6 +56,11 @@ export const english = {
   waiting: 'Waiting for your approval below.',
 
   approvalTitle: 'Needs your approval',
+  moveQuestion: { one: 'Move {count} file?', other: 'Move {count} files?' },
+  approveMoves: 'Yes, move them',
+  declineMoves: 'No, change nothing',
+  badApproval: 'The app asked to change files in a way that cannot be shown, so nothing was changed.',
+  stop: 'Stop',
   canUndo: 'You can undo this. It changes only the copies in this tab.',
   cannotUndo: 'This cannot be undone. It changes only the copies in this tab.',
   answersLabel: 'Answers',

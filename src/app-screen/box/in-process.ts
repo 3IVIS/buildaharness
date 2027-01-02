@@ -5,10 +5,11 @@ import type { Port } from './protocol'
 export function inProcessBox(): Port {
   let toPage: (m: unknown) => void = () => {}
   let toBox: (m: unknown) => void = () => {}
+  let closed = false
   const copy = (to: () => (m: unknown) => void) => (m: unknown): void => {
     const data = structuredClone(m)
-    queueMicrotask(() => to()(data))
+    queueMicrotask(() => { if (!closed) to()(data) })
   }
   serveBox({ post: copy(() => toPage), listen: (l) => { toBox = l } })
-  return { post: copy(() => toBox), listen: (l) => { toPage = l } }
+  return { post: copy(() => toBox), listen: (l) => { toPage = l }, close: () => { closed = true } }
 }

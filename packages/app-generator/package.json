@@ -22,6 +22,10 @@
       "import": "./dist/browser.js",
       "types": "./dist/browser.d.ts"
     },
+    "./sha256": {
+      "import": "./dist/sha256.js",
+      "types": "./dist/sha256.d.ts"
+    },
     "./reader": {
       "import": "./dist/reader.js",
       "types": "./dist/reader.d.ts"
