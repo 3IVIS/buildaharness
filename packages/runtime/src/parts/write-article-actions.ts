@@ -3,9 +3,34 @@
 // and growing and shrinking the selection by text units. The screen holds the state, the dialogs and the JSX; the order of the calls and what is said
 // are decided here. Shared part (parts.write_article_actions).
 import { folderFileNotice, sourcePlacedNotice } from './write-job-wording'
+import { messages } from '../i18n'
 
-const OPEN_FIRST = 'Open or create an article first.'
-const NO_NAME = 'No name was typed, so nothing changed.'
+const english = {
+  openFirst: 'Open or create an article first.',
+  noName: 'No name was typed, so nothing changed.',
+  choosingFolder: 'Choosing a folder',
+  noFolder: 'No folder was chosen.',
+  readFiles: { one: 'Read {count} file from {folder}. Pick one in the Sources box to add it as a source.', other: 'Read {count} files from {folder}. Pick one in the Sources box to add it as a source.' },
+  addingFile: 'Adding the file',
+  noLongerUsed: '{name} is no longer used for checking claims.',
+  readStored: 'I read the page and stored its text.',
+  linkStored: 'Link stored. {reason}',
+  pasteInstead: 'Paste the passage instead.',
+  selectFirst: 'Select some text in the article first, then add it.',
+  addingComment: 'Adding the comment',
+  addingSource: 'Adding the source',
+  openingVersion: 'Opening the version',
+  versionShown: 'That version is shown in the main window. Switch back with “Current”.',
+  versionCompared: 'That version is compared with the article as it is now in the main window.',
+  readingStyle: 'Reading the style from the text',
+  filledIn: 'Filled in: {fields}. Edit anything that is off.',
+  styleNotRead: 'The style could not be read from the text: {reason}',
+  nothingForStyle: 'I found nothing to add to the style.',
+}
+const t = messages('runtime.write-actions', english)
+
+const openFirst = (): string => t('openFirst')
+const noName = (): string => t('noName')
 
 // ---- create and rename
 
@@ -30,7 +55,7 @@ export async function createArticleFlow(p: CreateArticlePorts & { askName(): Pro
   const typed = await p.askName()
   const title = typed?.trim()
   // An empty OK is said; Cancel (no answer at all) stays quiet.
-  if (!title) { if (typeof typed === 'string') p.sayInChat?.(NO_NAME); return }
+  if (!title) { if (typeof typed === 'string') p.sayInChat?.(noName()); return }
   await createArticleNamed(p, title)
 }
 
@@ -47,10 +72,10 @@ export async function renameArticleFlow(p: {
   reload(id: string): Promise<void>
 }): Promise<void> {
   const id = p.activeId
-  if (!id) { p.sayInChat(OPEN_FIRST); return }
+  if (!id) { p.sayInChat(openFirst()); return }
   const typed = await p.askName(p.currentName(id))
   const name = typed?.trim()
-  if (!name) { if (typeof typed === 'string') p.sayInChat(NO_NAME); return }
+  if (!name) { if (typeof typed === 'string') p.sayInChat(noName()); return }
   await p.run('Renaming', async () => { await p.service.rename(id, name); await p.reload(id); await p.refreshList() }, ' The article has its new name.')
 }
 
@@ -65,12 +90,12 @@ export function pickFolderFlow<R extends { name: string; files(): Promise<string
   sayInChat(text: string): void
   setFolder(folder: FolderPick<R>): void
 }): void {
-  void p.run('Choosing a folder', async () => {
+  void p.run(t('choosingFolder'), async () => {
     const reader = await p.pickFolder?.()
-    if (!reader) { p.sayInChat('No folder was chosen.'); return }
+    if (!reader) { p.sayInChat(t('noFolder')); return }
     const files = await reader.files()
     p.setFolder({ reader, files })
-    p.sayInChat(`Read ${files.length} file${files.length === 1 ? '' : 's'} from ${reader.name}. Pick one in the Sources box to add it as a source.`)
+    p.sayInChat(t('readFiles', { count: files.length, folder: reader.name }))
   })
 }
 
@@ -85,7 +110,7 @@ export function useFolderFileFlow<R>(p: {
 }, path: string): void {
   const f = p.folder
   if (!f) return
-  p.change('Adding the file', async (id) => {
+  p.change(t('addingFile'), async (id) => {
     const r = await p.service.addFolderFile(id, f.reader, path, p.autoModel())
     const note = folderFileNotice(path, r)
     if (note) p.setNotice(note)
@@ -94,10 +119,10 @@ export function useFolderFileFlow<R>(p: {
 }
 
 export function removeRepoFlow(p: { activeId: string | undefined; sayInChat(text: string): void; service: { detachRepo(id: string, name: string): unknown }; repoChanged(): void }, name: string): void {
-  if (!p.activeId) { p.sayInChat(OPEN_FIRST); return }
+  if (!p.activeId) { p.sayInChat(openFirst()); return }
   p.service.detachRepo(p.activeId, name)
   p.repoChanged()
-  p.sayInChat(`${name} is no longer used for checking claims.`)
+  p.sayInChat(t('noLongerUsed', { name }))
 }
 
 // ---- sources under the text
@@ -137,8 +162,8 @@ export async function addSourceAndPlaceFlow<S>(
   const sid = await p.service.addSource(p.activeId, src)
   if (src.kind === 'web' || (src.kind === 'code' && src.address && (src.address.startsWith('http:') || src.address.startsWith('https:')))) {
     const read = await p.service.readSource(p.activeId, sid)
-    if (read.status === 'read') p.setNotice('I read the page and stored its text.')
-    else if (read.reason) p.setNotice(`Link stored. ${read.reason}${read.status === 'unreachable' ? ' Paste the passage instead.' : ''}`)
+    if (read.status === 'read') p.setNotice(t('readStored'))
+    else if (read.reason) p.setNotice(`${t('linkStored', { reason: read.reason })}${read.status === 'unreachable' ? ` ${t('pasteInstead')}` : ''}`)
   }
   await placeSourceFlow(p, sid, attach)
 }
@@ -158,8 +183,8 @@ export function addNoteFlow<S>(p: {
   addSourceAndPlace(input: { kind: 'web'; address: string } | { kind: 'upload'; passage: string }, say: boolean): Promise<unknown>
 }, kind: ArticleNoteKind, text: string): void {
   const selection = p.selection
-  if (!selection) { p.sayInChat('Select some text in the article first, then add it.'); return }
-  p.change(kind === 'comment' ? 'Adding the comment' : 'Adding the source', async (id) => {
+  if (!selection) { p.sayInChat(t('selectFirst')); return }
+  p.change(kind === 'comment' ? t('addingComment') : t('addingSource'), async (id) => {
     if (kind === 'comment') {
       const r = await p.service.addComment(id, selection, text)
       if (!r.ok) p.setNotice(r.reason)
@@ -182,14 +207,14 @@ export function openVersionFlow(p: {
   bringTextForward(): void
 }, index: number, mode: 'view' | 'compare'): void {
   const id = p.activeId
-  if (!id) { p.sayInChat(OPEN_FIRST); return }
-  void p.run('Opening the version', async () => {
+  if (!id) { p.sayInChat(openFirst()); return }
+  void p.run(t('openingVersion'), async () => {
     if (mode === 'compare') await p.flushDraft()
     const snap = await p.service.getVersion(id, index)
     p.show(mode === 'view' ? { mode, index, markdown: snap.markdown } : { mode, index, markdown: snap.markdown, diff: await p.service.compareWithCurrent(id, index) })
     p.showHistory()
     p.bringTextForward()
-    p.sayInChat(mode === 'view' ? 'That version is shown in the main window. Switch back with “Current”.' : 'That version is compared with the article as it is now in the main window.')
+    p.sayInChat(mode === 'view' ? t('versionShown') : t('versionCompared'))
   })
 }
 
@@ -206,14 +231,14 @@ export function deriveStyleFlow<B>(p: {
   setNotice(text: string): void
 }): void {
   const id = p.activeId
-  if (!id) { p.sayInChat(OPEN_FIRST); return }
-  void p.run('Reading the style from the text', async (step) => {
+  if (!id) { p.sayInChat(openFirst()); return }
+  void p.run(t('readingStyle'), async (step) => {
     await p.flushDraft()
     step('', 1)
     const r = await p.service.deriveStyleFromText(id, p.autoModel())
     p.setStyleReading({ id, state: r.reason ? 'failed' : 'idle', error: r.reason })
     p.setBundle(await p.service.get(id))
-    p.setNotice(r.filled.length > 0 ? `Filled in: ${r.filled.join(', ')}. Edit anything that is off.` : r.reason ? `The style could not be read from the text: ${r.reason}` : 'I found nothing to add to the style.')
+    p.setNotice(r.filled.length > 0 ? t('filledIn', { fields: r.filled.join(', ') }) : r.reason ? t('styleNotRead', { reason: r.reason }) : t('nothingForStyle'))
   }, 'style')
 }
 

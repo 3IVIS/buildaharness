@@ -12,6 +12,39 @@ import {
   unreadPagesNote, unsupportedFileLine, type JobSpendSnapshot, type EditPart,
 } from './write-job-wording'
 import { textFingerprint, usageText } from './write-view'
+import { messages } from '../i18n'
+
+const english = {
+  stopped: 'Stopped. Your message was not answered and nothing was changed.',
+  readingMessage: 'Reading your message',
+  checkNotStarted: 'The check did not start',
+  readingPages: 'Reading the pages you pointed to',
+  newArticle: 'New article',
+  modelFailed: 'The model call failed',
+  putBackQuestion: 'You have changed the article since that reply. Put it back as it was before the reply anyway? What you have now is saved in History first. Choose Cancel to send the message again without putting it back.',
+  putItBack: 'Put it back',
+  verifyAgainst: 'Verify the claims against {address}',
+  verifyAttached: 'Verify the claims against the attached repositories',
+  openThenRepo: 'Open or create an article first, then choose the repository.',
+  typeAddress: 'Type a GitHub address like github.com/owner/repo, or choose a folder.',
+  listingRepo: 'Listing the repository',
+  listing: 'Listing {name}',
+  couldNotList: 'I could not list {name}: {reason}',
+  verifyFolder: 'Verify the claims against a folder on this computer',
+  openThenFolder: 'Open or create an article first, then choose the folder.',
+  noFolderNothing: 'No folder was chosen, so nothing was checked.',
+  listingFolder: 'Listing the folder',
+  folderNotUsed: 'I could not use that folder: {reason}',
+  addingFiles: 'Adding the files',
+  addedAsCode: '{name}: added as code.',
+  added: '{name}: added.',
+  copyOfFile: 'This is a copy of the file. Editing it does not change the original.',
+  notExported: 'That file is not an exported article.',
+  fileCut: 'The file is too long, so only the first {count} characters were brought in. The rest is not in the article.',
+  pageCut: 'The page is too long, so only the first {count} characters were brought in. The rest is not in the article.',
+  copyOfPage: 'This is a copy of the page as it reads now. Editing it does not change the original, and the page is kept as a source.',
+}
+const t = messages('runtime.write-turn', english)
 
 const isStopped = (e: unknown): boolean => e instanceof Error && e.name === 'TurnAbortedError'
 
@@ -172,6 +205,7 @@ export interface ChatTurnState {
 export interface ChatTurnInput { override?: string; mode?: 'answer' | 'suggest' | 'edit' | 'auto'; base?: ChatTurnState['chat']; textNow?: string; nameOpen: string; nameClose: string }
 
 export const STOPPED_BEFORE_CHANGE = 'Stopped. Your message was not answered and nothing was changed.'
+const stoppedBeforeChange = (): string => t('stopped')
 
 /** Write stores Change as `edit`. */
 const WRITE_MODE_VALUES = { change: 'edit' } as const
@@ -207,7 +241,7 @@ export async function sendChatTurn<B extends TurnBundle, D extends ChatDraftOutc
     mode: chatModeOf(asked, WRITE_MODE_VALUES) ?? 'answer',
     read: async () => {
       let read: WriterReading | undefined
-      await p.chatRun('Reading your message', async (step) => {
+      await p.chatRun(t('readingMessage'), async (step) => {
         try {
           const got = await services.intent(text, { articleHasText: !!(activeId && draft.trim()), lastReply }, { signal: step.signal })
           if (!step.signal.aborted) read = got
@@ -220,7 +254,7 @@ export async function sendChatTurn<B extends TurnBundle, D extends ChatDraftOutc
   })
   if (!route) {
     // Stopped while the message was being read: the writer's line is in the chat, so the chat says it got no further.
-    if (readStopped) p.addLine({ from: 'aielia', text: STOPPED_BEFORE_CHANGE })
+    if (readStopped) p.addLine({ from: 'aielia', text: stoppedBeforeChange() })
     return
   }
   const { outcome, reading } = route
@@ -228,11 +262,11 @@ export async function sendChatTurn<B extends TurnBundle, D extends ChatDraftOutc
     // A request to look for sources on the web for the claims is the menu's search-and-verify.
     if (reading?.intent === 'verify') {
       if (!services.canSearch) { p.sayInChat(NO_BEARING_MESSAGE); return }
-      void p.flushDraft().then(() => p.verifyFromChat(false, null), (e) => p.addLine({ from: 'aielia', text: p.failureText('The check did not start', e) }))
+      void p.flushDraft().then(() => p.verifyFromChat(false, null), (e) => p.addLine({ from: 'aielia', text: p.failureText(t('checkNotStarted'), e) }))
       return
     }
     // A request to check the whole article's claims is the check itself, not a talk about it.
-    void p.flushDraft().then(() => p.checkFromChat(false), (e) => p.addLine({ from: 'aielia', text: p.failureText('The check did not start', e) }))
+    void p.flushDraft().then(() => p.checkFromChat(false), (e) => p.addLine({ from: 'aielia', text: p.failureText(t('checkNotStarted'), e) }))
     return
   }
   rewriting = outcome === 'draft'
@@ -247,7 +281,7 @@ export async function sendChatTurn<B extends TurnBundle, D extends ChatDraftOutc
   if (links.length > 0) {
     // Its own status line, so the writer sees the pages being read and not only the change that follows.
     let stopped = true
-    await p.chatRun('Reading the pages you pointed to', async (step) => {
+    await p.chatRun(t('readingPages'), async (step) => {
       try {
         const refs = await services.readReferences(links)
         ask = text + refs.block
@@ -255,7 +289,7 @@ export async function sendChatTurn<B extends TurnBundle, D extends ChatDraftOutc
       } finally { stopped = step.signal.aborted }
     }, 'other', false)
     // Stopped while the pages were read: the change that would follow is a job of its own, so it must not be started.
-    if (stopped) { p.addLine({ from: 'aielia', text: STOPPED_BEFORE_CHANGE }); return }
+    if (stopped) { p.addLine({ from: 'aielia', text: stoppedBeforeChange() }); return }
   }
   const drafting = needsDraft(how, scope, Boolean(activeId), Boolean(draft.trim()), rewriting)
   const kind = chatWorkKind(how, drafting)
@@ -285,7 +319,7 @@ export async function sendChatTurn<B extends TurnBundle, D extends ChatDraftOutc
         const fresh = !activeId
         let id = activeId
         if (!id) {
-          id = await service.create('New article', '')
+          id = await service.create(t('newArticle'), '')
           await p.refreshList()
           await p.select(id)
         }
@@ -336,7 +370,7 @@ export async function sendChatTurn<B extends TurnBundle, D extends ChatDraftOutc
     } catch (e) {
       if (isStopped(e)) throw e
       p.noteCallFailed?.()
-      p.addLine({ from: 'aielia', text: p.failureText('The model call failed', e) })
+      p.addLine({ from: 'aielia', text: p.failureText(t('modelFailed'), e) })
     }
   }, kind)
 }
@@ -379,7 +413,7 @@ export async function resendLastTurn<L extends ResendLine>(p: ResendPorts<L>): P
     try {
       const now = await p.service.get(undo.articleId)
       const mine = textFingerprint(now.markdown) === undo.after
-      if (mine || (await p.confirm('You have changed the article since that reply. Put it back as it was before the reply anyway? What you have now is saved in History first. Choose Cancel to send the message again without putting it back.', { yes: 'Put it back' }))) {
+      if (mine || (await p.confirm(t('putBackQuestion'), { yes: t('putItBack') }))) {
         const row = (await p.service.history(undo.articleId)).filter((v) => v.label === undo.label).at(-1)
         if (row) { const back = await p.service.restore(undo.articleId, row.index); if (undo.articleId === p.activeId) { await p.reload(undo.articleId); restored = back.markdown }; void p.refreshList(); p.bumpVersions() }
       }
@@ -415,17 +449,17 @@ export interface RepoCheckPorts<Spec, Reader> {
  */
 export function verifyInRepoFlow<Spec, Reader>(p: RepoCheckPorts<Spec, Reader>, address: string): void {
   const say = (text: string): void => p.trace('aielia', text)
-  p.trace('you', address.trim() ? `Verify the claims against ${address.trim()}` : 'Verify the claims against the attached repositories')
-  if (!p.activeId) { say('Open or create an article first, then choose the repository.'); return }
+  p.trace('you', address.trim() ? t('verifyAgainst', { address: address.trim() }) : t('verifyAttached'))
+  if (!p.activeId) { say(t('openThenRepo')); return }
   const id = p.activeId
   const typed = address.trim()
-  if (!typed && p.attachedRepoCount(id) === 0) { say('Type a GitHub address like github.com/owner/repo, or choose a folder.'); return }
+  if (!typed && p.attachedRepoCount(id) === 0) { say(t('typeAddress')); return }
   const spec = typed ? p.parseAddress(typed) : undefined
   if (typed && !spec) { say(`"${typed}" is not a GitHub address I can read. Use something like github.com/owner/repo.`); return }
   void (async () => {
     if (spec) {
       let listed = false
-      p.showListing('Listing the repository', `Listing ${typed}`)
+      p.showListing(t('listingRepo'), t('listing', { name: typed }))
       p.clearNotice()
       try {
         const reader = await p.openRepo(spec)
@@ -434,7 +468,7 @@ export function verifyInRepoFlow<Spec, Reader>(p: RepoCheckPorts<Spec, Reader>, 
         p.repoChanged()
         listed = true
       } catch (e) {
-        say(`I could not list ${typed}: ${e instanceof Error ? e.message : String(e)}`)
+        say(t('couldNotList', { name: typed, reason: e instanceof Error ? e.message : String(e) }))
       } finally {
         p.hideListing()
       }
@@ -446,19 +480,19 @@ export function verifyInRepoFlow<Spec, Reader>(p: RepoCheckPorts<Spec, Reader>, 
 
 /** Chooses a repository folder on this computer, attaches it and checks the claims against it. */
 export function pickRepoFolderFlow<Spec, Reader>(p: RepoCheckPorts<Spec, Reader>): void {
-  p.trace('you', 'Verify the claims against a folder on this computer')
-  if (!p.activeId) { p.sayInChat('Open or create an article first, then choose the folder.'); return }
+  p.trace('you', t('verifyFolder'))
+  if (!p.activeId) { p.sayInChat(t('openThenFolder')); return }
   const id = p.activeId
   void (async () => {
     try {
       const reader = await p.pickFolder?.()
-      if (!reader) { p.sayInChat('No folder was chosen, so nothing was checked.'); return }
-      p.showListing('Listing the folder', 'Listing the folder')
+      if (!reader) { p.sayInChat(t('noFolderNothing')); return }
+      p.showListing(t('listingFolder'), t('listingFolder'))
       await reader.files()
       p.attach(id, reader)
       p.repoChanged()
     } catch (e) {
-      p.trace('aielia', `I could not use that folder: ${e instanceof Error ? e.message : String(e)}`)
+      p.trace('aielia', t('folderNotUsed', { reason: e instanceof Error ? e.message : String(e) }))
       return
     } finally {
       p.hideListing()
@@ -496,7 +530,7 @@ export function dropFilesFlow<F extends { name: string }, K extends string>(p: D
     return
   }
   const id = p.activeId
-  p.change('Adding the files', async (_id, step) => {
+  p.change(t('addingFiles'), async (_id, step) => {
     const lines: string[] = []
     for (const f of files) {
       step(`${f.name}`, 1)
@@ -512,7 +546,7 @@ export function dropFilesFlow<F extends { name: string }, K extends string>(p: D
         continue
       }
       await p.addSourceAndPlace({ kind, address: f.name, passage: text }, attach)
-      lines.push(`${f.name}: added${kind === 'code' ? ' as code' : ''}.`)
+      lines.push(kind === 'code' ? t('addedAsCode', { name: f.name }) : t('added', { name: f.name }))
     }
     if (say) p.addLine({ from: 'aielia', text: filesAddedText(lines, files.length), model: p.chatModel })
     else p.setNotice(lines.join(' '))
@@ -542,12 +576,12 @@ export async function importArticleWork(p: ImportPorts, file: { name: string; te
     step('', 1)
     await p.refreshList()
     await p.select(r.id)
-    p.setNotice(`This is a copy of the file. Editing it does not change the original. ${cutLine(r, 'file')}${await p.prepareFromText(r.id, step, 2)}`)
+    p.setNotice(`${t('copyOfFile')} ${cutLine(r, 'file')}${await p.prepareFromText(r.id, step, 2)}`)
     return
   }
   let folder: Record<string, string>
-  try { folder = JSON.parse(await file.text()) as Record<string, string> } catch { throw new Error('That file is not an exported article.') }
-  if (typeof folder !== 'object' || folder === null || typeof folder['article.md'] !== 'string') throw new Error('That file is not an exported article.')
+  try { folder = JSON.parse(await file.text()) as Record<string, string> } catch { throw new Error(t('notExported')) }
+  if (typeof folder !== 'object' || folder === null || typeof folder['article.md'] !== 'string') throw new Error(t('notExported'))
   step('', 1)
   const r = await p.service.importArticle(folder)
   if (!r.ok) throw new Error(r.reason)
@@ -556,7 +590,7 @@ export async function importArticleWork(p: ImportPorts, file: { name: string; te
 }
 
 /** Said when only the start of a long file or page was brought in, so the rest is not taken to be there. */
-const cutLine = (r: { cutAt?: number }, what: 'file' | 'page'): string => (r.cutAt ? `The ${what} is too long, so only the first ${r.cutAt.toLocaleString('en-US')} characters were brought in. The rest is not in the article. ` : '')
+const cutLine = (r: { cutAt?: number }, what: 'file' | 'page'): string => (!r.cutAt ? '' : `${what === 'file' ? t('fileCut', { count: r.cutAt }) : t('pageCut', { count: r.cutAt })} `)
 
 /** The work of bringing in a web page: a copy of the page as it reads now, kept as a source and prepared from its text. */
 export async function openPageWork(p: ImportPorts, address: string, step: (text: string, stage?: number) => void): Promise<void> {
@@ -565,5 +599,5 @@ export async function openPageWork(p: ImportPorts, address: string, step: (text:
   step('', 1)
   await p.refreshList()
   await p.select(r.id)
-  p.setNotice(`This is a copy of the page as it reads now. Editing it does not change the original, and the page is kept as a source. ${cutLine(r, 'page')}${await p.prepareFromText(r.id, step, 2)}`)
+  p.setNotice(`${t('copyOfPage')} ${cutLine(r, 'page')}${await p.prepareFromText(r.id, step, 2)}`)
 }
