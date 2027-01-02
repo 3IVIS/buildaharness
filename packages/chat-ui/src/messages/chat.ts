@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of the chat screen itself. */
 export const english = {
@@ -108,4 +108,4 @@ export const english = {
 /** What the screen says it could not do: one whole sentence each, so a language can word it its own way. */
 export type CouldNot = Extract<keyof typeof english, `couldNot${string}`>
 
-export const t = messages(english)
+export const t = messages('chat.chat', english)

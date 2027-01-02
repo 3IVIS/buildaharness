@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of the screen parts every app uses. */
 export const english = {
@@ -84,4 +84,4 @@ export const english = {
   longNote: 'This one takes a while. You can keep working in the meantime.',
 }
 
-export const t = messages(english)
+export const t = messages('chat.shared', english)

@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of the next-step suggestions. */
 export const english = {
@@ -6,4 +6,4 @@ export const english = {
   hint: 'Next steps — pick one to edit, or just type your own',
 }
 
-export const t = messages(english)
+export const t = messages('chat.next-steps', english)

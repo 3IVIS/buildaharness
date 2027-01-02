@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of projects. */
 export const english = {
@@ -21,4 +21,4 @@ export const english = {
   deleteProject: 'Delete project',
 }
 
-export const t = messages(english)
+export const t = messages('chat.projects', english)

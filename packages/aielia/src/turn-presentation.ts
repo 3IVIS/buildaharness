@@ -1,4 +1,5 @@
 import type { AskQuestion } from '@buildaharness/harness'
+import { messages } from '@buildaharness/runtime/i18n'
 import { presentResult, type PresentationOf, type PresentationWording, type TurnHintsOf } from '@buildaharness/runtime'
 import type { AssistantTurnResult } from './assistant-types.js'
 import type { NextStepSuggestion } from './next-step-proposer.js'
@@ -10,27 +11,33 @@ import { FAST_PATH_REASON } from './run-explain.js'
  * because the CLI prints them inline and the apps render them as elements.
  */
 
-export const DEFAULT_APPROVAL_REASON = 'This action needs approval.'
-export const DEFAULT_ESCALATION_REASON = 'Aielia halted and needs more information.'
-export const DEFAULT_CLARIFICATION_REASON = 'This request needs clarification.'
-export const MISSING_PLAN_APPROVAL_ID_REASON = 'A plan is awaiting approval, but its approval id is missing.'
+const english = {
+  approvalReason: 'This action needs approval.',
+  escalationReason: 'Aielia halted and needs more information.',
+  clarificationReason: 'This request needs clarification.',
+  missingPlanId: 'A plan is awaiting approval, but its approval id is missing.',
+  writeKind: 'write', writePrompt: 'Apply this write?',
+  shellKind: 'shell command', shellPrompt: 'Run this command?',
+  emailKind: 'send email', emailPrompt: 'Send this email?',
+  batchKind: 'batch research', batchPrompt: 'Continue?',
+  revertKind: 'revert', revertPrompt: 'Apply this revert?',
+  externalKind: 'tool call', externalPrompt: 'Send this to the tool server?',
+  reminderKind: 'reminder', reminderPrompt: 'Save this reminder?',
+  webKind: 'web request', webPrompt: 'Send this to the web?',
+}
+const t = messages('aielia.approval', english)
+
+export const DEFAULT_APPROVAL_REASON = english.approvalReason
+export const DEFAULT_ESCALATION_REASON = english.escalationReason
+export const DEFAULT_CLARIFICATION_REASON = english.clarificationReason
+export const MISSING_PLAN_APPROVAL_ID_REASON = english.missingPlanId
 
 type PendingActionKind = NonNullable<AssistantTurnResult['pendingActionKind']>
 
-const ACTION_LABELS: Record<PendingActionKind, { kindLabel: string; promptText: string }> = {
-  write: { kindLabel: 'write', promptText: 'Apply this write?' },
-  shell: { kindLabel: 'shell command', promptText: 'Run this command?' },
-  email: { kindLabel: 'send email', promptText: 'Send this email?' },
-  batch: { kindLabel: 'batch research', promptText: 'Continue?' },
-  revert: { kindLabel: 'revert', promptText: 'Apply this revert?' },
-  external: { kindLabel: 'tool call', promptText: 'Send this to the tool server?' },
-  reminder: { kindLabel: 'reminder', promptText: 'Save this reminder?' },
-  web: { kindLabel: 'web request', promptText: 'Send this to the web?' },
-}
-
 /** Label and question for a staged action's approval. No kind means a plain write (the original, default pause). */
 export function approvalLabels(kind: PendingActionKind | undefined): { kindLabel: string; promptText: string } {
-  return ACTION_LABELS[kind ?? 'write']
+  const of = kind ?? 'write'
+  return { kindLabel: t(`${of}Kind`), promptText: t(`${of}Prompt`) }
 }
 
 /** The "No harness trace" explanations for /why and /layers, one place so every surface words each case the same. */
@@ -66,7 +73,13 @@ export type TurnHints = TurnHintsOf<NextStepSuggestion>
 export type TurnPresentation = PresentationOf<AssistantTurnResult['riskLevel'], PendingActionKind, AskQuestion, AssistantTurnResult['planApproval'], NextStepSuggestion>
 
 const WORDING: PresentationWording<PendingActionKind> = {
-  defaults: { approval: DEFAULT_APPROVAL_REASON, escalation: DEFAULT_ESCALATION_REASON, clarification: DEFAULT_CLARIFICATION_REASON, missingPlanApprovalId: MISSING_PLAN_APPROVAL_ID_REASON },
+  // Read when a turn is presented, in the language then in use.
+  defaults: {
+    get approval() { return t('approvalReason') },
+    get escalation() { return t('escalationReason') },
+    get clarification() { return t('clarificationReason') },
+    get missingPlanApprovalId() { return t('missingPlanId') },
+  },
   approvalLabels,
   noTrace: {
     fastPath: NO_TRACE.fastPath,

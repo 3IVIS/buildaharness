@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of the Memory panel. */
 export const english = {
@@ -63,4 +63,4 @@ export const english = {
   forgetAllDigests: 'Forget all digests',
 }
 
-export const t = messages(english)
+export const t = messages('chat.memory', english)

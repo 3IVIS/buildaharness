@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words around the desktop app's terms dialog. The terms themselves stay in English. */
 export const english = {
@@ -9,4 +9,4 @@ export const english = {
   reread: 'You can reread these any time at myaielia.com.',
 }
 
-export const t = messages(english)
+export const t = messages('chat.terms', english)

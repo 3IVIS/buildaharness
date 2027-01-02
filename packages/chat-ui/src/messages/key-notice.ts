@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of the no-key notice. */
 export const english = {
@@ -9,4 +9,4 @@ export const english = {
   addKey: 'Add your key',
 }
 
-export const t = messages(english)
+export const t = messages('chat.key-notice', english)

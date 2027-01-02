@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of the tool servers section of Settings. */
 export const english = {
@@ -23,4 +23,4 @@ export const english = {
   add: 'Add server',
 }
 
-export const t = messages(english)
+export const t = messages('chat.tool-servers', english)

@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of the first-launch setup. */
 export const english = {
@@ -36,4 +36,4 @@ export const english = {
   later: 'Set up later',
 }
 
-export const t = messages(english)
+export const t = messages('chat.setup', english)

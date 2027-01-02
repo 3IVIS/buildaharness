@@ -16,6 +16,7 @@ export default defineConfig({
       '@buildaharness/runtime/mail': resolve(__dirname, '../runtime/src/mail.ts'),
       '@buildaharness/runtime/tool-server': resolve(__dirname, '../runtime/src/tool-server.ts'),
       '@buildaharness/runtime/web': resolve(__dirname, '../runtime/src/web.ts'),
+      '@buildaharness/runtime/i18n': resolve(__dirname, '../runtime/src/i18n.ts'),
     },
   },
   test: {

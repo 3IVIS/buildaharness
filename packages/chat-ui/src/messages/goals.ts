@@ -1,4 +1,4 @@
-import { messages } from './translate'
+import { messages } from '@buildaharness/runtime/i18n'
 
 /** The words of the Goals panel. */
 export const english = {
@@ -12,4 +12,4 @@ export const english = {
   none: 'No goal threads yet.',
 }
 
-export const t = messages(english)
+export const t = messages('chat.goals', english)

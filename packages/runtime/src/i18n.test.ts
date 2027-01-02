@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createTranslator, LANGUAGES, matchLanguage, translationProblems, type LanguageCode, type Translation } from './i18n'
+import { createTranslator, LANGUAGES, matchLanguage, messages, setMessageLanguage, translationProblems, type LanguageCode, type Translation } from './i18n'
 
 const en = {
   greeting: 'Hello {name}',
@@ -53,5 +53,21 @@ describe('translationProblems', () => {
   })
   it('asks for every plural form of the language', () => {
     expect(problems({ greeting: '{name}', files: { other: '{count}' } }, 'ar').sort()).toEqual(['few', 'many', 'one', 'two', 'zero'].map((f) => `files: no "${f}" form`))
+  })
+})
+
+describe('messages', () => {
+  it('follows the language in use, reading English for an area without a translation', () => {
+    const t = messages('greet', en)
+    const other = messages('other', en)
+    expect(t('greeting', { name: 'Ana' })).toBe('Hello Ana')
+    setMessageLanguage('de', { greet: de })
+    try {
+      expect(t('greeting', { name: 'Ana' })).toBe('Hallo Ana')
+      expect(other('greeting', { name: 'Ana' })).toBe('Hello Ana')
+    } finally {
+      setMessageLanguage('en')
+    }
+    expect(t('greeting', { name: 'Ana' })).toBe('Hello Ana')
   })
 })
