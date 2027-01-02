@@ -7,7 +7,7 @@
  * index.ts and imported by chat-ui.
  */
 
-import { cleanApiKey, PROVIDER_GUIDES, KEY_PROVIDERS as SHARED_KEY_PROVIDERS, checkProviderKey, testProviderKey, type KeyProvider, type KeyTestResult } from '@buildaharness/runtime'
+import { cleanApiKey, PROVIDER_GUIDES, providerGuides, KEY_PROVIDERS as SHARED_KEY_PROVIDERS, checkProviderKey, testProviderKey, type KeyProvider, type KeyTestResult } from '@buildaharness/runtime'
 import type { AssistantConfig } from './config.js'
 
 // The key checks are the shared provider_setup part (runtime); this file holds Aielia's providers and wording.
@@ -49,11 +49,18 @@ export interface ProviderSetupInfo {
   keyPrefix: string
 }
 
+function withGuides(guides: typeof PROVIDER_GUIDES): readonly ProviderSetupInfo[] {
+  return guides.map((p) => (p.backend === 'openrouter' ? { ...p, guide: SETUP_GUIDES.openrouter } : p))
+}
+
 /** The shared provider directions (runtime), with Aielia's own website guide where there is one. */
-export const PROVIDER_SETUP: readonly ProviderSetupInfo[] = PROVIDER_GUIDES.map((p) => (p.backend === 'openrouter' ? { ...p, guide: SETUP_GUIDES.openrouter } : p))
+export const PROVIDER_SETUP: readonly ProviderSetupInfo[] = withGuides(PROVIDER_GUIDES)
+
+/** `PROVIDER_SETUP` in the language in use: what a screen shows. */
+export const providerSetup = (): readonly ProviderSetupInfo[] => withGuides(providerGuides())
 
 export function getProviderSetup(backend: KeyedBackend): ProviderSetupInfo {
-  const info = PROVIDER_SETUP.find((p) => p.backend === backend)
+  const info = providerSetup().find((p) => p.backend === backend)
   if (!info) throw new Error(`No setup info for backend "${backend}"`)
   return info
 }
