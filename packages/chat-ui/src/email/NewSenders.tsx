@@ -25,14 +25,14 @@ export function NewSenders({ fresh, blocked, blockedList, onAllow, onBlock, onUn
   const [open, setOpen] = useState(false)
   if (fresh.length === 0 && blocked.length === 0 && blockedList.length === 0 && !last) return null
   const who = (s: ScreenedSender): string => (s.name ? `${s.name} <${s.sender}>` : s.sender)
-  const blockLabel = moves ? 'Block and move to Junk' : 'Block'
+  const blockLabel = moves ? t('blockAndJunk') : t('block')
   const rows = (list: readonly ScreenedSender[], again: boolean): React.JSX.Element[] => list.map((s) => (
     <li key={s.sender}>
       <button type="button" className="new-senders__open" onClick={() => onOpen(s)}>
         <span className="new-senders__who">{who(s)}</span>
         <span className="new-senders__subject">{s.subject || '(no subject)'}</span>
       </button>
-      <span className="new-senders__why">{again ? t('youBlockedThisSenderAnd') : s.suggestion ? `Aielia suggests ${s.suggestion.decision === 'block' ? 'blocking' : 'allowing'}: ${s.suggestion.reason}` : ''}</span>
+      <span className="new-senders__why">{again ? t('youBlockedThisSenderAnd') : s.suggestion ? s.suggestion.decision === 'block' ? t('suggestsBlocking', { reason: s.suggestion.reason }) : t('suggestsAllowing', { reason: s.suggestion.reason }) : ''}</span>
       <span className="new-senders__acts">
         <button type="button" className={`email__iconbtn${s.suggestion?.decision === 'allow' ? ' is-suggested' : ''}`} aria-label={t('allow', { sender: s.sender })} title={t('allow2')} onClick={() => onAllow(s)}><MailIcon name="check" /></button>
         <button type="button" className={`email__iconbtn${again || s.suggestion?.decision === 'block' ? ' is-suggested' : ''}`} aria-label={`${blockLabel}: ${s.sender}`} title={blockLabel} onClick={() => onBlock(s)}><MailIcon name="block" /></button>
@@ -42,7 +42,7 @@ export function NewSenders({ fresh, blocked, blockedList, onAllow, onBlock, onUn
   const count = fresh.length + blocked.length
   return (
     <details className="new-senders" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>{count > 0 ? `${count} new sender${count === 1 ? '' : 's'}` : t('senders')}</summary>
+      <summary>{count > 0 ? t('newSenderCount', { count }) : t('senders')}</summary>
       {open && <><ul aria-label={t('newSenders')}>{rows(fresh, false)}{rows(blocked, true)}</ul>
       {blockedList.length > 0 && (
         <ul aria-label={t('blockedSenders')} className="new-senders__blocked">

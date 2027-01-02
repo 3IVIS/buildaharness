@@ -23,9 +23,9 @@ export function AccountSwitches({ address, permissions, onChange }: {
   return (
     <fieldset className="email-switches" aria-label={t('whatAieliaMayChangeIn', { address })}>
       <legend>{t('whatAieliaMayChangeIn', { address })}</legend>
-      {row('move', 'Move mail', 'Only after you confirm. Replying, writing and sending need it too.')}
-      {row('send', 'Send mail', 'Off unless you turn it on, and needs Move mail. Each message still asks for your approval.')}
-      {row('delete', 'Delete mail for good', 'Off unless you turn it on. Deleting from this screen is not built yet.')}
+      {row('move', t('moveMail'), t('moveMailHint'))}
+      {row('send', t('sendMail'), t('sendMailHint'))}
+      {row('delete', t('deleteForGood'), t('deleteForGoodHint'))}
       {error && <p role="alert">{t('couldNotSaveThat', { error })}</p>}
     </fieldset>
   )

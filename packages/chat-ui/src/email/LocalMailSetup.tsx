@@ -26,12 +26,12 @@ interface Props {
 type Phase = { kind: 'checking' } | { kind: 'ready'; d: LocalDiscovery } | { kind: 'blocked'; reason: string; d?: LocalDiscovery }
 
 const SENTENCE: Record<string, { title: string; body: string }> = {
-  permission_denied: { title: 'Aielia needs permission to read Apple Mail\'s folder', body: 'macOS keeps Mail\'s files private. To let this app read them, switch on Full Disk Access for it. This permission is broad, so it is optional: you can sign in to an account instead.' },
-  not_found: { title: 'No Apple Mail mail was found on this computer', body: 'Either Mail has not been set up here yet, or it keeps its mail somewhere Aielia does not look. You can sign in to an account instead.' },
-  unsupported_layout: { title: 'This version of Apple Mail stores mail in a way Aielia does not know yet', body: 'Aielia checked and stopped rather than guess, so nothing was read. You can sign in to an account instead.' },
-  unsupported_platform: { title: 'Reading Apple Mail works on a Mac', body: 'On this computer you can sign in to an account instead.' },
+  permission_denied: { get title() { return t('permissionTitle') }, get body() { return t('permissionBody') } },
+  not_found: { get title() { return t('noAppleMailTitle') }, get body() { return t('noAppleMailBody') } },
+  unsupported_layout: { get title() { return t('unknownLayoutTitle') }, get body() { return t('unknownLayoutBody') } },
+  unsupported_platform: { get title() { return t('needsMacTitle') }, get body() { return t('needsMacBody') } },
 }
-const FALLBACK = { title: 'Aielia could not read Apple Mail', body: 'Nothing was read. You can sign in to an account instead.' }
+const FALLBACK = { get title() { return t('readFailedTitle') }, get body() { return t('readFailedBody') } }
 
 /**
  * First run on the desktop app: use the mail Apple Mail already has, with no second sign-in. Says what it found (by account and count, never message
@@ -86,7 +86,7 @@ export function LocalMailSetup({ source, listAccountNames, openFullDiskAccessSet
                 <label>
                   <input type="checkbox" checked={picked.has(a.id)} onChange={(e) => { const n = new Set(picked); if (e.target.checked) n.add(a.id); else n.delete(a.id); setPicked(n) }} />
                   {' '}{names.get(a.id) ?? (a.scheme === 'local' ? t('onThisComputer') : t('account', { number: i + 1 }))}
-                  <span className="local-setup__count"> {(recent.get(a.id) ?? 0) > 0 ? t('newInTheLast30', { recent: recent.get(a.id)! }) : 'nothing in the last 30 days · '}{t('messagesInAll', { messages: a.messages.toLocaleString() })}</span>
+                  <span className="local-setup__count"> {(recent.get(a.id) ?? 0) > 0 ? t('newInTheLast30', { recent: recent.get(a.id)! }) : `${t('nothingRecent')} · `}{t('messagesInAll', { messages: a.messages.toLocaleString() })}</span>
                 </label>
               </li>
             ))}
@@ -95,7 +95,7 @@ export function LocalMailSetup({ source, listAccountNames, openFullDiskAccessSet
           {namesError && <p role="alert">{t('couldNotGetTheNames', { namesError })}</p>}
           <p className="local-setup__note">{t('aieliaNeverReadsAnAccounts')}</p>
           <p>
-            <button type="button" className="reply__primary" disabled={picked.size === 0} onClick={() => onUse([...picked], Object.fromEntries(phase.d.accounts.map((a, i) => [a.id, `${names.get(a.id) ?? (a.scheme === 'local' ? 'On this computer' : `Account ${i + 1}`)} · ${recent.get(a.id) ?? 0} recent`])))}>{t('useTheseAccounts')}</button>
+            <button type="button" className="reply__primary" disabled={picked.size === 0} onClick={() => onUse([...picked], Object.fromEntries(phase.d.accounts.map((a, i) => [a.id, `${names.get(a.id) ?? (a.scheme === 'local' ? t('onThisComputer') : `Account ${i + 1}`)} · ${recent.get(a.id) ?? 0} recent`])))}>{t('useTheseAccounts')}</button>
             {' '}<button type="button" onClick={onSignIn}>{t('signInToAnAccount')}</button>
             {' '}<button type="button" onClick={onCancel}>{t('back')}</button>
           </p>

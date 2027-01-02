@@ -142,7 +142,7 @@ export function EmailLayout({ appSwitch, actions, banner, folders, list, reader,
       app="email" className="email-shell" {...(appSwitch ? { appSwitch } : {})} {...(actions ? { actions } : {})} notice={banner} {...(goTo ? { goTo } : {})} store={safeStorage}
       tabs={[
         { id: 'folders', label: 'Folders', icon: MAIL_ICONS.folder },
-        { id: 'todo', label: 'To do', icon: MAIL_ICONS.todo, badge: todoCount, ...(todoCount > 0 ? { name: `To do, ${todoCount} open`, badgeLabel: `${todoCount} open` } : {}) },
+        { id: 'todo', label: t('toDoHeading'), icon: MAIL_ICONS.todo, badge: todoCount, ...(todoCount > 0 ? { name: t('toDoOpen', { count: todoCount }), badgeLabel: `${todoCount} open` } : {}) },
       ]}
       mainTab={{ label: 'Email', icon: MAIL_ICONS.mail }} chatIcon={MAIL_ICONS.chat} {...(chat ? { chat } : {})}
       panel={(tab) => tab === 'folders'

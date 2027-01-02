@@ -4,8 +4,8 @@ import { RECIPIENT_KINDS, VOICE_FIELDS, editVoice, emptyVoiceProfile, loadVoiceP
 import { localStorageSettings } from './email-settings-store'
 import { getKept, setKept, useKept } from './kept'
 
-const KIND_LABEL: Record<RecipientKind, string> = { colleague: 'To colleagues', customer: 'To customers', stranger: 'To people you do not know' }
-const FIELD_LABEL: Record<VoiceField, string> = { voice: 'How you write', greeting: 'Greeting', signoff: 'Sign-off' }
+const KIND_LABEL: Record<RecipientKind, string> = { get colleague() { return t('toColleagues') }, get customer() { return t('toCustomers') }, get stranger() { return t('toStrangers') } }
+const FIELD_LABEL: Record<VoiceField, string> = { get voice() { return t('howYouWrite') }, get greeting() { return t('greeting') }, get signoff() { return t('signOff') } }
 
 interface Props {
   accountId: string

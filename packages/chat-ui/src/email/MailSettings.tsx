@@ -31,10 +31,10 @@ interface Props {
 }
 
 const JOB_LABEL: Record<string, string> = {
-  'mail:triage': 'Catching up', 'mail:senders': 'Sorting senders', 'mail:filing': 'Suggesting folders', 'mail:spam': 'Spam check', 'mail:rules': 'Proposing rules',
-  'mail:chat': 'Chat', 'mail:draft': 'Drafting', 'mail:voice': 'Learning your writing style', 'mail:summarise': 'Summarising', 'mail:folders': 'Reading folder names',
+  get 'mail:triage'() { return t('jobCatchingUp') }, get 'mail:senders'() { return t('jobSortingSenders') }, get 'mail:filing'() { return t('jobSuggestingFolders') }, get 'mail:spam'() { return t('spamCheck') }, get 'mail:rules'() { return t('jobProposingRules') },
+  get 'mail:chat'() { return t('jobChat') }, get 'mail:draft'() { return t('jobDrafting') }, get 'mail:voice'() { return t('jobLearningStyle') }, get 'mail:summarise'() { return t('jobSummarising') }, get 'mail:folders'() { return t('jobReadingFolders') },
 }
-const jobLabel = (kind: string): string => JOB_LABEL[kind] ?? 'Other'
+const jobLabel = (kind: string): string => JOB_LABEL[kind] ?? t('jobOther')
 
 const list = (s: string): string[] => s.split(',').map((x) => x.trim()).filter(Boolean)
 
@@ -84,7 +84,7 @@ function SettingsBody(p: Props): React.JSX.Element {
             <VoiceSettings accountId={a.id} />
           </details>
           <DeleteAll label={t('disconnect', { address: a.address })} question={t('removeTheSignInAnd', { address: a.address })} yes={t('disconnect2')} busy={busy}
-            onDeleteAll={() => void once(`${a.address} could not be disconnected`, async () => setRevoke(await p.onDisconnect(a.id)))} />
+            onDeleteAll={() => void once(t('couldNotDisconnect', { address: a.address }), async () => setRevoke(await p.onDisconnect(a.id)))} />
         </fieldset>
       ))}
       {revoke && (
@@ -112,7 +112,7 @@ function SettingsBody(p: Props): React.JSX.Element {
       {failed && <p role="alert">{failed}</p>}
       <div className="email-settings__foot">
         <DeleteAll label={t('deleteAllData')} question={t('deleteEveryAccountsSignIn')} busy={busy}
-          onDeleteAll={() => void once('Not everything could be deleted', async () => { await p.onDeleteAll(); setDeleted(true) })} />
+          onDeleteAll={() => void once(t('notAllDeleted'), async () => { await p.onDeleteAll(); setDeleted(true) })} />
         {deleted && <p role="status" tabIndex={-1} ref={done}>{t('allEmailDataOnThis')}</p>}
       </div>
     </div>

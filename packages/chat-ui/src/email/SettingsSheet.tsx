@@ -18,7 +18,7 @@ function keepInside(e: KeyboardEvent, sheet: HTMLElement | null): void {
  * The settings, over the mailbox and just under its header, so the button that opened them stays where it can be pressed again. The close button
  * and Escape close them, and the keyboard goes back to where it was.
  */
-export function SettingsSheet({ children, onClose, label = 'Email settings', closeLabel = 'Close settings' }: { children: React.ReactNode; onClose: () => void; label?: string; closeLabel?: string }): React.JSX.Element {
+export function SettingsSheet({ children, onClose, label = t('emailSettings'), closeLabel = t('closeSettings') }: { children: React.ReactNode; onClose: () => void; label?: string; closeLabel?: string }): React.JSX.Element {
   const anchor = useRef<HTMLDivElement>(null)
   const close = useRef<HTMLButtonElement>(null)
   // Fields are saved when they are left: the one being typed in is left first, since closing the sheet would drop it.

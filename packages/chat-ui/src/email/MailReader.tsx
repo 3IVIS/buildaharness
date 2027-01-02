@@ -79,7 +79,7 @@ export function MailReader({ message, onOpenAttachment, actions, spamReason, not
       )}
       {trackers > 0 && !allowTracking && (
         <p role="note" className="mail-reader__note" data-flag="tracking_images">
-          {trackers === 1 ? '1 image looks like tracking and stays blocked.' : t('imagesLookLikeTrackingAnd', { trackers })}{' '}
+          {trackers === 1 ? t('oneTrackingImage') : t('imagesLookLikeTrackingAnd', { trackers })}{' '}
           <button type="button" onClick={() => setAllowTracking(true)}>{trackers === 1 ? t('loadItAnyway') : t('loadThemAnyway')}</button>
         </p>
       )}

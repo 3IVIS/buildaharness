@@ -206,7 +206,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
         }
         if (!session.chosen && !session.restoring) {
           session.set({ restoring: restore()
-            .catch((e: unknown) => setNotice(`Your connected mail could not be opened: ${e instanceof Error ? e.message : String(e)}`))
+            .catch((e: unknown) => setNotice(t('connectedNotOpened', { reason: e instanceof Error ? e.message : String(e) })))
             .then(async () => { if (!session.mailbox) session.set({ mailbox: await createSampleMailbox() }) })
             .finally(() => session.set({ restoring: undefined })) })
         }
@@ -228,7 +228,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
         return
       }
       session.set({ localKit: localKit ?? session.localKit ?? (await tauriLocalKit()) }); setSetup(true)
-    } catch (e) { setNotice(`Reading the mail on this computer is not available: ${e instanceof Error ? e.message : String(e)}`) }
+    } catch (e) { setNotice(t('localNotAvailable', { reason: e instanceof Error ? e.message : String(e) })) }
   }, [localKit, remoteKitState, run, setNotice]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** One account at a time: its own folders, its own review, no ambiguity about which mail Aielia is looking at. Each is read once and kept. */
@@ -261,7 +261,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
       return true
     } catch (e) {
       monitorLog('use_accounts_failed', { error: e instanceof Error ? e.message : String(e) })
-      setNotice(`Aielia could not read that mail: ${e instanceof Error ? e.message : String(e)}`)
+      setNotice(t('couldNotReadThatMail', { reason: e instanceof Error ? e.message : String(e) }))
       return false
     } finally { setBusy(false) }
   }
@@ -295,12 +295,12 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   }
 
   const signInWithImap = async (input: ImapSignInInput): Promise<void> => {
-    if (!remoteKitState) throw new ImapSignInError('server_error', 'Signing in is not available here.')
+    if (!remoteKitState) throw new ImapSignInError('server_error', t('signInNotHere'))
     const r = await run('signInImap', input)
     if (!r.ok) throw new ImapSignInError(r.code === 'unknown' ? 'server_error' : r.code, r.message)
     setSaved((a) => [...a, r.record])
     // Signed in and saved, but the first read failed: signing in again would be refused as a duplicate, so go to the list that opens it.
-    const read = await openRemote(r.record, accounts.providerOf(r.record.id)!, (why) => `You are signed in and ${r.record.address} is saved, but its mail could not be read: ${why} Choose it under “Your accounts” to try again.`)
+    const read = await openRemote(r.record, accounts.providerOf(r.record.id)!, (why) => t('signedInNotRead', { address: r.record.address, why }))
     if (!read) setConnect('chooser')
   }
 
@@ -310,7 +310,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     setBusy(true)
     // The record as it is stored now: the one in the list may be older than a switch set since.
     try { const { record } = await run('reopenImap', { id }); await openRemote(record, accounts.providerOf(id)!) }
-    catch (e) { setNotice(`Could not open ${rec.displayName}: ${e instanceof Error ? e.message : String(e)}`); setBusy(false) }
+    catch (e) { setNotice(t('couldNotOpenNamed', { name: rec.displayName, reason: e instanceof Error ? e.message : String(e) })); setBusy(false) }
   }
 
   // ---- the settings screen ------------------------------------------------------------------------------------------
@@ -325,7 +325,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
 
   const toggleSettings = (): void => {
     if (showSettings) { setShowSettings(false); return }
-    void refreshSettings().then(() => setShowSettings(true), (e) => setNotice(`The settings could not be read: ${e instanceof Error ? e.message : String(e)}`))
+    void refreshSettings().then(() => setShowSettings(true), (e) => setNotice(t('emailSettingsNotRead', { reason: e instanceof Error ? e.message : String(e) })))
   }
 
   /** The key a mailbox is kept under: a signed-in account's own id, or the mail program's id for a local one. */
@@ -341,7 +341,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
   }
 
   const showAccount = (id: string, patch: Partial<SettingsAccount>): void => setSettingsAccounts((all) => all.map((a) => (a.id === id ? { ...a, ...patch } : a)))
-  const saveFailed = (e: unknown): void => setNotice(`That setting could not be applied: ${e instanceof Error ? e.message : String(e)}`)
+  const saveFailed = (e: unknown): void => setNotice(t('settingNotApplied', { reason: e instanceof Error ? e.message : String(e) }))
 
   const changePrivacy = async (id: string, next: MailPrivacy): Promise<void> => {
     const before = settingsAccounts.find((a) => a.id === id)?.privacy
@@ -372,11 +372,11 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
     await run('setWindow', { id, window: next })
     const key = mailboxKey(id)
     const open = chosen?.active === key
-    if (open) { showAccount(id, { windowStatus: 'Loading mail…' }); say(t('loadingMailFor', { name })) }
+    if (open) { showAccount(id, { windowStatus: t('loadingMail') }); say(t('loadingMailFor', { name })) }
     await reload(id)
     // A reload that failed leaves the mailbox out of the kept set and says why in the notice; only a loaded one is reported as done.
     const ok = !open || session.loaded.has(key)
-    showAccount(id, { windowStatus: ok ? (open ? 'Done.' : 'Saved. Used the next time this account is opened.') : 'Could not load. See the message above.' })
+    showAccount(id, { windowStatus: ok ? (open ? 'Done.' : t('savedNextOpen')) : t('couldNotLoad') })
     say(ok ? (open ? t('doneNowCovers', { name, reviewWindowLabelnext: reviewWindowLabel(next).toLowerCase() }) : t('savedForUsedTheNext', { name })) : t('couldNotLoadMailFor', { name }))
     setTimeout(() => { showAccount(id, { windowStatus: undefined }); say(undefined) }, 6000)
   }
@@ -481,7 +481,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
       <div className="write-host email-host write local-setup-page">
         <LocalMailSetup
           source={kit.source} {...(kit.listAccountNames ? { listAccountNames: kit.listAccountNames } : {})} {...(kit.openFullDiskAccessSettings ? { openFullDiskAccessSettings: kit.openFullDiskAccessSettings } : {})} {...(kit.appName ? { appName: kit.appName } : {})} {...(kit.revealApp ? { revealApp: kit.revealApp } : {})} {...(kit.restartApp ? { restartApp: kit.restartApp } : {})}
-          onUse={(ids, labels) => void chooseAccounts(ids, labels).catch((e: unknown) => setNotice(`Those accounts could not be used: ${e instanceof Error ? e.message : String(e)}`))}
+          onUse={(ids, labels) => void chooseAccounts(ids, labels).catch((e: unknown) => setNotice(t('accountsNotUsed', { reason: e instanceof Error ? e.message : String(e) })))}
           onSignIn={() => { if (remoteKitState) setConnect('chooser'); else { setSetup(false); setNotice(t('signingInToAnAccount')) } }}
           onCancel={() => setSetup(false)}
         />
@@ -517,7 +517,7 @@ export default function EmailHost({ config, onClose, onSwitch, onModel, localKit
             accounts={settingsAccounts} permissions={permissions} offerFactsCheck {...(session.meter ? { spentUsd: session.meter.spentUsd() } : {})}
             onPrivacy={(id, next) => void changePrivacy(id, next).catch(saveFailed)}
             onPermissions={(next) => void changePermissions(next).catch(saveFailed)}
-            onReviewWindow={(id, next) => void changeWindow(id, next).catch((e: unknown) => { saveFailed(e); showAccount(id, { windowStatus: 'Could not save.' }); setWorking(undefined) })}
+            onReviewWindow={(id, next) => void changeWindow(id, next).catch((e: unknown) => { saveFailed(e); showAccount(id, { windowStatus: t('couldNotSave') }); setWorking(undefined) })}
             onDisconnect={disconnect}
             onDeleteAll={deleteAll}
             activity={activity} activityTick={activityTick}

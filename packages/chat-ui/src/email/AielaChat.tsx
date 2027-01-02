@@ -101,10 +101,10 @@ export function useAielaChat(p: Props): Omit<ChatPaneProps, 'shown' | 'onClose'>
   const progress: WorkProgress | null = busy
     ? {
         kind: 'answer', plan: { steps: [] }, startedAt: started.current, stage: 0,
-        label: p.working ? `Aielia is working: ${p.working}` : 'Aielia is answering',
+        label: p.working ? t('aieliaWorkingOn', { job: p.working }) : t('aieliaAnswering'),
         ...(p.working && p.progress && p.progress.total > 0 ? { detail: `${p.progress.label}: ${done} of ${p.progress.total}`, count: [done, p.progress.total] as const } : {}),
         ...(p.stopping ? { stopping: true } : {}),
-        longNote: 'This one takes a while. You can keep reading your mail.',
+        longNote: t('takesAWhileMail'),
       }
     : null
   const lines: ChatLine[] = p.lines.map((l) => ({
@@ -153,7 +153,7 @@ export function useAielaChat(p: Props): Omit<ChatPaneProps, 'shown' | 'onClose'>
     ...(p.onStop ? { onStop: p.onStop } : {}),
     ...(p.model ? { model: p.model.value, suggestions: p.model.suggestions, onModel: p.model.onChange } : {}),
     ...(p.mode ? { mode: p.mode } : {}),
-    inputLabel: 'Ask Aielia', inputPlaceholder: 'Ask Aielia about your mail', inputRows: 2, toolbar,
+    inputLabel: t('askAielia'), inputPlaceholder: t('askAboutMail'), inputRows: 2, toolbar,
     empty: (
         <div className="achat__empty">
           <span className="achat__emptyicon" aria-hidden="true"><MailIcon name="sparkle" size={22} /></span>

@@ -123,7 +123,7 @@ export function MessageList(p: Props): React.JSX.Element {
         <div className="mlist__bar" role="region" aria-label={t('bulkChangePreview')}>
           <span>
             {t('aieliaWantsTo')}{' '}{describeChange(p.preview.change, p.folderName)} {affected} {affected === 1 ? 'message' : 'messages'}
-            {p.preview.overCeiling ? ' (more than she may change in one go)' : ''}.
+            {p.preview.overCeiling ? ` (${t('moreThanOneGo')})` : ''}.
           </span>
           <button type="button" onClick={p.onConfirmPreview} disabled={p.preview.overCeiling || affected === 0}>{t('confirm')}</button>
           <button type="button" onClick={p.onCancelPreview}>{t('cancel')}</button>
