@@ -1,5 +1,18 @@
+import { messages } from '../i18n'
 import type { EmailCache } from './mail-cache'
 import type { Message } from './model'
+
+const words = messages('runtime.mail-context', {
+  thisMessage: 'This message',
+  thisMessageNamed: 'This message: {label}',
+  thisThread: 'This thread',
+  thisThreadNamed: 'This thread: {label}',
+  selected: { one: '{count} selected message', other: '{count} selected messages' },
+  search: 'Search: {text}',
+  everythingIn: 'Everything in {folder}',
+  everythingInView: 'Everything in this view',
+  wholeAccount: 'The whole account',
+})
 
 /**
  * Context chips (plan section 6): what the next chat message applies to, as removable chips, so "this one" and "these"
@@ -33,11 +46,11 @@ export function chipKey(chip: MailChip): string {
 
 export function chipLabel(chip: MailChip): string {
   switch (chip.kind) {
-    case 'message': return chip.label ? `This message: ${chip.label}` : 'This message'
-    case 'thread': return chip.label ? `This thread: ${chip.label}` : 'This thread'
-    case 'selection': return `${chip.messageIds.length} selected message${chip.messageIds.length === 1 ? '' : 's'}`
-    case 'view': return chip.searchText ? `Search: ${chip.searchText}` : chip.folderName ? `Everything in ${chip.folderName}` : 'Everything in this view'
-    case 'account': return 'The whole account'
+    case 'message': return chip.label ? words('thisMessageNamed', { label: chip.label }) : words('thisMessage')
+    case 'thread': return chip.label ? words('thisThreadNamed', { label: chip.label }) : words('thisThread')
+    case 'selection': return words('selected', { count: chip.messageIds.length })
+    case 'view': return chip.searchText ? words('search', { text: chip.searchText }) : chip.folderName ? words('everythingIn', { folder: chip.folderName }) : words('everythingInView')
+    case 'account': return words('wholeAccount')
   }
 }
 

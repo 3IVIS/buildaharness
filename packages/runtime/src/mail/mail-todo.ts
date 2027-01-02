@@ -1,6 +1,12 @@
 import type { Message, Thread, Triage, TodoItem } from './model'
 import { messages } from '../i18n'
 
+const words = messages('runtime.mail-todo-titles', {
+  reply: 'Reply: {subject}',
+  waitingOn: 'Waiting on {who}: {subject}',
+  someone: 'someone',
+})
+
 const english = {
   do_now: 'Do now',
   schedule: 'Schedule',
@@ -157,7 +163,7 @@ export function applyTodoCorrections(items: readonly ScoredTodo[], corrections: 
 
 function titleFor(thread: Thread, kind: 'reply' | 'waiting', waitingOn?: string): string {
   const subject = thread.subject.trim() || '(no subject)'
-  return kind === 'reply' ? `Reply: ${subject}` : `Waiting on ${waitingOn ?? 'someone'}: ${subject}`
+  return kind === 'reply' ? words('reply', { subject }) : words('waitingOn', { who: waitingOn ?? words('someone'), subject })
 }
 
 /** Build the list. Deterministic for the same inputs. */

@@ -434,5 +434,39 @@
   "monthlyOn": "monatlich am {day}. um {time} {zone}",
   "daily": "täglich um {time} {zone}",
   "weekdays": "werktags um {time} {zone}"
+ },
+ "runtime.mail-followup": {
+  "someone": "jemand",
+  "noSubject": "(kein Betreff)",
+  "waitingOn": "Warten auf {who}: {subject}",
+  "noAnswer": {
+   "one": "Du hast vor {count} Tag geschrieben und noch keine Antwort.",
+   "other": "Du hast vor {count} Tagen geschrieben und noch keine Antwort."
+  }
+ },
+ "runtime.mail-context": {
+  "thisMessage": "Diese Nachricht",
+  "thisMessageNamed": "Diese Nachricht: {label}",
+  "thisThread": "Diese Unterhaltung",
+  "thisThreadNamed": "Diese Unterhaltung: {label}",
+  "selected": {
+   "one": "{count} ausgewählte Nachricht",
+   "other": "{count} ausgewählte Nachrichten"
+  },
+  "search": "Suche: {text}",
+  "everythingIn": "Alles in {folder}",
+  "everythingInView": "Alles in dieser Ansicht",
+  "wholeAccount": "Das ganze Konto"
+ },
+ "runtime.mail-app": {
+  "noAnswer": {
+   "one": "Die KI hat nicht geantwortet ({count} Aufruf fehlgeschlagen), daher wurde nichts geprüft. Das ist kein leeres Ergebnis. {error}",
+   "other": "Die KI hat nicht geantwortet ({count} Aufrufe fehlgeschlagen), daher wurde nichts geprüft. Das ist kein leeres Ergebnis. {error}"
+  }
+ },
+ "runtime.mail-todo-titles": {
+  "reply": "Antworten: {subject}",
+  "waitingOn": "Warten auf {who}: {subject}",
+  "someone": "jemand"
  }
 }

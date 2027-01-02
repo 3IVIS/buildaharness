@@ -1,5 +1,13 @@
+import { messages } from '../i18n'
 import { replyItemId, sortTodo, waitingItemId, type ScoredTodo, type TodoCorrection } from './mail-todo'
 import type { Address, Folder, Message } from './model'
+
+const words = messages('runtime.mail-followup', {
+  someone: 'someone',
+  noSubject: '(no subject)',
+  waitingOn: 'Waiting on {who}: {subject}',
+  noAnswer: { one: 'You wrote {count} day ago and have no answer.', other: 'You wrote {count} days ago and have no answer.' },
+})
 
 /**
  * The part `mail_followup`: mail the owner sent that nobody has answered comes back on the to-do list after the time the owner chose. It is found from the
@@ -57,8 +65,7 @@ export function unansweredMail(messages: readonly Message[], o: UnansweredOption
   return { due: due.sort((a, b) => b.days - a.days || a.threadId.localeCompare(b.threadId)), notDue }
 }
 
-const who = (to: readonly Address[]): string => to[0]?.name ?? to[0]?.address ?? 'someone'
-const reasonLine = (days: number): string => `You wrote ${days} day${days === 1 ? '' : 's'} ago and have no answer.`
+const who = (to: readonly Address[]): string => to[0]?.name ?? to[0]?.address ?? words('someone')
 
 /** The to-do list with the unanswered mail in it: a waiting item comes back only once its time has passed, and is dropped when the owner said no reply is needed. */
 export function withFollowUps(
@@ -86,8 +93,8 @@ export function withFollowUps(
     const rest = out.findIndex((i) => i.id === id)
     if (rest >= 0) out.splice(rest, 1)
     out.push({
-      id, threadId: u.threadId, title: `Waiting on ${who(u.to)}: ${u.message.subject.trim() || '(no subject)'}`, origin: 'triage', status: 'open', group: 'schedule',
-      reason: reasonLine(u.days), createdAt: o.now, kind: 'waiting', priorityScore: 50, urgencyScore: Math.min(60, 10 + u.days * 5), corrected: false, sentAt: u.message.date,
+      id, threadId: u.threadId, title: words('waitingOn', { who: who(u.to), subject: u.message.subject.trim() || words('noSubject') }), origin: 'triage', status: 'open', group: 'schedule',
+      reason: words('noAnswer', { count: u.days }), createdAt: o.now, kind: 'waiting', priorityScore: 50, urgencyScore: Math.min(60, 10 + u.days * 5), corrected: false, sentAt: u.message.date,
     })
   }
   return sortTodo(out)
