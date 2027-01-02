@@ -31,7 +31,7 @@ describe('the first page is the canvas', () => {
     const names = within(menu).getAllByRole('menuitem').map((m) => m.textContent)
     expect(names.slice(0, 5)).toEqual(['New app', 'Sample apps…', 'Describe an app in words…', 'Open the flow editor…', 'Open a design file…'])
     expect(names[5]).toMatch(/^Save .+\.app\.json$/)
-    expect(names.slice(6)).toEqual(['Compare versions', 'Import an agent…'])
+    expect(names.slice(6)).toEqual(['Download the code (for developers)', 'Compare versions', 'Import an agent…'])
     expect(within(menu).getByRole('menuitem', { name: 'Open the flow editor…' }).getAttribute('href')).toBe('#canvas')
     expect(within(menu).getByRole('menuitem', { name: 'Describe an app in words…' }).getAttribute('href')).toBe('#build')
     expect(within(menu).getByRole('menuitem', { name: 'Sample apps…' }).getAttribute('href')).toBe('#apps')
