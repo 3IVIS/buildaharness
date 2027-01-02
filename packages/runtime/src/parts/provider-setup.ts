@@ -3,6 +3,17 @@
  * whether the app has the credentials its chosen backend needs. The providers are data the app supplies; no Node, no DOM
  * (`fetch` is a parameter).
  */
+import { messages } from '../i18n'
+
+const english = {
+  nothingPasted: 'Nothing was pasted. Copy the key from the provider’s website and paste it here.',
+  hasSpaces: 'That contains spaces — an API key is a single unbroken string. Make sure you copied only the key.',
+  tooShort: 'That looks too short to be a full API key. Make sure you copied the whole thing.',
+  unreachable: 'Couldn’t reach {name} to check the key — are you online? You can continue anyway and it will be tried on your first message.',
+  refused: '{name} didn’t accept that key. Check that you copied all of it and that it hasn’t been deleted.',
+  unexpected: '{name} answered with an unexpected error (HTTP {status}), so the key couldn’t be checked. You can continue anyway.',
+}
+const t = messages('runtime.key-check', english)
 
 export interface KeyRule {
   /** What a valid key starts with. */
@@ -38,11 +49,11 @@ export function cleanApiKey(raw: string): string {
  */
 export function checkApiKeyFormat(provider: Pick<KeyProvider, 'rule'>, key: string): string | null {
   const { rule } = provider
-  if (key === '') return 'Nothing was pasted. Copy the key from the provider’s website and paste it here.'
-  if (/\s/.test(key)) return 'That contains spaces — an API key is a single unbroken string. Make sure you copied only the key.'
+  if (key === '') return t('nothingPasted')
+  if (/\s/.test(key)) return t('hasSpaces')
   const rejected = rule.rejects?.find((r) => key.startsWith(r.prefix))
   if (rejected || !key.startsWith(rule.prefix)) return rejected?.message ?? rule.wrongMessage
-  if (key.length < 20) return 'That looks too short to be a full API key. Make sure you copied the whole thing.'
+  if (key.length < 20) return t('tooShort')
   return null
 }
 
@@ -56,16 +67,16 @@ export async function testApiKey(provider: Pick<KeyProvider, 'name' | 'test'>, k
   } catch {
     return {
       status: 'unverified',
-      message: `Couldn’t reach ${name} to check the key — are you online? You can continue anyway and it will be tried on your first message.`,
+      message: t('unreachable', { name }),
     }
   }
   if (response.ok) return { status: 'valid' }
   if (response.status === 401 || response.status === 403) {
-    return { status: 'invalid', message: `${name} didn’t accept that key. Check that you copied all of it and that it hasn’t been deleted.` }
+    return { status: 'invalid', message: t('refused', { name }) }
   }
   return {
     status: 'unverified',
-    message: `${name} answered with an unexpected error (HTTP ${response.status}), so the key couldn’t be checked. You can continue anyway.`,
+    message: t('unexpected', { name, status: String(response.status) }),
   }
 }
 

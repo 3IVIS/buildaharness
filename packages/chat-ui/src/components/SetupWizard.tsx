@@ -6,7 +6,7 @@ import { listServerModels } from '../server-models'
 import { t } from '../messages/setup'
 import { withNodes } from '../messages/with-nodes'
 import {
-  PROVIDER_SETUP,
+  providerSetup,
   checkApiKeyFormat,
   cleanApiKey,
   testApiKey,
@@ -138,7 +138,7 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
   useBackCloses(step.kind !== 'choose', toChoice, BACK_VIEW)
 
   if (step.kind === 'key') {
-    const info = PROVIDER_SETUP.find((p) => p.backend === step.backend)!
+    const info = providerSetup().find((p) => p.backend === step.backend)!
     return (
       <div className="setup" role="main">
         <div className="setup__card">
@@ -241,7 +241,7 @@ export function SetupWizard({ isDesktop, onComplete, onSkip, testKey = testApiKe
 
         <OpenRouterConnect />
         <h2 className="setup__subhead">{connectOffered ? t('orChoose') : t('choose')}</h2>
-        {PROVIDER_SETUP.map((p) => (
+        {providerSetup().map((p) => (
           <button key={p.backend} type="button" className="setup__option" disabled={busy} onClick={() => setStep({ kind: 'key', backend: p.backend })}>
             <span className="setup__option-title">{p.name}{p.backend === 'openrouter' && <span className="setup__badge">{t('easiest')}</span>}</span>
             <span className="setup__option-desc">{p.blurb}</span>
