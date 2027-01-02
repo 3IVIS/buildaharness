@@ -32,12 +32,13 @@ import { LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_
 import { ENV_VAR_FOR_CONFIG_KEY } from '../browser-config'
 import { useServerModels } from '../server-models'
 import { DeleteAll } from '../shared-ui/DeleteAll'
+import { t } from '../messages/settings'
 
-const LAYER_GROUPS: readonly [LayerGroup, string][] = [
-  ['escalation', 'Checks, on by default'],
-  ['behaviour', 'Other behaviours, on by default'],
-  ['opt_in', 'Off by default'],
-  ['floor', 'Safety floor'],
+const layerGroups = (): [LayerGroup, string][] => [
+  ['escalation', t('groupEscalation')],
+  ['behaviour', t('groupBehaviour')],
+  ['opt_in', t('groupOptIn')],
+  ['floor', t('groupFloor')],
 ]
 
 type Unsaved = Record<string, { from: unknown; to: unknown }>
@@ -107,7 +108,7 @@ function FieldRow({ label, pinnedBy, hint, children }: { label: string; pinnedBy
       <span className="settings__field-label">
         {label}
         {hint ? <Hint text={hint} /> : null}
-        {pinnedBy ? <span className="settings__pinned"> (pinned by {pinnedBy})</span> : null}
+        {pinnedBy ? <span className="settings__pinned"> ({t('pinnedBy', { by: pinnedBy })})</span> : null}
       </span>
       {children}
     </label>
@@ -155,7 +156,7 @@ function NumberField({ label, value, integer, disabled, placeholder, onChange, o
           onChange(next.value)
         }}
       />
-      {bad && <span className="settings__warning" role="alert">{integer ? 'Enter a whole number above 0' : 'Enter a number above 0 (with a point for decimals)'}, or leave it empty for no limit.</span>}
+      {bad && <span className="settings__warning" role="alert">{integer ? t('wholeNumber') : t('decimalNumber')}</span>}
     </>
   )
 }
@@ -165,9 +166,9 @@ function plainProblem(message: string): string {
   const backend = /^llmBackend "([^"]+)" requires (apiKey|model)/.exec(message)
   if (backend) {
     const name = BACKEND_LABEL[backend[1] as AssistantConfig['llmBackend']] ?? backend[1]
-    return backend[2] === 'apiKey' ? `Enter an API key for ${name}, or choose another service under Provider.` : `Enter a model name for ${name}, under Provider.`
+    return backend[2] === 'apiKey' ? t('needKey', { name: String(name) }) : t('needModel', { name: String(name) })
   }
-  if (message.startsWith('enableWeb requires braveApiKey')) return 'Web search needs a Brave API key. Enter one under Web search, or switch web search off.'
+  if (message.startsWith('enableWeb requires braveApiKey')) return t('needBraveKey')
   return message
 }
 
@@ -179,7 +180,7 @@ function UsageTable({ lastTurn, session, backend }: { lastTurn?: TokenUsage; ses
     <>
       <table className="settings__usage-table">
         <thead>
-          <tr><th scope="col">&nbsp;</th><th scope="col">Tokens</th><th scope="col">Cost</th></tr>
+          <tr><th scope="col">&nbsp;</th><th scope="col">{t('tokens')}</th><th scope="col">{t('cost')}</th></tr>
         </thead>
         <tbody>
           {view.rows.map((r) => (
@@ -197,12 +198,12 @@ function UsageTable({ lastTurn, session, backend }: { lastTurn?: TokenUsage; ses
 }
 
 function HealthList({ checks }: { checks: DoctorCheck[] | null }): React.JSX.Element {
-  if (!checks) return <div className="settings__diagnostics-block">Checking…</div>
+  if (!checks) return <div className="settings__diagnostics-block">{t('checking')}</div>
   return (
     <ul className="settings__health-list">
       {healthRowsView(checks).map((c) => (
         <li key={c.label} className={c.ok ? 'settings__health--ok' : 'settings__health--fail'}>
-          <span className="settings__health-icon" aria-label={c.ok ? 'OK' : 'Failed'}>{c.icon}</span>
+          <span className="settings__health-icon" aria-label={c.ok ? t('ok') : t('failed')}>{c.icon}</span>
           <span>{c.text}</span>
         </li>
       ))}
@@ -306,17 +307,17 @@ export function SettingsScreen({
           validateConfig(patch, touchesWeb ? config : { ...config, enableWeb: false })
           return null
         } catch (err) {
-          return err instanceof ConfigValidationError ? plainProblem(err.message) : 'Invalid settings.'
+          return err instanceof ConfigValidationError ? plainProblem(err.message) : t('invalid')
         }
       },
-      fallbackMessage: 'Invalid settings.',
+      fallbackMessage: t('invalid'),
       save: onSave,
       dispatch,
       // The form is long and Save sits in the footer: bring the message into view so a failed save is never silent.
       onInvalid: () => { setTimeout(() => errorRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }), 0) },
     }).catch((error: unknown) => {
       console.error('[could not save the settings]', error)
-      dispatch({ type: 'error', error: `The settings could not be applied: ${startFailure(error)}` })
+      dispatch({ type: 'error', error: t('notApplied', { reason: startFailure(error) }) })
       setTimeout(() => errorRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }), 0)
     })
   }
@@ -334,16 +335,16 @@ export function SettingsScreen({
   return (
     <div className="settings">
       <div className="settings__header">
-        <button type="button" className="settings__back" onClick={cancel}>← Back</button>
-        <div className="settings__title">Settings</div>
+        <button type="button" className="settings__back" onClick={cancel}>← {t('back')}</button>
+        <div className="settings__title">{t('title')}</div>
       </div>
 
       <div className="settings__body">
         <section className="settings__section">
-          <h2>Provider</h2>
-          <FieldRow hint="The AI service that answers you. Direct options use your own key from that provider." label="LLM backend" pinnedBy={pinned('llmBackend') ? ENV_VAR_FOR_CONFIG_KEY.llmBackend : undefined}>
+          <h2>{t('provider')}</h2>
+          <FieldRow hint={t('backendHint')} label={t('backendLabel')} pinnedBy={pinned('llmBackend') ? ENV_VAR_FOR_CONFIG_KEY.llmBackend : undefined}>
             <select
-              aria-label="LLM backend"
+              aria-label={t('backendLabel')}
               value={form.llmBackend}
               disabled={disabled || pinned('llmBackend')}
               onChange={(e) => {
@@ -364,17 +365,17 @@ export function SettingsScreen({
           </FieldRow>
 
           {form.llmBackend === 'local' && (
-            <FieldRow hint="The address of an OpenAI-compatible server, such as Ollama or LM Studio, ending in /v1. No key is sent. Put the model's name below. In a browser the server must allow this page (for Ollama, set OLLAMA_ORIGINS)." label="Server address" pinnedBy={pinned('localUrl') ? ENV_VAR_FOR_CONFIG_KEY.localUrl : undefined}>
-              <input aria-label="Server address" value={form.localUrl ?? ''} placeholder={LOCAL_SERVER_DEFAULT_URL} disabled={disabled || pinned('localUrl')} onChange={(e) => set('localUrl', e.target.value || undefined)} />
+            <FieldRow hint={t('serverAddressHint')} label={t('serverAddressLabel')} pinnedBy={pinned('localUrl') ? ENV_VAR_FOR_CONFIG_KEY.localUrl : undefined}>
+              <input aria-label={t('serverAddressLabel')} value={form.localUrl ?? ''} placeholder={LOCAL_SERVER_DEFAULT_URL} disabled={disabled || pinned('localUrl')} onChange={(e) => set('localUrl', e.target.value || undefined)} />
             </FieldRow>
           )}
 
           {form.llmBackend === 'proxy' && (
             <>
-              <FieldRow hint="The address of a model proxy you run yourself (a self-hosted @buildaharness/proxy)." label="Proxy URL" pinnedBy={pinned('proxyUrl') ? ENV_VAR_FOR_CONFIG_KEY.proxyUrl : undefined}>
+              <FieldRow hint={t('proxyUrlHint')} label={t('proxyUrlLabel')} pinnedBy={pinned('proxyUrl') ? ENV_VAR_FOR_CONFIG_KEY.proxyUrl : undefined}>
                 <input value={form.proxyUrl} disabled={disabled || pinned('proxyUrl')} onChange={(e) => set('proxyUrl', e.target.value)} />
               </FieldRow>
-              <FieldRow hint="The access token your proxy asks for, if it asks for one." label="Auth token" pinnedBy={pinned('authToken') ? ENV_VAR_FOR_CONFIG_KEY.authToken : undefined}>
+              <FieldRow hint={t('authTokenHint')} label={t('authTokenLabel')} pinnedBy={pinned('authToken') ? ENV_VAR_FOR_CONFIG_KEY.authToken : undefined}>
                 <input type="password" value={form.authToken} disabled={disabled || pinned('authToken')} onFocus={selectStored} onChange={(e) => set('authToken', editedSecret(form.authToken, e.target.value))} />
               </FieldRow>
             </>
@@ -382,7 +383,7 @@ export function SettingsScreen({
 
           {DIRECT_API_BACKENDS.has(form.llmBackend) && (
             <>
-              <FieldRow hint="Your key from the provider. It is sent only to that provider." label="API key" pinnedBy={pinned('apiKey') ? ENV_VAR_FOR_CONFIG_KEY.apiKey : undefined}>
+              <FieldRow hint={t('apiKeyHint')} label={t('apiKeyLabel')} pinnedBy={pinned('apiKey') ? ENV_VAR_FOR_CONFIG_KEY.apiKey : undefined}>
                 <input
                   type="password"
                   value={form.apiKey ?? ''}
@@ -392,32 +393,28 @@ export function SettingsScreen({
                 />
               </FieldRow>
               {form.llmBackend === 'openrouter' && !pinned('apiKey') && !pinned('llmBackend') && (
-                <OpenRouterConnect blocked={CONFIG_KEYS.some((k) => k !== 'apiKey' && k !== 'llmBackend' && !same(config[k], form[k])) ? 'Save or discard your other changes first, so they are not lost.' : undefined} />
+                <OpenRouterConnect blocked={CONFIG_KEYS.some((k) => k !== 'apiKey' && k !== 'llmBackend' && !same(config[k], form[k])) ? t('saveFirst') : undefined} />
               )}
               {isDesktop ? (
                 <p className="settings__info">
-                  Stored in your OS keychain, not in the plaintext settings file.
+                  {t('keyInKeychain')}
                 </p>
               ) : keyState !== 'off' ? (
-                <p className="settings__info">Stored encrypted in this browser, behind your passphrase.</p>
+                <p className="settings__info">{t('keyEncrypted')}</p>
               ) : (
                 <p className="settings__warning">
-                  Stored in plain text on this device, not an OS keychain — same trust boundary as the other secret
-                  fields on this screen, but this is a real {BACKEND_LABEL[form.llmBackend]} key, not a self-hosted
-                  proxy token, so a leaked config file is a bigger deal. Only enter a key you're comfortable having
-                  sit in a local settings file.
+                  {t('keyPlain', { provider: String(BACKEND_LABEL[form.llmBackend]) })}
                 </p>
               )}
               {isDesktop && apiKeyMigrationNotice && (
                 <p className="settings__info">
-                  Your previously saved API key has been moved into your OS keychain — it no longer lives in the
-                  plaintext settings file.
+                  {t('keyMigrated')}
                 </p>
               )}
             </>
           )}
 
-          <FieldRow hint="Which model answers. Leave blank for the provider's default." label="Model" pinnedBy={pinned('model') ? ENV_VAR_FOR_CONFIG_KEY.model : undefined}>
+          <FieldRow hint={t('modelHint')} label={t('modelLabel')} pinnedBy={pinned('model') ? ENV_VAR_FOR_CONFIG_KEY.model : undefined}>
             <input
               value={form.model ?? ''}
               disabled={disabled || pinned('model')}
@@ -432,8 +429,8 @@ export function SettingsScreen({
         </section>
 
         <section className="settings__section">
-          <h2>Web search</h2>
-          <FieldRow hint="Lets Aielia search the web and read pages you point it to." label="Enable web search / fetch">
+          <h2>{t('webSearch')}</h2>
+          <FieldRow hint={t('enableWebHint')} label={t('enableWebLabel')}>
             <input type="checkbox" checked={form.enableWeb} disabled={disabled} onChange={(e) => toggleWeb(e.target.checked)} />
           </FieldRow>
           {form.enableWeb && (
@@ -442,38 +439,34 @@ export function SettingsScreen({
                   direct path there regardless of this field) — only worth surfacing in the browser
                   build, where it actually picks which HTTP path web_search/fetch_url take. */}
               {!isDesktop && (
-                <FieldRow hint="How searches and page reads are made. A browser tab needs the proxy; the desktop app reads pages directly." label="Backend">
+                <FieldRow hint={t('webBackendHint')} label={t('webBackendLabel')}>
                   <select
-                    aria-label="Web backend"
+                    aria-label={t('webBackendAria')}
                     value={form.webBackend}
                     disabled={disabled}
                     onChange={(e) => set('webBackend', e.target.value as AssistantConfig['webBackend'])}
                   >
-                    <option value="direct">Direct (desktop only)</option>
-                    <option value="proxy">Via proxy (works in the browser)</option>
+                    <option value="direct">{t('webDirect')}</option>
+                    <option value="proxy">{t('webProxy')}</option>
                   </select>
                 </FieldRow>
               )}
               {!isDesktop && form.webBackend === 'direct' && (
                 <p className="settings__warning">
-                  Direct calls Brave and fetched pages straight from this browser tab. Most of
-                  those endpoints aren't CORS-enabled for arbitrary origins, so searches and page
-                  fetches will typically fail with a fetch error. Switch to "Via proxy" to use web
-                  search/fetch reliably in a plain browser tab.
+                  {t('webDirectWarning')}
                 </p>
               )}
               {!isDesktop && form.webBackend === 'proxy' && form.llmBackend !== 'proxy' && (
-                <FieldRow hint="The server that runs searches and page reads for a browser tab." label="Search proxy address" pinnedBy={pinned('proxyUrl') ? ENV_VAR_FOR_CONFIG_KEY.proxyUrl : undefined}>
-                  <input aria-label="Search proxy address" value={form.proxyUrl} disabled={disabled || pinned('proxyUrl')} onChange={(e) => set('proxyUrl', e.target.value)} />
+                <FieldRow hint={t('searchProxyHint')} label={t('searchProxyLabel')} pinnedBy={pinned('proxyUrl') ? ENV_VAR_FOR_CONFIG_KEY.proxyUrl : undefined}>
+                  <input aria-label={t('searchProxyLabel')} value={form.proxyUrl} disabled={disabled || pinned('proxyUrl')} onChange={(e) => set('proxyUrl', e.target.value)} />
                 </FieldRow>
               )}
               {!isDesktop && form.webBackend === 'proxy' && (
                 <p className="settings__hint">
-                  Search and page fetches route through the proxy at {form.proxyUrl || '(no proxy URL set)'} —
-                  your Brave API key below, if set, is sent with each search request and never stored on the proxy.
+                  {t('webViaProxy', { address: form.proxyUrl || t('noProxy') })}
                 </p>
               )}
-              <FieldRow hint="Your own Brave Search key. It is sent with each search and never stored by the proxy." label="Brave API key">
+              <FieldRow hint={t('braveKeyHint')} label={t('braveKeyLabel')}>
                 <input
                   type="password"
                   value={form.braveApiKey ?? ''}
@@ -483,11 +476,11 @@ export function SettingsScreen({
                 />
               </FieldRow>
               <p className="settings__hint">
-                Need a Brave key? Step-by-step guide, with a monthly spending limit:{' '}
+                {t('braveGuide')}{' '}
                 <a href={SETUP_GUIDES.braveSearch.url} target="_blank" rel="noopener noreferrer">{SETUP_GUIDES.braveSearch.label}</a>
               </p>
               <button type="button" className="settings__test" disabled={disabled || webCheck === 'running'} onClick={() => void testWeb()}>
-                {webCheck === 'running' ? 'Testing…' : 'Test web search'}
+                {webCheck === 'running' ? t('testing') : t('testWeb')}
               </button>
               {webCheck && webCheck !== 'running' && <p className={webCheck.ok ? 'settings__info' : 'settings__warning'} role="status">{webCheck.message}</p>}
             </>
@@ -497,17 +490,17 @@ export function SettingsScreen({
         {/* A browser tab cannot run commands, so the Shell controls only exist in the desktop app. */}
         {isDesktop && (
         <section className="settings__section">
-          <h2>Shell</h2>
-          <FieldRow hint="Lets Aielia run terminal commands on this computer, each one only after you approve it." label="Enable shell commands">
+          <h2>{t('shell')}</h2>
+          <FieldRow hint={t('enableShellHint')} label={t('enableShellLabel')}>
             <input type="checkbox" checked={form.enableShell} disabled={disabled} onChange={(e) => set('enableShell', e.target.checked)} />
           </FieldRow>
           <p className="settings__info">
             {form.dangerouslySkipPermissions
-              ? 'Approvals are off (see Advanced), but a system dialog still asks before each command runs.'
-              : 'Each command asks for your approval before it runs, and again in a system dialog. Writing and undoing files does too.'}
+              ? t('shellApprovalsOff')
+              : t('shellApprovals')}
           </p>
           {form.enableShell && (
-            <FieldRow hint="A command that runs longer than this is stopped." label="Timeout (milliseconds)">
+            <FieldRow hint={t('shellTimeoutHint')} label={t('shellTimeoutLabel')}>
               <input
                 type="number"
                 min={1}
@@ -517,8 +510,8 @@ export function SettingsScreen({
                 onChange={(e) => set('shellTimeoutMs', positiveNumberOrUndefined(e.target.value))}
               />
               <span className="settings__hint-inline">
-                {timeoutView(form.shellTimeoutMs, DEFAULT_SHELL_TIMEOUT_MS).seconds} s
-                {timeoutView(form.shellTimeoutMs, DEFAULT_SHELL_TIMEOUT_MS).isDefault ? ' (default)' : ''}
+                {t('seconds', { count: timeoutView(form.shellTimeoutMs, DEFAULT_SHELL_TIMEOUT_MS).seconds })}
+                {timeoutView(form.shellTimeoutMs, DEFAULT_SHELL_TIMEOUT_MS).isDefault ? ` ${t('isDefault')}` : ''}
               </span>
             </FieldRow>
           )}
@@ -526,24 +519,24 @@ export function SettingsScreen({
         )}
 
         <section className="settings__section">
-          <h2>Appearance</h2>
-          <FieldRow hint="Light, dark, or follow your device." label="Theme">
+          <h2>{t('appearance')}</h2>
+          <FieldRow hint={t('themeHint')} label={t('themeLabel')}>
             <select
-              aria-label="Theme"
+              aria-label={t('themeLabel')}
               value={form.theme ?? 'system'}
               disabled={disabled}
               onChange={(e) => set('theme', e.target.value as NonNullable<AssistantConfig['theme']>)}
             >
-              <option value="system">System</option>
-              <option value="dark">Dark</option>
-              <option value="light">Light</option>
+              <option value="system">{t('themeSystem')}</option>
+              <option value="dark">{t('themeDark')}</option>
+              <option value="light">{t('themeLight')}</option>
             </select>
           </FieldRow>
         </section>
 
         <section className="settings__section">
-          <h2>Advanced</h2>
-          <FieldRow hint="Skips every “ask first” step. Only turn this on if you trust everything you send." label="⚠ Dangerously skip permissions">
+          <h2>{t('advanced')}</h2>
+          <FieldRow hint={t('skipPermissionsHint')} label={t('skipPermissionsLabel')}>
             <input
               type="checkbox"
               checked={form.dangerouslySkipPermissions}
@@ -553,107 +546,105 @@ export function SettingsScreen({
           </FieldRow>
           {form.dangerouslySkipPermissions && (
             <p className="settings__warning">
-              Every approval prompt — risky-message confirmation, file-write review, shell-command review — is
-              skipped automatically. Sandboxing itself (workspace scoping, timeouts, output limits) still applies;
-              only the "ask first" step is gone. Equivalent to Claude Code's own --dangerously-skip-permissions.
-              {isDesktop && ' The system dialog before a shell command stays, and a system dialog asks once before files are written without asking.'}
+              {t('skipWarning')}
+              {isDesktop && ` ${t('skipWarningDesktop')}`}
             </p>
           )}
         </section>
 
         <section className="settings__section">
-          <h2>Limits</h2>
-          <FieldRow hint="Stops taking new messages once this session's estimated cost reaches the limit." label="Session cost limit (USD)">
+          <h2>{t('limits')}</h2>
+          <FieldRow hint={t('costLimitHint')} label={t('costLimitLabel')}>
             <NumberField
-              label="Session cost limit (USD)"
+              label={t('costLimitLabel')}
               value={form.sessionCostLimitUsd}
               disabled={disabled || pinned('sessionCostLimitUsd')}
-              placeholder="no limit"
+              placeholder={t('noLimit')}
               onChange={(v) => set('sessionCostLimitUsd', v)}
               onValid={(ok) => setBadNumbers((was) => ({ ...was, cost: !ok }))}
             />
           </FieldRow>
-          <FieldRow hint="Stops taking new messages after this many model calls in one session." label="Session call limit">
+          <FieldRow hint={t('callLimitHint')} label={t('callLimitLabel')}>
             <NumberField
-              label="Session call limit"
+              label={t('callLimitLabel')}
               integer
               value={form.sessionCallLimit}
               disabled={disabled || pinned('sessionCallLimit')}
-              placeholder="no limit"
+              placeholder={t('noLimit')}
               onChange={(v) => set('sessionCallLimit', v)}
               onValid={(ok) => setBadNumbers((was) => ({ ...was, calls: !ok }))}
             />
           </FieldRow>
-          <p className="settings__info">With a limit set, Aielia stops taking new messages once this session reaches it. Empty means no limit.</p>
-          <FieldRow hint="When a request is unclear, Aielia asks a question instead of guessing." label="Ask before guessing (ambiguity guard)">
+          <p className="settings__info">{t('limitsInfo')}</p>
+          <FieldRow hint={t('ambiguityHint')} label={t('ambiguityLabel')}>
             <select
-              aria-label="Ambiguity guard"
+              aria-label={t('ambiguityAria')}
               value={form.ambiguityGuardMode ?? 'default'}
               disabled={disabled || pinned('ambiguityGuardMode')}
               onChange={(e) => set('ambiguityGuardMode', e.target.value === 'default' ? undefined : (e.target.value as NonNullable<AssistantConfig['ambiguityGuardMode']>))}
             >
-              <option value="default">Default</option>
-              <option value="enabled">On</option>
-              <option value="disabled">Off</option>
+              <option value="default">{t('guardDefault')}</option>
+              <option value="enabled">{t('guardOn')}</option>
+              <option value="disabled">{t('guardOff')}</option>
             </select>
           </FieldRow>
         </section>
 
         <section className="settings__section">
-          <h2>Plans</h2>
-          <FieldRow label="Durable plans" pinnedBy={pinned('planMode') ? ENV_VAR_FOR_CONFIG_KEY.planMode : undefined}>
+          <h2>{t('plans')}</h2>
+          <FieldRow label={t('planModeLabel')} pinnedBy={pinned('planMode') ? ENV_VAR_FOR_CONFIG_KEY.planMode : undefined}>
             <select
-              aria-label="Durable plans"
+              aria-label={t('planModeLabel')}
               value={form.planMode ?? 'legacy'}
               disabled={disabled || pinned('planMode')}
               onChange={(e) => set('planMode', e.target.value as NonNullable<AssistantConfig['planMode']>)}
             >
-              <option value="legacy">Off (default)</option>
-              <option value="gated">On: draft a plan and ask first</option>
+              <option value="legacy">{t('planOff')}</option>
+              <option value="gated">{t('planOn')}</option>
             </select>
           </FieldRow>
           <p className="settings__info">{PLAN_MODE_HELP}</p>
         </section>
 
         <section className="settings__section">
-          <h2>Memory engine</h2>
-          <FieldRow label="How facts are kept" pinnedBy={pinned('memoryEngine') ? ENV_VAR_FOR_CONFIG_KEY.memoryEngine : undefined}>
+          <h2>{t('memoryEngineTitle')}</h2>
+          <FieldRow label={t('memoryEngineLabel')} pinnedBy={pinned('memoryEngine') ? ENV_VAR_FOR_CONFIG_KEY.memoryEngine : undefined}>
             <select
-              aria-label="How facts are kept"
+              aria-label={t('memoryEngineLabel')}
               value={form.memoryEngine ?? 'classic'}
               disabled={disabled || pinned('memoryEngine')}
               onChange={(e) => set('memoryEngine', e.target.value as NonNullable<AssistantConfig['memoryEngine']>)}
             >
-              <option value="classic">Current (default)</option>
-              <option value="package">New, early release</option>
+              <option value="classic">{t('engineClassic')}</option>
+              <option value="package">{t('enginePackage')}</option>
             </select>
           </FieldRow>
-          <p className="settings__info">The new memory reads what you write after each reply, which uses one or two extra model calls per message. The first time, what Aielia already remembers is copied across and the old copy is kept. What it learns afterwards stays in the new memory, so you will not see it if you switch back.</p>
+          <p className="settings__info">{t('memoryEngineInfo')}</p>
         </section>
 
         {isDesktop && (
           <section className="settings__section">
-            <h2>Workspace</h2>
-            <FieldRow label="Directory">
+            <h2>{t('workspace')}</h2>
+            <FieldRow label={t('directoryLabel')}>
               <div className="settings__workspace-row">
                 <span className="settings__workspace-path">
-                  {breakAtSeparators(pickedWorkspace ?? (activeWorkspace ? (activeWorkspace.chosen ? activeWorkspace.root : `${activeWorkspace.root} (default)`) : form.workspaceRoot) ?? '(default folder)')}
+                  {breakAtSeparators(pickedWorkspace ?? (activeWorkspace ? (activeWorkspace.chosen ? activeWorkspace.root : `${activeWorkspace.root} ${t('isDefault')}`) : form.workspaceRoot) ?? t('defaultFolder'))}
                 </span>
-                <button type="button" onClick={handlePickWorkspace} disabled={disabled}>Choose…</button>
+                <button type="button" onClick={handlePickWorkspace} disabled={disabled}>{t('choose')}</button>
               </div>
             </FieldRow>
           </section>
         )}
 
         <section className="settings__section">
-          <h2>Reasoning layers</h2>
+          <h2>{t('layers')}</h2>
           <p className="settings__info">
-            Extra checks and behaviours on top of Aielia; each can cost model calls when it fires. Approval staging is always on and not listed.
+            {t('layersInfo')}
           </p>
-          {layerGroupViews({ groups: LAYER_GROUPS, layers: LAYER_SETTINGS, isToggleable, choices: form.layers, pins: layerPins, unmet: (l) => unmetRequirements(l, form.layers, layerPins, layerEnv), followers: followersOf }).map((group) => (
+          {layerGroupViews({ groups: layerGroups(), layers: LAYER_SETTINGS, isToggleable, choices: form.layers, pins: layerPins, unmet: (l) => unmetRequirements(l, form.layers, layerPins, layerEnv), followers: followersOf }).map((group) => (
             <details key={group.group} className="settings__layer-group" open={group.needsAttention || undefined}>
               <summary>
-                {group.title} <span className="settings__pinned">({group.on} of {group.total} on)</span>
+                {group.title} <span className="settings__pinned">({t('onOfTotal', { on: group.on, total: group.total })})</span>
               </summary>
               {group.rows.map((row) => {
                 const layer = LAYER_SETTINGS.find((l) => l.id === row.id)!
@@ -668,15 +659,15 @@ export function SettingsScreen({
                         onChange={(e) => setLayer(row.id, e.target.checked, layer.defaultOn)}
                       />
                       <span className="settings__layer-name">{row.id}</span>
-                      {row.caution ? <span className="settings__layer-flag" title="Read the caution under Details before switching this off"> ⚠</span> : null}
+                      {row.caution ? <span className="settings__layer-flag" title={t('cautionTitle')}> ⚠</span> : null}
                       <span className="settings__layer-summary">{row.summary}</span>
-                      {row.pinned ? <span className="settings__pinned"> (pinned by {row.pinnedBy})</span> : null}
+                      {row.pinned ? <span className="settings__pinned"> ({t('pinnedBy', { by: String(row.pinnedBy) })})</span> : null}
                     </label>
                     {row.needs ? <div className="settings__layer-need">{row.needs}</div> : null}
                     <details className="settings__layer-more">
-                      <summary>Details</summary>
+                      <summary>{t('details')}</summary>
                       <div>{row.cost}</div>
-                      {row.caution ? <div>Caution: {row.caution}</div> : null}
+                      {row.caution ? <div>{t('caution', { text: row.caution })}</div> : null}
                       {row.controls ? <div>{row.controls}</div> : null}
                     </details>
                   </div>
@@ -687,33 +678,33 @@ export function SettingsScreen({
         </section>
 
         <section className="settings__section">
-          <h2>Diagnostics</h2>
+          <h2>{t('diagnostics')}</h2>
           {appVersion && <p className="settings__info">Aielia {appVersion}</p>}
-          <div className="settings__field-label">Session</div>
+          <div className="settings__field-label">{t('session')}</div>
           <pre className="settings__diagnostics-block">{sessionMessagesLine(transcriptLength)}</pre>
 
-          <div className="settings__field-label">Memory</div>
-          <pre className="settings__diagnostics-block">{memorySummary ? formatMemorySummary(memorySummary) : 'Loading…'}</pre>
+          <div className="settings__field-label">{t('memory')}</div>
+          <pre className="settings__diagnostics-block">{memorySummary ? formatMemorySummary(memorySummary) : t('loading')}</pre>
 
-          <div className="settings__field-label">Usage</div>
+          <div className="settings__field-label">{t('usage')}</div>
           <UsageTable lastTurn={lastTurnUsage} session={sessionUsage ?? { inputTokens: 0, outputTokens: 0 }} backend={config.llmBackend} />
-          {spendCapLine && <div className="settings__hint">Spend cap: {spendCapLine}</div>}
+          {spendCapLine && <div className="settings__hint">{t('spendCap', { line: spendCapLine })}</div>}
 
-          <div className="settings__field-label">Health</div>
+          <div className="settings__field-label">{t('health')}</div>
           <HealthList checks={healthChecks} />
         </section>
 
         {(onOpenMemory || onOpenGoals) && (
           <section className="settings__section">
-            <h2>Memory and goals</h2>
+            <h2>{t('memoryAndGoals')}</h2>
             {onOpenMemory && (
-              <ActionRow hint="Review, confirm, undo or switch off what Aielia remembers about you." label="Memory">
-                <button type="button" onClick={onOpenMemory}>Review what Aielia remembers</button>
+              <ActionRow hint={t('reviewMemoryHint')} label={t('memory')}>
+                <button type="button" onClick={onOpenMemory}>{t('reviewMemory')}</button>
               </ActionRow>
             )}
             {onOpenGoals && (
-              <ActionRow hint="The goals Aielia is tracking in this conversation." label="Goals">
-                <button type="button" onClick={onOpenGoals}>Review goals for this session</button>
+              <ActionRow hint={t('reviewGoalsHint')} label={t('goals')}>
+                <button type="button" onClick={onOpenGoals}>{t('reviewGoals')}</button>
               </ActionRow>
             )}
           </section>
@@ -721,17 +712,17 @@ export function SettingsScreen({
 
         {(onExport || onDeleteAll) && (
           <section className="settings__section">
-            <h2>Your data</h2>
-            {onDeleteAll && <p className="settings__info">Everything Aielia keeps lives in this browser: the conversation, what it remembers about you, your settings and your keys.</p>}
+            <h2>{t('yourData')}</h2>
+            {onDeleteAll && <p className="settings__info">{t('dataInfo')}</p>}
             {onExport && (
-              <ActionRow hint="Saves your messages and Aielia's replies from this conversation as PDF, Word, a web page or Markdown." label="Conversation">
-                <ExportMenu text="Download this conversation" choices={TEXT_CHOICES} disabled={!canExport} onExport={onExport} />
+              <ActionRow hint={t('downloadHint')} label={t('conversation')}>
+                <ExportMenu text={t('download')} choices={TEXT_CHOICES} disabled={!canExport} onExport={onExport} />
               </ActionRow>
             )}
             {onDeleteAll && (
               <>
-                <DeleteAll className="settings__danger" label="Delete all my data" question="Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings, and every saved key and token, including those of Write, Email, Plan, Routines and your tool servers, and the passphrase over them. Your articles, plans and routines are kept. This cannot be undone." busy={disabled} onDeleteAll={onDeleteAll} />
-                <p className="settings__hint">Removes it all from this browser and reloads the page. Articles in Aielia Write are kept. This cannot be undone.</p>
+                <DeleteAll className="settings__danger" label={t('deleteAll')} question={t('deleteAllQuestion')} busy={disabled} onDeleteAll={onDeleteAll} />
+                <p className="settings__hint">{t('deleteAllInfo')}</p>
               </>
             )}
           </section>
@@ -740,17 +731,17 @@ export function SettingsScreen({
         {children}
 
         {error && <div className="settings__error" role="alert" ref={errorRef}>{error}</div>}
-        {busy && <p className="settings__info">Aielia is still replying. Changes are saved as soon as the reply finishes.</p>}
+        {busy && <p className="settings__info">{t('busy')}</p>}
       </div>
 
       <div className="settings__footer">
-        {(badNumbers.cost || badNumbers.calls) && <span className="settings__warning">To save, correct the {[badNumbers.cost && 'session cost limit', badNumbers.calls && 'session call limit'].filter(Boolean).join(' and the ')}.</span>}
+        {(badNumbers.cost || badNumbers.calls) && <span className="settings__warning">{badNumbers.cost && badNumbers.calls ? t('correctBoth') : badNumbers.cost ? t('correctCost') : t('correctCalls')}</span>}
         <button type="button" className="settings__save" onClick={() => void handleSave()} disabled={disabled || Boolean(badNumbers.cost || badNumbers.calls)}>
           {saveButtonLabel({ saving, busy })}
         </button>
-        <button type="button" className="settings__cancel" onClick={cancel}>Cancel</button>
+        <button type="button" className="settings__cancel" onClick={cancel}>{t('cancel')}</button>
         {/* what is shown may be kept from an earlier visit: it is not in force until Save */}
-        {unsaved.held && <span className="settings__unsaved" role="status">Not saved yet</span>}
+        {unsaved.held && <span className="settings__unsaved" role="status">{t('unsaved')}</span>}
       </div>
     </div>
   )
