@@ -1,3 +1,4 @@
+import { t } from '../messages/write'
 import type { IssueCategory, Readiness } from '@buildaharness/aielia'
 
 export interface OpenItem {
@@ -29,14 +30,14 @@ export function StatusCounts({ readiness, unchecked = 0, hasClaims, hasText, che
   const unknown = !hasClaims && hasText && !checked
   return (
     <span className="write__counts">
-      {unknown && <span>claims not found yet</span>}
-      {checked && !hasClaims && hasText && <span>no factual claims</span>}
+      {unknown && <span>{t('claimsNotFoundYet')}</span>}
+      {checked && !hasClaims && hasText && <span>{t('noFactualClaims')}</span>}
       {items.map((i) => (
-        <button key={i.id} type="button" className="write__count" aria-label={`${i.text}: show in Issues`} onClick={() => onOpen(i.categories)}>
+        <button key={i.id} type="button" className="write__count" aria-label={t('showInIssues', { text: i.text })} onClick={() => onOpen(i.categories)}>
           <span className="write__count-long">{i.text}</span><span className="write__count-short" aria-hidden="true">{i.short}</span>
         </button>
       ))}
-      {!unknown && hasClaims && items.length === 0 && <span>Ready</span>}
+      {!unknown && hasClaims && items.length === 0 && <span>{t('ready')}</span>}
     </span>
   )
 }

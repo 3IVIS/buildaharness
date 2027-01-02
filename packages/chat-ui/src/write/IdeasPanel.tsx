@@ -1,3 +1,4 @@
+import { t } from '../messages/write'
 import { useEffect } from 'react'
 import { mergeText } from '@buildaharness/runtime'
 import { useLeaveField } from '../shared-ui/drafts'
@@ -33,8 +34,8 @@ function Scratchpad({ meta, onSave }: Props): React.JSX.Element {
 
   return (
     <>
-      <h2 className="write__panehead">Ideas</h2>
-      <textarea aria-label="Scratchpad" className="write__scratch" value={field.text} onChange={(e) => field.set(e.target.value)} onBlur={field.commit} placeholder="Jot down points, facts, quotes, angles…" spellCheck />
+      <h2 className="write__panehead">{t('ideas')}</h2>
+      <textarea aria-label={t('scratchpad')} className="write__scratch" value={field.text} onChange={(e) => field.set(e.target.value)} onBlur={field.commit} placeholder={t('jotDownPointsFactsQuotes')} spellCheck />
       {field.stale && <StaleDraft saved={saved} focused typed={field.text} onKeepMine={field.keepMine} onUseSaved={field.revert} />}
     </>
   )

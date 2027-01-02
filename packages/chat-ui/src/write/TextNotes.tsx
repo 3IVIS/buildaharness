@@ -1,3 +1,4 @@
+import { t as say } from '../messages/write'
 import { mergeText } from '@buildaharness/runtime'
 import { useDraft, useLeaveField } from '../shared-ui/drafts'
 import { StaleDraft } from '../shared-ui/StaleDraft'
@@ -67,8 +68,8 @@ const clip = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n)}
 export const looksLikeLink = (t: string): boolean => (t.startsWith('http://') || t.startsWith('https://')) && !t.includes(' ') && !t.includes('\n')
 
 const PLACEHOLDER: Record<NoteKind, string> = {
-  comment: 'Write a comment on this text',
-  source: 'Paste a link or a passage that backs this text',
+  get comment() { return say('writeComment') },
+  get source() { return say('pasteBacking') },
 }
 
 const PANES: { id: DockPane; label: string }[] = [
@@ -85,10 +86,10 @@ function CommentBox({ id, saved, onSave }: { id: string; saved: string; onSave: 
   return (
     <>
       <textarea
-        aria-label="Comments on this text"
+        aria-label={say('commentsOnThisText')}
         className="write__commenttext"
         value={field.text}
-        placeholder="Write comments on this text. Leave a blank line between one comment and the next."
+        placeholder={say('writeCommentsOnThisText')}
         onChange={(e) => field.set(e.target.value)}
         onBlur={field.commit}
       />
@@ -123,7 +124,7 @@ export function TextNotes({ issues, issuesCount, links, history, meta, markdown,
   const unit = selection ? textUnitAt(markdown, selection.start, selection.end) : undefined
   const claims = unit ? claimsInRange(meta, unit) : []
   /** What the box is about, whichever tab is open: the unit picked with Select more, the sentence under the cursor, or a phrase picked out by hand. */
-  const unitLabel = grownUnit ? grownUnit[0].toUpperCase() + grownUnit.slice(1) : selection && selection.start === selection.end ? 'Sentence' : 'Selected text'
+  const unitLabel = grownUnit ? grownUnit[0].toUpperCase() + grownUnit.slice(1) : selection && selection.start === selection.end ? 'Sentence' : say('selectedText')
   const comments = unit ? commentsInRange(meta, unit) : []
   const open = comments.filter((c) => c.state === 'open')
   const saveComments = (typed: string): unknown => {
@@ -165,39 +166,39 @@ export function TextNotes({ issues, issuesCount, links, history, meta, markdown,
       ref={dockRef}
       className={`write__dock ${over ? 'is-over' : ''}${idle ? ' is-idle' : ''}${collapsed && !idle ? ' is-collapsed' : ''}`}
       style={height && !idle && !collapsed ? { height, maxHeight: '70%' } : undefined}
-      aria-label="Comments and sources for this text"
+      aria-label={say('commentsAndSourcesForThis')}
       onDragOver={(e) => { e.preventDefault(); setOver(true) }}
       onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); const files = Array.from(e.dataTransfer.files); if (files.length > 0) onFiles(files) }}
     >
-      {!idle && <Splitter label="Height of the box under the text" axis="y" grow={-1} className="write__split--dock" measure={() => dockRef.current?.getBoundingClientRect().height ?? 200} limits={() => ({ min: 96, max: Math.round((dockRef.current?.parentElement?.clientHeight ?? 600) * 0.7) })} onSize={onHeight} onReset={() => onHeight(undefined)} />}
-      <button type="button" className="write__dockchev" aria-label="Hide the box under the text" title="Hide the box under the text" onClick={onHide}>⌄</button>
+      {!idle && <Splitter label={say('heightOfTheBoxUnder')} axis="y" grow={-1} className="write__split--dock" measure={() => dockRef.current?.getBoundingClientRect().height ?? 200} limits={() => ({ min: 96, max: Math.round((dockRef.current?.parentElement?.clientHeight ?? 600) * 0.7) })} onSize={onHeight} onReset={() => onHeight(undefined)} />}
+      <button type="button" className="write__dockchev" aria-label={say('hideTheBoxUnderThe')} title={say('hideTheBoxUnderThe')} onClick={onHide}>⌄</button>
       {idle ? (
         <p className="write__dockhead">
-          <strong>This text</strong>
-          <span className="write__dockfor">Click in the text to comment or add a source</span>
+          <strong>{say('thisText')}</strong>
+          <span className="write__dockfor">{say('clickInTheTextTo')}</span>
         </p>
       ) : (
-        <button type="button" className="write__dockhead" onClick={() => setCollapsed((c) => !c)} aria-expanded={!collapsed} title={collapsed ? 'Show' : 'Hide'}>
+        <button type="button" className="write__dockhead" onClick={() => setCollapsed((c) => !c)} aria-expanded={!collapsed} title={collapsed ? say('show') : say('hide')}>
           <strong>{unitLabel}</strong>
           <span className="write__dockfor">“{clip(unit.quote, 90)}”</span>
         </button>
       )}
       {!idle && <>
         <div className="write__docktabsbar">
-          {tabsMore.left && <button type="button" className="write__tabarrow" aria-label="Show the tabs before" title="Show the tabs before" onClick={() => shiftTabs(-1)}>‹</button>}
-          <div ref={tabsRef} className="write__docktabs" role="tablist" aria-label="What to show about this text" onScroll={measureTabs}>
+          {tabsMore.left && <button type="button" className="write__tabarrow" aria-label={say('showTheTabsBefore')} title={say('showTheTabsBefore')} onClick={() => shiftTabs(-1)}>‹</button>}
+          <div ref={tabsRef} className="write__docktabs" role="tablist" aria-label={say('whatToShowAboutThis')} onScroll={measureTabs}>
             {PANES.map((x) => (
               <button key={x.id} type="button" role="tab" aria-selected={pane === x.id} className={pane === x.id ? 'is-on' : ''} onClick={() => { setPane(x.id); setCollapsed(false) }}>
                 {x.label}{x.id === 'issues' && issuesCount > 0 && <span className="write__badge">{issuesCount}</span>}
               </button>
             ))}
           </div>
-          {tabsMore.right && <button type="button" className="write__tabarrow" aria-label="Show the tabs after" title="Show the tabs after" onClick={() => shiftTabs(1)}>›</button>}
+          {tabsMore.right && <button type="button" className="write__tabarrow" aria-label={say('showTheTabsAfter')} title={say('showTheTabsAfter')} onClick={() => shiftTabs(1)}>›</button>}
         </div>
-        {!collapsed && pane === 'issues' && <div className="write__dockbody"><div className="write__dockscroll" role="tabpanel" aria-label="Issues">{issues}</div></div>}
-        {!collapsed && pane === 'links' && <div className="write__dockbody"><div className="write__dockscroll" role="tabpanel" aria-label="Links">{links}</div></div>}
-        {!collapsed && pane === 'history' && <div className="write__dockbody"><div className="write__dockscroll" role="tabpanel" aria-label="History of this text">{history}</div></div>}
+        {!collapsed && pane === 'issues' && <div className="write__dockbody"><div className="write__dockscroll" role="tabpanel" aria-label={say('issues')}>{issues}</div></div>}
+        {!collapsed && pane === 'links' && <div className="write__dockbody"><div className="write__dockscroll" role="tabpanel" aria-label={say('links')}>{links}</div></div>}
+        {!collapsed && pane === 'history' && <div className="write__dockbody"><div className="write__dockscroll" role="tabpanel" aria-label={say('historyOfThisText')}>{history}</div></div>}
         {!collapsed && unit && (pane === 'comments' || pane === 'sources') && (
           <div className="write__dockbody">
             <div className="write__dockscroll">
@@ -205,41 +206,41 @@ export function TextNotes({ issues, issuesCount, links, history, meta, markdown,
                 <>
                   <CommentBox key={`${meta.id}:${unit.quote}`} id={`write:${meta.id}:comments:${unit.quote}`} saved={commentsToText(open.map((c) => c.text))} onSave={saveComments} />
                   {comments.filter((c) => c.state !== 'open').length > 0 && (
-                    <ul className="write__rows" aria-label="Comments dealt with">
+                    <ul className="write__rows" aria-label={say('commentsDealtWith')}>
                       {comments.filter((c) => c.state !== 'open').map((c) => (
                         <li key={c.id}>
-                          <span className="write__rowicon" title="Comment"><Icon d={ICON_PATHS.comment} size={16} /></span>
+                          <span className="write__rowicon" title={say('comment2')}><Icon d={ICON_PATHS.comment} size={16} /></span>
                           <div className="write__rowmain">{c.text} <span className="write__badge">{c.state}</span></div>
-                          <span className="write__rowacts"><IconButton label="Delete the comment" icon="close" onClick={() => onSaveComments({ edit: [], add: [], remove: [c.id] })} /></span>
+                          <span className="write__rowacts"><IconButton label={say('deleteTheComment')} icon="close" onClick={() => onSaveComments({ edit: [], add: [], remove: [c.id] })} /></span>
                         </li>
                       ))}
                     </ul>
                   )}
                 </>
               )}
-              {pane === 'sources' && unit && claims.length === 0 && <p className="write__muted">Nothing here yet.</p>}
+              {pane === 'sources' && unit && claims.length === 0 && <p className="write__muted">{say('nothingHereYet')}</p>}
               <ul className="write__rows">
                 {pane === 'sources' && claims.map((c) => {
                   const srcs = sourcesForClaim(meta, c.id)
                   const status = effectiveSourceStatus(c, meta.sources)
                   return (
                     <li key={c.id} className="write__claimrow">
-                      <span className="write__rowicon" title="Claim"><Icon d={ICON_PATHS.source} size={16} /></span>
+                      <span className="write__rowicon" title={say('claim')}><Icon d={ICON_PATHS.source} size={16} /></span>
                       <div className="write__rowmain">
                         {c.quote.trim() !== unit?.quote.trim() && <><span>{clip(c.quote, 120)}</span>{' '}</>}<span className={`write__badge write__badge--${status}`}>{STATUS_LABEL[status] ?? status}</span>
-                        {claimWhy(c, status) && <div className="write__reason write__why">Why: {claimWhy(c, status)}</div>}
-                        {srcs.length === 0 && <div className="write__reason">{lookupNote(c, false) ?? 'No source yet.'}</div>}
+                        {claimWhy(c, status) && <div className="write__reason write__why">{say('why')}{' '}{claimWhy(c, status)}</div>}
+                        {srcs.length === 0 && <div className="write__reason">{lookupNote(c, false) ?? say('noSourceYet')}</div>}
                         {candidates[c.id] && (
-                          <div className="write__found" role="group" aria-label="Pages that may back this claim">
-                            {candidates[c.id].length === 0 && <div className="write__reason">The search found nothing new.</div>}
+                          <div className="write__found" role="group" aria-label={say('pagesThatMayBackThis')}>
+                            {candidates[c.id].length === 0 && <div className="write__reason">{say('theSearchFoundNothingNew')}</div>}
                             {candidates[c.id].map((r) => (
                               <div key={r.url} className="write__dsrc">
                                 <span className="write__dsrcname">{r.title || r.url}</span>
-                                <span className="write__rowacts"><IconButton label={`Use ${r.title || r.url} as a source`} icon="check" onClick={() => onUseCandidate(c.id, r.url)} disabled={busy} /></span>
+                                <span className="write__rowacts"><IconButton label={say('useAsASource', { value: r.title || r.url })} icon="check" onClick={() => onUseCandidate(c.id, r.url)} disabled={busy} /></span>
                                 <div className="write__reason">{r.url}{r.snippet ? ` · ${clip(r.snippet, 140)}` : ''}</div>
                               </div>
                             ))}
-                            <button type="button" className="write__link" onClick={() => onDismissCandidates(c.id)}>Dismiss these</button>
+                            <button type="button" className="write__link" onClick={() => onDismissCandidates(c.id)}>{say('dismissThese')}</button>
                           </div>
                         )}
                         {srcs.map((s) => {
@@ -247,50 +248,50 @@ export function TextNotes({ issues, issuesCount, links, history, meta, markdown,
                           const proposed = link?.origin === 'proposed'
                           return (
                             <div key={s.id} className="write__dsrc">
-                              <span className="write__dsrcname">{s.kind === 'say_so' ? 'Your word' : s.address ?? SOURCE_KIND_LABEL[s.kind]}{s.lines ? ` · lines ${s.lines.from}–${s.lines.to}` : ''}</span>
-                              <span className="write__badge">{proposed ? `suggested${link?.confidence !== undefined ? ` ${Math.round(link.confidence * 100)}%` : ''}` : s.freshness}</span>
+                              <span className="write__dsrcname">{s.kind === 'say_so' ? say('yourWord') : s.address ?? SOURCE_KIND_LABEL[s.kind]}{s.lines ? say('lines', { from: s.lines.from, to: s.lines.to }) : ''}</span>
+                              <span className="write__badge">{proposed ? `${say('suggestedWord')}${link?.confidence !== undefined ? ` ${Math.round(link.confidence * 100)}%` : ''}` : s.freshness}</span>
                               <span className="write__rowacts">
-                                {proposed && <IconButton label="Use this source" icon="check" onClick={() => onConfirm(c.id, s.id)} />}
-                                {(s.kind === 'web' || s.kind === 'code') && s.address && /^https?:/.test(s.address) && <IconButton label={s.passage ? 'Read the page again' : 'Read the page'} icon="refresh" onClick={() => onRead(s.id)} disabled={busy} />}
-                                {s.kind !== 'say_so' && s.passage !== undefined && <IconButton label={s.lines ? 'Change which lines are kept' : 'Keep only some lines'} icon="lines" onClick={() => onLines(s.id)} disabled={busy} />}
-                                {s.fetchedPassage && <IconButton label="Use the new text of this page" icon="check2" onClick={() => onAcceptNew(s.id)} />}
-                                <IconButton label={proposed ? 'Dismiss this suggestion' : 'Remove this source from the text'} icon="close" onClick={() => onDetach(c.id, s.id)} />
+                                {proposed && <IconButton label={say('useThisSource')} icon="check" onClick={() => onConfirm(c.id, s.id)} />}
+                                {(s.kind === 'web' || s.kind === 'code') && s.address && /^https?:/.test(s.address) && <IconButton label={s.passage ? say('readThePageAgain') : say('readThePage')} icon="refresh" onClick={() => onRead(s.id)} disabled={busy} />}
+                                {s.kind !== 'say_so' && s.passage !== undefined && <IconButton label={s.lines ? say('changeWhichLinesAreKept') : say('keepOnlySomeLines')} icon="lines" onClick={() => onLines(s.id)} disabled={busy} />}
+                                {s.fetchedPassage && <IconButton label={say('useTheNewTextOf2')} icon="check2" onClick={() => onAcceptNew(s.id)} />}
+                                <IconButton label={proposed ? say('dismissThisSuggestion') : say('removeThisSourceFromThe')} icon="close" onClick={() => onDetach(c.id, s.id)} />
                               </span>
-                              <div className="write__reason">{link?.reason ? `${link.reason} · ` : ''}{s.note ?? (s.passage ? `“${passageExcerpt(s.passage, c.quote, c.check?.quote)}”` : 'A link only: paste the passage to check against it.')}{s.fetchedPassage ? (s.kind === 'code' ? ' · The file has changed since you read it.' : ' · The page has changed since you read it.') : ''}</div>
+                              <div className="write__reason">{link?.reason ? `${link.reason} · ` : ''}{s.note ?? (s.passage ? `“${passageExcerpt(s.passage, c.quote, c.check?.quote)}”` : say('aLinkOnlyPasteThe'))}{s.fetchedPassage ? ` · ${s.kind === 'code' ? say('fileChanged') : say('pageChanged')}` : ''}</div>
                             </div>
                           )
                         })}
                       </div>
-                      <span className="write__rowacts">{canSearch && <IconButton label="Find sources for this claim" icon="view" onClick={() => onFindSources(c.id)} disabled={busy} />}{srcs.length === 0 && canSearch ? <IconButton label="Look for a source and check this claim" icon="check2" onClick={() => onVerify(c.id)} disabled={busy} /> : <IconButton label={`Check this claim with ${model}`} icon="check2" onClick={() => onCheck(c.id)} disabled={busy || srcs.length === 0} />}</span>
+                      <span className="write__rowacts">{canSearch && <IconButton label={say('findSourcesForThisClaim')} icon="view" onClick={() => onFindSources(c.id)} disabled={busy} />}{srcs.length === 0 && canSearch ? <IconButton label={say('lookForASourceAnd')} icon="check2" onClick={() => onVerify(c.id)} disabled={busy} /> : <IconButton label={say('checkThisClaimWith', { model })} icon="check2" onClick={() => onCheck(c.id)} disabled={busy || srcs.length === 0} />}</span>
                     </li>
                   )
                 })}
               </ul>
             </div>
             {pane === 'sources' && folder && (
-              <div className="write__found" role="group" aria-label="Files in the folder">
+              <div className="write__found" role="group" aria-label={say('filesInTheFolder')}>
                 <div className="write__dsrc">
-                  <span className="write__dsrcname">{folder.name} · {folder.files.length} files</span>
-                  <span className="write__rowacts"><IconButton label="Close the folder" icon="close" onClick={onCloseFolder} /></span>
+                  <span className="write__dsrcname">{say('files', { name: folder.name, length: folder.files.length })}</span>
+                  <span className="write__rowacts"><IconButton label={say('closeTheFolder')} icon="close" onClick={onCloseFolder} /></span>
                 </div>
-                <input aria-label="Find a file in the folder" value={fileQuery} onChange={(e) => setFileQuery(e.target.value)} placeholder="Type part of a file name" />
+                <input aria-label={say('findAFileInThe')} value={fileQuery} onChange={(e) => setFileQuery(e.target.value)} placeholder={say('typePartOfAFile')} />
                 {matchFolderFiles(folder.files, fileQuery).map((f) => (
-                  <button key={f} type="button" className="write__link" disabled={!unit || busy} title={unit ? 'Use this file as a source for the text' : 'Click in the text first'} onClick={() => onUseFolderFile(f)}>{f}</button>
+                  <button key={f} type="button" className="write__link" disabled={!unit || busy} title={unit ? say('useThisFileAsA') : say('clickInTheTextFirst')} onClick={() => onUseFolderFile(f)}>{f}</button>
                 ))}
               </div>
             )}
-            {pane === 'sources' && <div className="write__dockadd" role="group" aria-label="Add to this text">
+            {pane === 'sources' && <div className="write__dockadd" role="group" aria-label={say('addToThisText')}>
               <input
-                aria-label="Add to this text"
+                aria-label={say('addToThisText')}
                 value={text}
                 disabled={!unit}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }}
-                placeholder={unit ? PLACEHOLDER[kind] : 'Click in the text first'}
+                placeholder={unit ? PLACEHOLDER[kind] : say('clickInTheTextFirst')}
               />
-              <button type="button" className="write__iconbtn" aria-label="Add a file as a source" title="Add a file as a source" onClick={() => picker.current?.click()}><Icon d={ICON_PATHS.attach} /></button>
-              {onPickFolder && <button type="button" className="write__iconbtn" aria-label="Use files from a folder on this computer" title="Use files from a folder on this computer" onClick={onPickFolder}><Icon d={ICON_PATHS.folder} /></button>}
-              <input ref={picker} type="file" multiple hidden aria-label="Choose files" onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length > 0) onFiles(files); e.target.value = '' }} />
+              <button type="button" className="write__iconbtn" aria-label={say('addAFileAsA')} title={say('addAFileAsA')} onClick={() => picker.current?.click()}><Icon d={ICON_PATHS.attach} /></button>
+              {onPickFolder && <button type="button" className="write__iconbtn" aria-label={say('useFilesFromAFolder')} title={say('useFilesFromAFolder')} onClick={onPickFolder}><Icon d={ICON_PATHS.folder} /></button>}
+              <input ref={picker} type="file" multiple hidden aria-label={say('chooseFiles')} onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length > 0) onFiles(files); e.target.value = '' }} />
             </div>}
           </div>
         )}

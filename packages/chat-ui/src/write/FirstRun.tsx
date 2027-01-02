@@ -1,3 +1,4 @@
+import { t } from '../messages/write'
 import { useState } from 'react'
 import { ConnectionSettings } from '../shared-ui/ConnectionSettings'
 import { DialogProvider } from '../shared-ui/dialogs'
@@ -16,10 +17,10 @@ export function FirstRun({ onSave, onBack }: { onSave: (c: Connection) => void; 
   // The browser's Back returns to the sample, as the link above the heading does, instead of leaving the page.
   useBackCloses(true, onBack, BACK_VIEW)
   return (
-    <SetupScreen title={appSwitch ? <AppSwitcher current="write" onSelect={appSwitch} /> : 'Write'}>
-      <button type="button" className="write__link write__setupback" onClick={onBack}>← Back to the sample</button>
-      <h2>Connect your AI</h2>
-      <p className="write__muted">Aielia has no account of its own. Add a key from a model provider to write with it; the key stays in this browser.</p>
+    <SetupScreen title={appSwitch ? <AppSwitcher current="write" onSelect={appSwitch} /> : t('write')}>
+      <button type="button" className="write__link write__setupback" onClick={onBack}>{t('backToTheSample')}</button>
+      <h2>{t('connectYourAi')}</h2>
+      <p className="write__muted">{t('aieliaHasNoAccountOf')}</p>
       <DialogProvider><ConnectionSettings value={draft} onSave={onSave} showWeb={false} /></DialogProvider>
     </SetupScreen>
   )

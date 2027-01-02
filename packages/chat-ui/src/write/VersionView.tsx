@@ -1,3 +1,4 @@
+import { t } from '../messages/write'
 import { diffForDisplay, outlineToText, type VersionComparison } from '@buildaharness/aielia'
 
 export interface Viewing {
@@ -16,16 +17,16 @@ interface Props {
 /** An earlier version in the main text window: its text, or what changed between it and the article now. Read only; "Current" in the toggle goes back to the article. */
 export function VersionView({ viewing, statusLabel, onRestore }: Props): React.JSX.Element {
   return (
-    <div className="write__versionview" aria-label="Version detail">
+    <div className="write__versionview" aria-label={t('versionDetail')}>
       <p className="write__muted">
-        {viewing.mode === 'view' ? 'An earlier version, read only.' : viewing.diff && viewing.diff.changedLines === 0 ? 'The text is the same as now.' : `${viewing.diff?.changedLines ?? 0} changed lines. Red was in that version and is gone, green is in the article now.`}{' '}
-        <button type="button" className="write__link" onClick={() => onRestore(viewing.index)}>Restore this version</button>
+        {viewing.mode === 'view' ? t('anEarlierVersionReadOnly') : viewing.diff && viewing.diff.changedLines === 0 ? t('theTextIsTheSame') : t('changedLinesRedWasIn', { value: viewing.diff?.changedLines ?? 0 })}{' '}
+        <button type="button" className="write__link" onClick={() => onRestore(viewing.index)}>{t('restoreThisVersion')}</button>
       </p>
       {viewing.mode === 'view' ? (
-        viewing.markdown.trim() ? <pre className="write__pre">{viewing.markdown}</pre> : <p className="write__muted">That version has no text. It was saved before anything was written.</p>
+        viewing.markdown.trim() ? <pre className="write__pre">{viewing.markdown}</pre> : <p className="write__muted">{t('thatVersionHasNoText')}</p>
       ) : (
         <>
-          {viewing.diff?.changedLines !== 0 && <div className="write__pre write__diff" role="group" aria-label="Changes">
+          {viewing.diff?.changedLines !== 0 && <div className="write__pre write__diff" role="group" aria-label={t('changes')}>
             {diffForDisplay(viewing.diff?.text ?? []).map((l, i) => (
               <div key={i} className={`write__diffline write__diffline--${l.type}`}>
                 {l.type === 'change'
@@ -34,8 +35,8 @@ export function VersionView({ viewing, statusLabel, onRestore }: Props): React.J
               </div>
             ))}
           </div>}
-          {(viewing.diff?.claims.length ?? 0) > 0 && <ul className="write__rows">{viewing.diff?.claims.map((c) => <li key={c.quote}><div className="write__rowmain">{c.quote}<div className="write__reason">{statusLabel[c.from] ?? 'not in the article'} → {statusLabel[c.to] ?? 'not in the article'}</div></div></li>)}</ul>}
-          {(viewing.diff?.sources.length ?? 0) > 0 && <ul className="write__rows">{viewing.diff?.sources.map((x) => <li key={x.id}><div className="write__rowmain">Source {x.address ?? x.id}: {x.change}</div></li>)}</ul>}
+          {(viewing.diff?.claims.length ?? 0) > 0 && <ul className="write__rows">{viewing.diff?.claims.map((c) => <li key={c.quote}><div className="write__rowmain">{c.quote}<div className="write__reason">{statusLabel[c.from] ?? t('notInArticle')} → {statusLabel[c.to] ?? t('notInArticle')}</div></div></li>)}</ul>}
+          {(viewing.diff?.sources.length ?? 0) > 0 && <ul className="write__rows">{viewing.diff?.sources.map((x) => <li key={x.id}><div className="write__rowmain">{t('source')}{' '}{x.address ?? x.id}: {x.change}</div></li>)}</ul>}
         </>
       )}
     </div>
@@ -46,12 +47,12 @@ export function VersionView({ viewing, statusLabel, onRestore }: Props): React.J
 export function VersionOutline({ viewing, onRestore }: { viewing: Viewing; onRestore(index: number): void }): React.JSX.Element {
   const text = outlineToText(viewing.markdown)
   return (
-    <div className="write__versionview" aria-label="Version outline">
+    <div className="write__versionview" aria-label={t('versionOutline')}>
       <p className="write__muted">
-        The outline of an earlier version, read only.{' '}
-        <button type="button" className="write__link" onClick={() => onRestore(viewing.index)}>Restore this version</button>
+        {t('theOutlineOfAnEarlier')}{' '}
+        <button type="button" className="write__link" onClick={() => onRestore(viewing.index)}>{t('restoreThisVersion')}</button>
       </p>
-      {text ? <pre className="write__pre">{text}</pre> : <p className="write__muted">That version has no headings.</p>}
+      {text ? <pre className="write__pre">{text}</pre> : <p className="write__muted">{t('thatVersionHasNoHeadings')}</p>}
     </div>
   )
 }

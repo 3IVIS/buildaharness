@@ -1,3 +1,4 @@
+import { t as say } from '../messages/write'
 import type { ChangeSummary } from '@buildaharness/aielia'
 import { EditableText } from '../shared-ui/EditableText'
 import { Hint } from '../shared-ui/Hint'
@@ -31,41 +32,41 @@ export { describeChange }
 export function HistoryPanel({ articleId, versions, working, busy, onSave, onView, onCompare, onRestore, onRename }: Props): React.JSX.Element {
   return (
     <>
-      <h2 className="write__panehead">History</h2>
-      <ul className="write__legend" aria-label="What the icons do">
-        <li aria-hidden="true">Icons:</li>
-        <li><Icon d={ICON_PATHS.view} /> View the text</li>
-        <li><Icon d={ICON_PATHS.compare} /> Compare with now</li>
-        <li><Icon d={ICON_PATHS.restore} /> Restore</li>
+      <h2 className="write__panehead">{say('history')}</h2>
+      <ul className="write__legend" aria-label={say('whatTheIconsDo')}>
+        <li aria-hidden="true">{say('icons')}</li>
+        <li><Icon d={ICON_PATHS.view} />{' '}{say('viewTheText')}</li>
+        <li><Icon d={ICON_PATHS.compare} />{' '}{say('compareWithNow')}</li>
+        <li><Icon d={ICON_PATHS.restore} />{' '}{say('restore')}</li>
       </ul>
       <div className="write__working">
         <div>
-          <strong>Now</strong>
-          <div className="write__hchange">{working && !working.first ? `${describeChange(working)} since the last version` : 'Nothing saved yet'}</div>
+          <strong>{say('now')}</strong>
+          <div className="write__hchange">{working && !working.first ? say('sinceTheLastVersion', { value: describeChange(working) }) : say('nothingSavedYet')}</div>
         </div>
-        <button type="button" onClick={onSave} disabled={busy}><Icon d={ICON_PATHS.save} /> Save version</button>
+        <button type="button" onClick={onSave} disabled={busy}><Icon d={ICON_PATHS.save} />{' '}{say('saveVersion')}</button>
       </div>
       <ul className="write__history">
         {versions.map((v) => (
           <li key={v.index}>
-            <span className="write__hkind" title={v.kind === 'published' ? 'Published (frozen)' : 'Saved'}><Icon d={v.kind === 'published' ? ICON_PATHS.published : ICON_PATHS.saved} /></span>
+            <span className="write__hkind" title={v.kind === 'published' ? say('publishedFrozen') : say('saved')}><Icon d={v.kind === 'published' ? ICON_PATHS.published : ICON_PATHS.saved} /></span>
             <div className="write__hmain">
               <div className="write__hline">
                 <time dateTime={v.at}>{formatWhen(v.at)}</time>
-                {v.kind === 'published' && <span className="write__badge">published</span>}
+                {v.kind === 'published' && <span className="write__badge">{say('published')}</span>}
                 <span className="write__hchange">{describeChange(v.change)}</span>
               </div>
-              {v.label && <div className="write__hname"><EditableText draftKey={articleId ? `write:${articleId}:version:${v.index}` : undefined} label="Version name" value={v.label} onSave={(t) => onRename(v.index, t)} /></div>}
+              {v.label && <div className="write__hname"><EditableText draftKey={articleId ? `write:${articleId}:version:${v.index}` : undefined} label={say('versionName')} value={v.label} onSave={(t) => onRename(v.index, t)} /></div>}
             </div>
             <div className="write__hactions">
-              <IconButton label="View" icon="view" onClick={() => onView(v.index)} />
-              <IconButton label="Compare with now" icon="compare" onClick={() => onCompare(v.index)} />
-              <IconButton label="Restore" icon="restore" onClick={() => onRestore(v.index)} />
+              <IconButton label={say('view')} icon="view" onClick={() => onView(v.index)} />
+              <IconButton label={say('compareWithNow')} icon="compare" onClick={() => onCompare(v.index)} />
+              <IconButton label={say('restore')} icon="restore" onClick={() => onRestore(v.index)} />
             </div>
           </li>
         ))}
       </ul>
-      {versions.length === 0 && <p className="write__muted">No saved versions yet.<Hint text="A version is saved before a large change or a suggestion you accept, and when you press Save version." /></p>}
+      {versions.length === 0 && <p className="write__muted">{say('noSavedVersionsYet')}<Hint text={say('aVersionIsSavedBefore')} /></p>}
     </>
   )
 }

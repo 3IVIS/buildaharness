@@ -1,3 +1,4 @@
+import { t } from '../messages/write'
 import { useState } from 'react'
 import { editedSecret, selectStored } from '../stored-secret'
 import { CLI_DEFAULT_LABEL, type ActivityLog, type WritePermissions } from '@buildaharness/aielia'
@@ -36,34 +37,34 @@ interface Props {
 
 export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoModel, onSave, connection, github, hostName = 'browser', onDeleteAll, busy, activity, activityTick, showPublish = false }: Props): React.JSX.Element {
   const [ghToken, setGhToken] = useState<string>(github?.token ?? '')
-  if (!perms) return <p className="write__muted">Loading…</p>
+  if (!perms) return <p className="write__muted">{t('loading')}</p>
   const save = (next: Partial<WritePermissions>): Promise<void> => onSave({ ...perms, ...next })
   return (
     <div className="write__form">
-      <h2 className="write__panehead">Settings<Hint text="Aielia only changes your text through suggestions you accept. These are the other things it may do on its own." /></h2>
+      <h2 className="write__panehead">{t('settings')}<Hint text={t('aieliaOnlyChangesYourText')} /></h2>
       {connection && <ConnectionSettings value={connection.value} onSave={connection.onSave} onForget={connection.onForget} />}
       {github && (
-        <label>GitHub token<Hint text="Only needed to read a private repository, or to avoid GitHub's request limit. Sent only to GitHub." />
-          <input aria-label="GitHub token" type="password" autoComplete="off" value={ghToken} onFocus={selectStored} onChange={(e) => setGhToken(editedSecret(ghToken, e.target.value))} onBlur={() => { if (ghToken.trim() !== (github.token ?? '')) void github.onSave(ghToken.trim() || undefined) }} />
+        <label>{t('githubToken')}<Hint text={t('onlyNeededToReadA')} />
+          <input aria-label={t('githubToken')} type="password" autoComplete="off" value={ghToken} onFocus={selectStored} onChange={(e) => setGhToken(editedSecret(ghToken, e.target.value))} onBlur={() => { if (ghToken.trim() !== (github.token ?? '')) void github.onSave(ghToken.trim() || undefined) }} />
         </label>
       )}
-      <label><input type="checkbox" checked={perms.captureChat} onChange={(e) => void save({ captureChat: e.target.checked })} /> Remember what I say in chat<Hint text="Reviewer comments, decisions and corrections you mention are kept with the article." /></label>
-      <label><input type="checkbox" checked={perms.recheckBeforePublish} onChange={(e) => void save({ recheckBeforePublish: e.target.checked })} /> {showPublish ? 'Reread web sources when I export or publish' : 'Reread web sources when I export'}<Hint text="Reads your web sources again and tells you which changed. It costs a model call only for a page that changed, and never holds back the file." /></label>
-      <label><input type="checkbox" checked={perms.autoCheck} onChange={(e) => void save({ autoCheck: e.target.checked })} /> Check by itself when I stop typing<Hint text="Looks for claims and checks what an edit affects after each pause. Uses your key." /></label>
-      <label>Model for automatic checks
-        <ModelPicker label="Model for the automatic checks" value={autoModel} suggestions={suggestions} onChange={onAutoModel} placeholder={CLI_DEFAULT_LABEL} />
+      <label><input type="checkbox" checked={perms.captureChat} onChange={(e) => void save({ captureChat: e.target.checked })} />{' '}{t('rememberWhatISayIn')}<Hint text={t('reviewerCommentsDecisionsAndCorrections')} /></label>
+      <label><input type="checkbox" checked={perms.recheckBeforePublish} onChange={(e) => void save({ recheckBeforePublish: e.target.checked })} /> {showPublish ? t('rereadWebSourcesWhenI') : t('rereadWebSourcesWhenI2')}<Hint text={t('readsYourWebSourcesAgain')} /></label>
+      <label><input type="checkbox" checked={perms.autoCheck} onChange={(e) => void save({ autoCheck: e.target.checked })} />{' '}{t('checkByItselfWhenI')}<Hint text={t('looksForClaimsAndChecks')} /></label>
+      <label>{t('modelForAutomaticChecks')}
+        <ModelPicker label={t('modelForTheAutomaticChecks')} value={autoModel} suggestions={suggestions} onChange={onAutoModel} placeholder={CLI_DEFAULT_LABEL} />
       </label>
       {activity && (
         <ActivityFold activity={activity} tick={activityTick} app="Write"
-          hint="Kept only on this device: the kind of each job, how it ended, how long it took and what it cost. Never your words or article names. Nothing is sent anywhere." />
+          hint={t('keptOnlyOnThisDevice')} />
       )}
-      {autoModel === chatModel && <p className="write__warn">Same model as the chat<Hint text="A different, smaller model gives you a second opinion and costs less." /></p>}
-      <SpendCapField label={<>Spending cap, US$<Hint text="Stops using your key after this much. Leave blank for no limit." /></>} app="write" ready={!!perms} capUsd={perms.spendCapUsd} onCap={(spendCapUsd) => save({ spendCapUsd })} />
+      {autoModel === chatModel && <p className="write__warn">{t('sameModelAsTheChat')}<Hint text={t('aDifferentSmallerModelGives')} /></p>}
+      <SpendCapField label={<>{t('spendingCapUs')}<Hint text={t('stopsUsingYourKeyAfter')} /></>} app="write" ready={!!perms} capUsd={perms.spendCapUsd} onCap={(spendCapUsd) => save({ spendCapUsd })} />
       <ProxyNotice bare />
       {onDeleteAll && (
         <div className="write__danger">
-          <DeleteAll label="Delete all my data" question="Delete everything stored in this page? Every article with its versions, comments and sources, the chat, your settings, the keys and tokens saved for Write and the spending record are removed. This cannot be undone. Export an article first if you want to keep it." busy={busy} onDeleteAll={onDeleteAll} />
-          <p className="write__muted">Removes every article with its versions, comments and sources, the chat, your settings, {connection ? 'the keys and tokens saved for Write' : 'the GitHub token'} and the spending record from this {hostName}.{connection ? '' : ' The app’s own AI key stays.'}</p>
+          <DeleteAll label={t('deleteAllMyData')} question={t('deleteEverythingStoredInThis')} busy={busy} onDeleteAll={onDeleteAll} />
+          <p className="write__muted">{t('removesEveryArticleWithIts')}{' '}{connection ? t('keysForWrite') : 'the GitHub token'}{' '}{t('andTheSpendingRecordFrom', { hostName })}{connection ? '' : t('theAppsOwnAiKey')}</p>
         </div>
       )}
     </div>
