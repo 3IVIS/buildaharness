@@ -300,14 +300,32 @@ export function formatMemoryStatus(status: MemoryStatusView): string {
   return lines.join('\n')
 }
 
+const healthEnglish = {
+  pendingFlagged: 'memory pending: {count} ({flagged} flagged)',
+  pendingCount: 'memory pending: {count}',
+  consolidatedThrough: 'memory last consolidation: through audit #{seq}',
+  neverConsolidated: 'memory last consolidation: never',
+  auditEntries: '{count} entries',
+  off: 'off',
+  store: 'memory store: {facts} facts, {used}/{budget} chars',
+  overBudget: 'over budget: some facts are not shown each turn; consolidate or forget some',
+  reviewFlagged: 'review flagged items with /memory',
+  auditWritesOff: 'memory audit log: {audit}, writes OFF, mode {mode}',
+  auditWritesOn: 'memory audit log: {audit}, writes on, mode {mode}',
+}
+const s = messages('runtime.memory-health', healthEnglish)
+
 /** `/doctor` entries for memory (CLI via doctor-checks.ts, chat-ui directly — same pure function on both surfaces). */
 export function memoryStatusChecks(status: MemoryStatusView): DoctorCheck[] {
   const overBudget = status.budgetedRender && status.storeChars > status.budgetChars
+  const pendingLine = status.flaggedPending > 0 ? s('pendingFlagged', { count: status.pending, flagged: status.flaggedPending }) : s('pendingCount', { count: status.pending })
+  const consolidated = status.lastConsolidatedSeq !== undefined ? s('consolidatedThrough', { seq: String(status.lastConsolidatedSeq) }) : s('neverConsolidated')
+  const audit = status.auditEnabled ? s('auditEntries', { count: status.auditEntries }) : s('off')
   return [
-    { label: `memory store: ${status.liveFacts} facts, ${status.storeChars}/${status.budgetChars} chars`, ok: !overBudget, detail: overBudget ? 'over budget: some facts are not shown each turn; consolidate or forget some' : undefined },
-    { label: `memory pending: ${status.pending}${status.flaggedPending > 0 ? ` (${status.flaggedPending} flagged)` : ''}`, ok: status.flaggedPending === 0, detail: status.flaggedPending > 0 ? 'review flagged items with /memory' : undefined },
-    { label: `memory last consolidation: ${status.lastConsolidatedSeq !== undefined ? `through audit #${status.lastConsolidatedSeq}` : 'never'}`, ok: true },
-    { label: `memory audit log: ${status.auditEnabled ? `${status.auditEntries} entries` : 'off'}, writes ${status.off ? 'OFF' : 'on'}, mode ${status.mode}`, ok: true },
+    { label: s('store', { facts: status.liveFacts, used: String(status.storeChars), budget: String(status.budgetChars) }), ok: !overBudget, detail: overBudget ? s('overBudget') : undefined },
+    { label: pendingLine, ok: status.flaggedPending === 0, detail: status.flaggedPending > 0 ? s('reviewFlagged') : undefined },
+    { label: consolidated, ok: true },
+    { label: status.off ? s('auditWritesOff', { audit, mode: status.mode }) : s('auditWritesOn', { audit, mode: status.mode }), ok: true },
   ]
 }
 

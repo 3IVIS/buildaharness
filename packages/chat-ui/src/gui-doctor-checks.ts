@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { checkDirectoryWritable, type FsBackend } from '@buildaharness/runtime'
 import type { DoctorCheck } from '@buildaharness/aielia'
+import { t } from './messages/doctor'
 
 /**
  * Browser/desktop equivalents of aielia's doctor-checks.ts (CLI-only, Node-only —
@@ -19,7 +20,7 @@ const DOCTOR_CHECK_TIMEOUT_MS = 3000
  * see the internal plan's W5 section.
  */
 export async function checkWebSearchReachable(proxyUrl: string, authToken: string): Promise<DoctorCheck> {
-  const label = `web search via proxy (${proxyUrl}/web/search)`
+  const label = t('webSearch', { address: `${proxyUrl}/web/search` })
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), DOCTOR_CHECK_TIMEOUT_MS)
   try {
@@ -31,10 +32,10 @@ export async function checkWebSearchReachable(proxyUrl: string, authToken: strin
     })
     const body = (await res.json().catch(() => undefined)) as { results?: unknown[]; error?: string } | undefined
     if (!res.ok) return { label, ok: false, detail: body?.error ?? `HTTP ${res.status}` }
-    return Array.isArray(body?.results) ? { label, ok: true } : { label, ok: false, detail: 'unexpected response body' }
+    return Array.isArray(body?.results) ? { label, ok: true } : { label, ok: false, detail: t('unexpectedBody') }
   } catch (err) {
     const timedOut = err instanceof Error && err.name === 'AbortError'
-    return { label, ok: false, detail: timedOut ? 'timed out' : err instanceof Error ? err.message : String(err) }
+    return { label, ok: false, detail: timedOut ? t('timedOut') : err instanceof Error ? err.message : String(err) }
   } finally {
     clearTimeout(timeout)
   }
@@ -42,10 +43,10 @@ export async function checkWebSearchReachable(proxyUrl: string, authToken: strin
 
 /** Desktop-only: invokes the check_claude_available Tauri command (src-tauri/src/lib.rs), the GUI equivalent of the CLI's `claude --version` check. */
 export async function checkClaudeAvailable(): Promise<DoctorCheck> {
-  const label = 'claude binary (desktop)'
+  const label = t('claudeBinary')
   try {
     const available = await invoke<boolean>('check_claude_available')
-    return available ? { label, ok: true } : { label, ok: false, detail: 'not found' }
+    return available ? { label, ok: true } : { label, ok: false, detail: t('notFound') }
   } catch (err) {
     return { label, ok: false, detail: err instanceof Error ? err.message : String(err) }
   }
@@ -53,8 +54,7 @@ export async function checkClaudeAvailable(): Promise<DoctorCheck> {
 
 /** Desktop-only: confirms a workspace root actually resolved (a persisted pick, or the dev fallback) — parity with the CLI's checkWorkspaceRoot, without a redundant Tauri round-trip when the caller already has the resolved path. */
 export function checkWorkspaceConfigured(workspaceRoot: string | undefined): DoctorCheck {
-  const label = 'workspace root'
-  return workspaceRoot ? { label: `${label} (${workspaceRoot})`, ok: true } : { label, ok: false, detail: 'not resolved' }
+  return workspaceRoot ? { label: t('workspaceRootAt', { path: workspaceRoot }), ok: true } : { label: t('workspaceRoot'), ok: false, detail: t('notResolved') }
 }
 
 /**
@@ -65,5 +65,5 @@ export function checkWorkspaceConfigured(workspaceRoot: string | undefined): Doc
  * probe would always report a false "forbidden path" failure regardless of real writability.
  */
 export function checkDataDirWritable(backend: FsBackend, dataDir: string): Promise<DoctorCheck> {
-  return checkDirectoryWritable(`data dir writable (${dataDir})`, backend, dataDir, (dir, name) => `${dir}/${name}`, 'doctor-check.tmp')
+  return checkDirectoryWritable(t('dataDir', { path: dataDir }), backend, dataDir, (dir, name) => `${dir}/${name}`, 'doctor-check.tmp')
 }
