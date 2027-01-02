@@ -1,4 +1,5 @@
 import { recordOpsTable } from './_article-ops-generated.js'
+import { messages } from '@buildaharness/runtime/i18n'
 import { summarizeSectionChange, type SectionChange } from '@buildaharness/runtime'
 import type { ILLMClient, TokenUsage, WordComment } from '@buildaharness/runtime'
 import { TurnAbortedError, stoppableLlmClient } from '@buildaharness/runtime'
@@ -78,6 +79,51 @@ export interface ArticleServiceOptions {
 }
 
 /** The label of the version that keeps what was stored when typed text took the place of the same words. */
+const english = {
+  changedTyping: 'Changed while you were typing',
+  beforeLarge: 'Before a large change',
+  noSource: 'No source {id}.',
+  notReadable: 'Only a web link or a link to a repository file can be read.',
+  proxyPaste: 'This browser cannot read web pages on its own. Set a page proxy in Settings, or paste the passage instead.',
+  noPageText: 'The page had no text.',
+  importedFrom: 'The page this article was imported from.',
+  badAddress: 'Type a web address that starts with http:// or https://.',
+  proxyNewArticle: 'This browser cannot read web pages on its own. Set a page proxy in Settings, or paste the text into a new article.',
+  couldNotReadPage: 'The page could not be read: {reason}',
+  onlyTextFiles: 'Only text, markdown, MDX, HTML, Word and code files can be opened to edit. Add it as a source instead.',
+  noFileText: 'The file had no text.',
+  linesOnly: 'Lines can be kept only from a file or a page.',
+  proxyLines: 'This browser cannot read web pages on its own, so the lines cannot be taken again. A page proxy in Settings makes it work.',
+  dropAgain: 'Drop the file again to change which lines are kept.',
+  linesNotThere: 'Those lines are not in the text.',
+  noClaim: 'No claim {id}.',
+  noSearch: 'Web search is not set up here.',
+  onlyWeb: 'Only a web address can be used.',
+  foundBySearch: 'Found by a search for this claim.',
+  noRepository: 'No repository is attached to this article.',
+  noTextToRevise: 'There is no text there to revise.',
+  beforeChatEdit: 'Before a chat edit: {label}',
+  beforeChatRewrite: 'Before a chat rewrite: {label}',
+  beforeChatDraft: 'Before a chat draft: {label}',
+  beforeChatOutline: 'Before a chat edit of the outline: {label}',
+  beforeSuggestion: 'Before accepting a suggested change',
+  beforeSuggestions: 'Before accepting suggested changes',
+  noSection: 'No section {id}.',
+  openingNoHeading: 'The opening has no heading to rename.',
+  emptyHeading: 'A heading cannot be empty.',
+  suggestionsFailed: 'The suggestions could not be made. Nothing was changed.',
+  noComments: 'No comments to act on.',
+  commentsNotEditable: 'None of these comments can be addressed by editing the text.',
+  nothingToFix: 'Nothing to fix.',
+  noSafeChange: 'I found no safe way to change these without a source.',
+  nothingToReview: 'Nothing to review.',
+  sectionsFine: 'These sections look fine as they are.',
+  noProfile: 'No profile {id}.',
+  beforeRestoreVersion: 'Before restoring an earlier version',
+  noReason: 'No reason given.',
+}
+const t = messages('aielia.article-service', english)
+
 export const CHANGED_WHILE_TYPING = 'Changed while you were typing'
 
 export interface UpdateOutcome {
@@ -252,7 +298,7 @@ export class ArticleService {
         return { ...meta, claims: followed.records, links: dropLinksTo(meta.links, followed.gone) }
       },
       // A rewrite is a natural point to be able to go back to: keep the text as it was.
-      snapshotsFor: (b, md) => (isLargeChange(b.markdown, md) ? addSnapshot(b.snapshots, createSnapshot('checkpoint', b.markdown, b.meta, this.now(), 'Before a large change')) : b.snapshots),
+      snapshotsFor: (b, md) => (isLargeChange(b.markdown, md) ? addSnapshot(b.snapshots, createSnapshot('checkpoint', b.markdown, b.meta, this.now(), t('beforeLarge'))) : b.snapshots),
       build: (b, md, meta, snapshots) => ({ ...b, markdown: md, meta, snapshots }),
       save: (bundle) => this.store.save(id, bundle),
       startOutcome: (bundle, changedSectionIds, removedSections) => ({ bundle, changedSectionIds, removedSections, autoChecks: [] }),
@@ -305,7 +351,7 @@ export class ArticleService {
   async readSource(id: string, sourceId: string, modelOverride?: string): Promise<{ status: 'read' | 'unchanged' | 'changed' | 'unreachable' | 'unavailable' | 'not_a_link'; impacts: SourceImpact[]; reason?: string }> {
     const b = await this.get(id)
     const src = b.meta.sources.find((x) => x.id === sourceId)
-    if (!src) return { status: 'not_a_link', impacts: [], reason: `No source ${sourceId}.` }
+    if (!src) return { status: 'not_a_link', impacts: [], reason: t('noSource', { id: sourceId }) }
     const got = await fetchSourceText(src, {
       fetchWeb: this.opts.fetchWeb,
       isReadable: isReadableLink,
@@ -313,7 +359,7 @@ export class ArticleService {
       // A web page comes back as its HTML; the passage is the readable text of it, not the markup (a code file is kept exactly as it is).
       toReadable: (raw, s) => (s.kind === 'web' && looksLikeHtml(raw) ? pageToArticle(raw.slice(0, MAX_PAGE_HTML_CHARS), s.address as string).markdown : raw),
       maxChars: MAX_SOURCE_CHARS,
-      messages: { notReadable: 'Only a web link or a link to a repository file can be read.', unavailable: 'This browser cannot read web pages on its own. Set a page proxy in Settings, or paste the passage instead.', noText: 'The page had no text.' },
+      messages: { notReadable: t('notReadable'), unavailable: t('proxyPaste'), noText: t('noPageText') },
     })
     if (got.status === 'unreachable') await this.saveSource(id, b, applyRecheck(src, { unreachable: true }, this.now()))
     if (got.status !== 'text') return { status: got.status, impacts: [], reason: got.reason }
@@ -363,8 +409,8 @@ export class ArticleService {
       maxTitleChars: 120,
       maxPassageChars: MAX_SOURCE_CHARS,
       create: (title, markdown) => this.create(title, markdown),
-      addSource: (id, source) => this.addSource(id, { kind: 'web', ...source, note: 'The page this article was imported from.' }),
-      words: { badAddress: 'Type a web address that starts with http:// or https://.', noReader: 'This browser cannot read web pages on its own. Set a page proxy in Settings, or paste the text into a new article.', couldNotRead: (m) => `The page could not be read: ${m}`, noText: 'The page had no text.' },
+      addSource: (id, source) => this.addSource(id, { kind: 'web', ...source, note: t('importedFrom') }),
+      words: { badAddress: t('badAddress'), noReader: t('proxyNewArticle'), couldNotRead: (m) => t('couldNotReadPage', { reason: m }), noText: t('noPageText') },
     })
   }
 
@@ -377,7 +423,7 @@ export class ArticleService {
       maxTextChars: MAX_SOURCE_CHARS * 4,
       maxTitleChars: 120,
       create: (title, markdown) => this.create(title, markdown),
-      words: { unsupported: 'Only text, markdown, MDX, HTML, Word and code files can be opened to edit. Add it as a source instead.', noText: 'The file had no text.' },
+      words: { unsupported: t('onlyTextFiles'), noText: t('noFileText') },
     })
   }
 
@@ -416,7 +462,7 @@ export class ArticleService {
     void modelOverride
     const b = await this.get(id)
     const src = b.meta.sources.find((x) => x.id === sourceId)
-    if (!src) return { ok: false, reason: `No source ${sourceId}.` }
+    if (!src) return { ok: false, reason: t('noSource', { id: sourceId }) }
     return keepSourceLines<Source, LineRange>(src, range, {
       kinds: ['code', 'upload', 'web'],
       isReadable: isReadableLink,
@@ -425,7 +471,7 @@ export class ArticleService {
       maxChars: MAX_SOURCE_CHARS,
       slice: sliceLines,
       take: (next, passage) => this.saveSource(id, b, acceptNewPassage(next, passage, this.now())),
-      words: { wrongKind: 'Lines can be kept only from a file or a page.', noReader: 'This browser cannot read web pages on its own, so the lines cannot be taken again. A page proxy in Settings makes it work.', dropAgain: 'Drop the file again to change which lines are kept.', notInText: 'Those lines are not in the text.' },
+      words: { wrongKind: t('linesOnly'), noReader: t('proxyLines'), dropAgain: t('dropAgain'), notInText: t('linesNotThere') },
     })
   }
 
@@ -440,15 +486,15 @@ export class ArticleService {
       queryFor: searchQueryFor,
       have: new Set(b.meta.sources.map((s) => s.address).filter(Boolean)),
       usable: (results, have) => usableSearchResults(results as SourceCandidate[], have as ReadonlySet<string | undefined>),
-      words: { noClaim: (cid) => `No claim ${cid}.`, noSearch: 'Web search is not set up here.' },
+      words: { noClaim: (cid) => t('noClaim', { id: cid }), noSearch: t('noSearch') },
     })
   }
 
   /** The writer picks a found page: it is stored as a web source, read, and tied to the claim by a link the writer drew. A model checks it only when asked. */
   async useSourceCandidate(id: string, claimId: string, url: string): Promise<{ ok: boolean; reason?: string; read: 'read' | 'unreachable' | 'unavailable' | 'not_a_link' | 'unchanged' | 'changed' }> {
-    if (!isHttpAddress(url)) return { ok: false, reason: 'Only a web address can be used.', read: 'not_a_link' }
+    if (!isHttpAddress(url)) return { ok: false, reason: t('onlyWeb'), read: 'not_a_link' }
     const b = await this.get(id)
-    if (!b.meta.claims.some((c) => c.id === claimId)) return { ok: false, reason: `No claim ${claimId}.`, read: 'not_a_link' }
+    if (!b.meta.claims.some((c) => c.id === claimId)) return { ok: false, reason: t('noClaim', { id: claimId }), read: 'not_a_link' }
     const existing = b.meta.sources.find((s) => s.address === url)
     const sourceId = existing?.id ?? (await this.addSource(id, { kind: 'web', address: url }))
     const read = await this.readSource(id, sourceId)
@@ -533,7 +579,7 @@ export class ArticleService {
       canSearch: () => !!this.opts.searchWeb && !!this.opts.fetchWeb,
       setLookup: this.setLookup,
       findCandidates: (aid, cid) => this.findSourceCandidates(aid, cid),
-      addWebSource: (aid, url) => this.addSource(aid, { kind: 'web', address: url, note: 'Found by a search for this claim.' }),
+      addWebSource: (aid, url) => this.addSource(aid, { kind: 'web', address: url, note: t('foundBySearch') }),
       readSource: async (aid, sid) => (await this.readSource(aid, sid)).status,
       attachProposed: this.attachProposed,
       dropFound: this.dropFoundSources,
@@ -542,7 +588,7 @@ export class ArticleService {
         if (check.status !== 'checked') return { checked: false, reason: check.status === 'not_checked' ? check.reason : undefined }
         return { checked: true, verdict: check.verdict, reason: check.reason }
       },
-    }), { noClaim: (cid) => `No claim ${cid}.`, noRepository: 'No repository is attached to this article.' })
+    }), { noClaim: (cid) => t('noClaim', { id: cid }), noRepository: t('noRepository') })
   }
 
   /** The assistant turns the writer\'s instruction into suggestions; nothing is applied until the writer accepts. */
@@ -561,7 +607,7 @@ export class ArticleService {
   async reviseText(id: string, range: TextRange, instruction: string, modelOverride?: string): Promise<EditSuggestResult | { status: 'failed'; reason: string }> {
     const b = await this.get(id)
     const unit = textUnitAt(b.markdown, range.start, range.end)
-    if (!unit) return { status: 'failed', reason: 'There is no text there to revise.' }
+    if (!unit) return { status: 'failed', reason: t('noTextToRevise') }
     return this.suggest(id, instruction, modelOverride, { focus: { start: unit.start, end: unit.end } })
   }
 
@@ -570,7 +616,7 @@ export class ArticleService {
    * the edit is made, and only the changes this request produced are applied (suggestions waiting from before stay as they are).
    */
   async editFromChat(id: string, instruction: string, modelOverride?: string, signal?: AbortSignal, onStage?: ChatStageListener, history?: readonly ChatTurn[]): Promise<ChatEditResult> {
-    const savedAs = `Before a chat edit: ${clipLabel(instruction)}`
+    const savedAs = t('beforeChatEdit', { label: clipLabel(instruction) })
     return runChatEdit<EditSuggestResult, ChatEditResult>(savedAs, {
       saveVersion: (label) => this.saveVersion(id, label),
       onStage,
@@ -595,7 +641,7 @@ export class ArticleService {
    * With `rewrite`, the model is given the current text and reworks all of it as the instruction says (a change too wide for edits that quote text).
    */
   async draftFromChat(id: string, instruction: string, modelOverride?: string, nameIt = false, signal?: AbortSignal, onText?: (markdownSoFar: string) => void, onStage?: ChatStageListener, rewrite = false, history?: readonly ChatTurn[]): Promise<{ status: 'drafted' | 'failed'; savedAs: string; name?: string; reason?: string; change?: SectionChange }> {
-    const savedAs = `Before a chat ${rewrite ? 'rewrite' : 'draft'}: ${clipLabel(instruction)}`
+    const savedAs = t(rewrite ? 'beforeChatRewrite' : 'beforeChatDraft', { label: clipLabel(instruction) })
     type Asked = { b: ArticleBundle; r: Awaited<ReturnType<typeof draftArticle>> }
     return runChatEdit<Asked, Awaited<ReturnType<ArticleService['draftFromChat']>>>(savedAs, {
       saveVersion: (label) => this.saveVersion(id, label),
@@ -618,7 +664,7 @@ export class ArticleService {
 
   /** The same for the outline: saved first, then the headings are reworked (reworded, added, removed, moved) and each section's text follows its heading. */
   async editOutlineFromChat(id: string, instruction: string, modelOverride?: string, signal?: AbortSignal, onStage?: ChatStageListener, history?: readonly ChatTurn[]): Promise<OutlineEditResult> {
-    const savedAs = `Before a chat edit of the outline: ${clipLabel(instruction)}`
+    const savedAs = t('beforeChatOutline', { label: clipLabel(instruction) })
     type Asked = { b: ArticleBundle; before: string; r: Awaited<ReturnType<typeof editOutline>> }
     return runChatEdit<Asked, OutlineEditResult>(savedAs, {
       saveVersion: (label) => this.saveVersion(id, label),
@@ -646,7 +692,7 @@ export class ArticleService {
     const b = await this.get(id)
     const r = acceptSuggestion(b.meta, b.markdown, suggestionId, edited)
     if (!r.ok) return r
-    const snapshots = addSnapshot(b.snapshots, createSnapshot('checkpoint', b.markdown, b.meta, this.now(), 'Before accepting a suggested change'))
+    const snapshots = addSnapshot(b.snapshots, createSnapshot('checkpoint', b.markdown, b.meta, this.now(), t('beforeSuggestion')))
     await this.store.save(id, { ...b, meta: r.meta, snapshots })
     return { ok: true, outcome: await this.updateText(id, r.markdown, options) }
   }
@@ -715,9 +761,9 @@ export class ArticleService {
   async renameSection(id: string, sectionId: string, heading: string): Promise<{ ok: true } | { ok: false; reason: string }> {
     const b = await this.get(id)
     const sec = b.meta.sections.find((x) => x.id === sectionId)
-    if (!sec) return { ok: false, reason: `No section ${sectionId}.` }
+    if (!sec) return { ok: false, reason: t('noSection', { id: sectionId }) }
     const renamed = renameSectionHeading(b.markdown, sec, heading)
-    if (!renamed.ok) return { ok: false, reason: renamed.code === 'opening' ? 'The opening has no heading to rename.' : 'A heading cannot be empty.' }
+    if (!renamed.ok) return { ok: false, reason: renamed.code === 'opening' ? t('openingNoHeading') : t('emptyHeading') }
     await this.updateText(id, renamed.markdown, { analyze: false })
     return { ok: true }
   }
@@ -729,7 +775,7 @@ export class ArticleService {
     const b = await this.get(id)
     const pending = b.meta.suggestions.filter((x) => x.state === 'pending')
     if (pending.length === 0) return { accepted: 0, skipped: 0 }
-    const snapshots = addSnapshot(b.snapshots, createSnapshot('checkpoint', b.markdown, b.meta, this.now(), 'Before accepting suggested changes'))
+    const snapshots = addSnapshot(b.snapshots, createSnapshot('checkpoint', b.markdown, b.meta, this.now(), t('beforeSuggestions')))
     const r = acceptFromEnd(b.meta, b.markdown, pending, (m, text, sid) => acceptSuggestion(m, text, sid))
     const { record: meta, text: md, skipped } = r
     const accepted = r.accepted.length
@@ -757,7 +803,7 @@ export class ArticleService {
         return r.status === 'checked' ? r.meta : undefined
       },
       checkModel: (model) => model ?? this.checker(),
-      failed: 'The suggestions could not be made. Nothing was changed.',
+      failed: t('suggestionsFailed'),
     }, b, options.model)
   }
 
@@ -806,29 +852,29 @@ const ISSUE_RULES: IssueRules<IssueCategory, ArticleMeta, any> = {
   comments: {
     kind: 'suggest',
     pick: (m) => m.comments.filter((c) => c.state === 'open' && c.conflictsWith.length === 0),
-    empty: 'No comments to act on.',
+    get empty() { return t('noComments') },
     line: (c) => `- ${c.label ?? c.id}${c.span ? ` (on: "${c.span.quote}")` : ''}: ${c.text}${c.decision ? ` The writer decided: ${c.decision}.` : ''}`,
     instruction: 'Address these open reviewer comments with the smallest edits that do what each asks:\n{lines}',
     refs: (items) => ({ commentIds: items.map((c) => c.id) }),
-    none: 'None of these comments can be addressed by editing the text.',
+    get none() { return t('commentsNotEditable') },
   },
   unsupported: {
     kind: 'suggest',
     pick: (m) => unsupportedClaims(m),
-    empty: 'Nothing to fix.',
+    get empty() { return t('nothingToFix') },
     line: (c) => `- "${c.quote}"`,
     instruction: 'These claims have no source, or the source does not back them. For each, suggest an edit that removes it or qualifies it so the text claims only what can be backed. Do not invent a source, a figure or a fact:\n{lines}',
     refs: () => ({}),
-    none: 'I found no safe way to change these without a source.',
+    get none() { return t('noSafeChange') },
   },
   sections: {
     kind: 'suggest',
     pick: (m) => m.sections.filter((x) => x.review.state === 'needs_review'),
-    empty: 'Nothing to review.',
+    get empty() { return t('nothingToReview') },
     line: (x) => `- ${x.heading || '(opening)'}: ${x.review.reason ?? 'something it depends on changed'}`,
     instruction: 'These sections were flagged because something they depend on changed. Suggest the edits that bring each in line, and change nothing that does not need to change:\n{lines}',
     refs: (items) => ({ sectionIds: items.map((x) => x.id) }),
-    none: 'These sections look fine as they are.',
+    get none() { return t('sectionsFine') },
   },
 }
 
@@ -872,7 +918,7 @@ function articleOps(c: ArticleOpsContext) {
     /** Gives the article a copy of a saved profile (null removes it). A later edit of the saved profile does not change articles that already use it until the writer applies it again. */
     useProfile: async (b: ArticleBundle, profileId: string | null) => {
       const profile = profileId === null ? null : (await loadProfiles(c.store)).find((p) => p.id === profileId)
-      if (profile === undefined) return gives({ ok: false, reason: `No profile ${profileId}.` } as Reason)
+      if (profile === undefined) return gives({ ok: false, reason: t('noProfile', { id: String(profileId) }) } as Reason)
       return saves(withMeta(b, applyProfile(b.meta, profile)), OK)
     },
     /**
@@ -886,7 +932,7 @@ function articleOps(c: ArticleOpsContext) {
         throw new Error('Restoring an earlier version needs your approval first.')
       }
       const r = restoreVersion<Snapshot, ArticleBundle>(b.snapshots, index, {
-        present: createSnapshot('checkpoint', b.markdown, b.meta, now(), 'Before restoring an earlier version'),
+        present: createSnapshot('checkpoint', b.markdown, b.meta, now(), t('beforeRestoreVersion')),
         rules: writeRetention(),
         restore: (snap, _present) => {
           const restored = restoreSnapshot(snap)
@@ -907,7 +953,7 @@ function articleOps(c: ArticleOpsContext) {
     settleClaim: (b: ArticleBundle, claimId: string, verdict: string, reason: string, added: string[], model?: string) => {
       const fingerprints: Record<string, string> = {}
       for (const s of b.meta.sources) if (added.includes(s.id) && s.fingerprint) fingerprints[s.id] = s.fingerprint
-      const claims = b.meta.claims.map((x): Claim => (x.id === claimId ? { ...x, sourceStatus: verdict as Claim['sourceStatus'], needsRecheck: undefined, check: { ranAt: now(), model: opts.modelName ?? model ?? 'model', reason: reason || 'No reason given.', claimText: x.quote, sourceFingerprints: fingerprints } } : x))
+      const claims = b.meta.claims.map((x): Claim => (x.id === claimId ? { ...x, sourceStatus: verdict as Claim['sourceStatus'], needsRecheck: undefined, check: { ranAt: now(), model: opts.modelName ?? model ?? 'model', reason: reason || t('noReason'), claimText: x.quote, sourceFingerprints: fingerprints } } : x))
       return saves(withMeta(b, { ...b.meta, claims }), undefined)
     },
   }
