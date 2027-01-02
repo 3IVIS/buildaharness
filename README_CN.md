@@ -46,7 +46,16 @@
 | 在你没有构建的智能体前面加上审批、花费上限和审计记录 | [`bah gateway`](docs/platform/gateway.md)（英文；`bah` 命令尚未发布，目前从本仓库运行） |
 | 由设计文件生成独立应用，或导出到 LangGraph / CrewAI / MS Agent Framework | [用共享部件构建应用](docs/app-from-parts/README.md)（英文） |
 | 绘制流程并编译到 LangGraph、CrewAI、Mastra 或 MS Agent Framework | [快速入门](docs/getting-started.md)（英文；需要完整服务栈：`docker compose up`） |
+| 给智能体加上能说明每条记忆来源的记忆 | [`@buildaharness/memory`](packages/memory/README.md)（英文；早期版本）：库、MCP 服务器和 REST 服务器 |
 | 使用按这种方式构建的助手 | `npx @buildaharness/aielia`（[Aielia](https://myaielia.com)） |
+
+## 单独使用记忆
+
+[`@buildaharness/memory`](packages/memory/README.md) 可以单独使用：把它加到任何智能体或应用里，无需采用本项目的其他部分。它记录说过和做过的事，说明每条记忆的来源，并按要求遗忘。可以作为库、MCP 服务器或 REST 服务器使用。
+
+```bash
+npm install @buildaharness/memory
+```
 
 ## 使用这些库
 
@@ -87,7 +96,7 @@ console.log(result.status)
 | [`@buildaharness/harness`](packages/harness/README.md) | 11 层控制循环：世界模型、控制状态、验证、恢复 |
 | [`@buildaharness/app-generator`](packages/app-generator/README.md) · [`app-exporter`](packages/app-exporter/README.md) | 由设计文件生成独立的 TypeScript 应用，或 LangGraph / CrewAI / MS Agent Framework 项目 |
 | [`@buildaharness/canvas`](packages/canvas/README.md) | 可嵌入的流程画布 |
-| [`@buildaharness/memory`](packages/memory/README.md) | 智能体记忆：记录说过和做过的事，并从中提炼记忆，支持审批、历史和遗忘。0.2 早期版本 |
+| [`@buildaharness/memory`](packages/memory/README.md) | 智能体记忆：记录说过和做过的事，并从中提炼记忆，支持审批、历史和遗忘。[可单独使用](#单独使用记忆)。0.3 早期版本 |
 | [`@buildaharness/aielia`](packages/aielia/README.md) | 作为库使用的助手 |
 
 每个共享部件的输入、输出和失败行为都列在[部件目录](https://buildaharness.com/parts)中。
