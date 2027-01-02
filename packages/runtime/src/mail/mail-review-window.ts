@@ -3,6 +3,15 @@ import type { SettingsStore } from '../parts/settings-store'
 import type { EmailCache } from './mail-cache'
 import type { EmailProvider } from './provider'
 import { backfillWindow, syncAccount, type SyncOptions, type SyncResult } from './mail-sync'
+import { messages } from '../i18n'
+
+const english = {
+  day: 'day',
+  days: { one: '{count} day', other: '{count} days' },
+  allMessages: 'All messages',
+  lastPeriod: 'Last {period}',
+}
+const t = messages('runtime.mail-window', english)
 
 /**
  * The review window (plans/aielia_email_capabilities_plan.html, C2): how far back Aielia syncs and reviews mail, per account. Kept in the
@@ -20,9 +29,9 @@ export const DEFAULT_REVIEW_WINDOW: ReviewWindow = 30
 export const TASK_DAYS = [1, 7, 30, 90, 365] as const
 export type TaskDays = (typeof TASK_DAYS)[number]
 /** "day" for one, "N days" otherwise, so a sentence never reads "last 1 days". */
-export const daysPhrase = (d: number): string => (d === 1 ? 'day' : `${d} days`)
+export const daysPhrase = (d: number): string => (d === 1 ? t('day') : t('days', { count: d }))
 
-export const reviewWindowLabel = (w: ReviewWindow | 1): string => (w === 'all' ? 'All messages' : `Last ${daysPhrase(w)}`)
+export const reviewWindowLabel = (w: ReviewWindow | 1): string => (w === 'all' ? t('allMessages') : t('lastPeriod', { period: daysPhrase(w) }))
 
 const DAY_MS = 86_400_000
 /** The earliest instant inside the window, as ISO; undefined for `all`. */

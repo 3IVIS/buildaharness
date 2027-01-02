@@ -474,6 +474,7 @@ export * from './email/mail-tools.js'
 export {
   TODO_GROUPS,
   TODO_GROUP_LABEL,
+  todoGroupLabel,
   replyItemId,
   waitingItemId,
   scoreTriage,

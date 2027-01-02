@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 import { ConfirmBar } from './PhoneParts'
 import { RowMenu } from '../shared-ui/RowMenu'
 import { MailIcon } from './mail-ui'
-import { TODO_GROUP_LABEL, type ScoredTodo, type TodoGroup } from '@buildaharness/aielia'
+import { TODO_GROUP_LABEL, todoGroupLabel, type ScoredTodo, type TodoGroup } from '@buildaharness/aielia'
 import { FOLLOW_UP_DAYS } from '@buildaharness/runtime/mail'
 import { folderGroups, reasonFor, type SmartFolderId } from '@buildaharness/aielia'
 import { plainTodoReason } from '@buildaharness/runtime/mail'
@@ -105,7 +105,7 @@ function TodoMenu({ item: i, onMove, onNotUrgent, onFollowUp, onNoReply, onTask,
     <RowMenu label={t('actionsFor', { title: i.title })} title={t('actions')} summary={<MailIcon name="more" />} base="" className="email-todo__menu" bodyClass="email-todo__items" keepOpen walkFields>
         <label>{t('group')}
           <select aria-label={t('move2', { title: i.title })} value={i.group} onChange={(e) => then((x) => onMove?.(x, e.target.value as TodoGroup))(e)}>
-            {(Object.keys(TODO_GROUP_LABEL) as TodoGroup[]).map((k) => <option key={k} value={k}>{TODO_GROUP_LABEL[k]}</option>)}
+            {(Object.keys(TODO_GROUP_LABEL) as TodoGroup[]).map((k) => <option key={k} value={k}>{todoGroupLabel(k)}</option>)}
           </select>
         </label>
         {waiting && onFollowUp && <button type="button" className="email-todo__follow-up" aria-label={t('draftAFollowUp', { title: i.title })} onClick={then(onFollowUp, false)}>{t('draftFollowUp')}</button>}
@@ -120,5 +120,5 @@ function TodoMenu({ item: i, onMove, onNotUrgent, onFollowUp, onNoReply, onTask,
 export function ReasonStrip({ items, threadId }: { items: readonly ScoredTodo[]; threadId?: string }): React.JSX.Element | null {
   const r = threadId ? reasonFor(items, threadId) : undefined
   if (!r) return null
-  return <div className="email-reason" role="note" data-group={r.group}><strong>{TODO_GROUP_LABEL[r.group]}.</strong> {plainTodoReason(r.text)}</div>
+  return <div className="email-reason" role="note" data-group={r.group}><strong>{todoGroupLabel(r.group)}.</strong> {plainTodoReason(r.text)}</div>
 }

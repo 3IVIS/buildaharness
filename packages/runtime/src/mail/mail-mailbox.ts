@@ -16,6 +16,12 @@ import type { MailPrivacy } from './privacy'
 import { createMailboxActions, type MailboxActions } from './mail-change'
 import type { MailChatContext, MailTaskRequest } from './mail-workbench'
 import type { MailProposal } from './mail-chat-proposal'
+import { messages } from '../i18n'
+
+const english = {
+  readOff: 'Aielia is not allowed to read this account’s mail yet, so nothing was sent to the AI. Turn on “Let Aielia read this mail” to ask about it.',
+}
+const t = messages('runtime.mail-mailbox', english)
 
 /** What the chat says for an account whose read switch is off. */
 export const READ_OFF_REPLY = 'Aielia is not allowed to read this account’s mail yet, so nothing was sent to the AI. Turn on “Let Aielia read this mail” to ask about it.'
@@ -121,7 +127,7 @@ export async function assembleMailboxWith<L, E, WB extends { refresh(): Promise<
           const a = await ports.askApp(app, text, context)
           return { reply: a.reply, model: 'app', ...(a.cited.length ? { cited: [...a.cited] } : {}), ...(a.proposal ? { proposal: a.proposal } : {}), ...(a.task ? { task: a.task } : {}) }
         }
-      : async () => ({ reply: options.readOff ? READ_OFF_REPLY : ports.notConnectedReply, model: 'local' }),
+      : async () => ({ reply: options.readOff ? t('readOff') : ports.notConnectedReply, model: 'local' }),
   }
 }
 

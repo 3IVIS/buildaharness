@@ -5,6 +5,18 @@ import { domainOf, folderExcluded, mayReadMessage } from './privacy'
 import { MAIL_UNTRUSTED_PROMPT } from './mail-flags'
 import type { Account, Folder, Message, Thread, Triage } from './model'
 import type { TriageThread } from './mail-triage'
+import { messages } from '../i18n'
+
+const english = {
+  lookedAt: 'Looked at {threads} conversation(s): {placed} of {informative} informative have a suggested folder; {needAction} need you and stay where they are.',
+  nothingMoved: 'Nothing was moved.',
+  unreviewed: '{count} of {threads} could not be reviewed (the AI call failed or gave no answer for them), so they are not included. Run it again to retry just those.',
+  notRead: 'Aielia could not read this one.',
+  noAnswerThis: 'No answer for this one.',
+  modelSilent: 'The model did not answer for this one.',
+  fitsFolder: 'Fits this folder.',
+}
+const t = messages('runtime.mail-filing', english)
 
 /**
  * Filing suggestions: for mail that is only informative (nothing for the user to do), propose which folder it belongs in. Informative is decided in
@@ -130,7 +142,7 @@ const EntrySchema = z.object({ threadId: z.string(), folder: z.unknown().optiona
 
 /** One entry as a decision, checked against the real folders. */
 function decide({ folder, isNew, reason }: z.infer<typeof EntrySchema>, folders: readonly Folder[], excluded: (f: Folder) => boolean = () => false): Decision {
-  const why = typeof reason === 'string' && reason.trim() ? clip(reason.trim(), 160) : 'Fits this folder.'
+  const why = typeof reason === 'string' && reason.trim() ? clip(reason.trim(), 160) : t('fitsFolder')
   if (typeof folder !== 'string' || !folder.trim()) return { folder: undefined, reason: why }
   const existing = folders.find((f) => DESTINATION_KINDS.has(f.kind) && !excluded(f) && f.name.toLowerCase() === folder.trim().toLowerCase())
   if (existing) return { folder: existing, reason: why }
@@ -174,7 +186,7 @@ export async function suggestFiling(
       continue }
     view.informative++
     const text = tr ? render(item, deps, tr) : undefined
-    if (!text) { undecide(item, 'Aielia could not read this one.'); continue }
+    if (!text) { undecide(item, t('notRead')); continue }
     sendable.push({ item, text })
   }
   const hints = folderHints(deps.folders, deps.all, deps.account)
@@ -194,7 +206,7 @@ export async function suggestFiling(
   const place = async (b: Sendable): Promise<void> => {
     const d = (await decisions.get(b.item.thread.id))?.record
     const name = d?.folder?.name ?? d?.newName
-    if (!d || !name) { undecide(b.item, d?.reason ?? 'No answer for this one.'); return }
+    if (!d || !name) { undecide(b.item, d?.reason ?? t('noAnswerThis')); return }
     const key = `${d.folder ? 'f' : 'n'}:${name.toLowerCase()}`
     const g = groups.get(key) ?? { folder: name, ...(d.folder ? { folderId: d.folder.id } : {}), isNew: !d.folder, rows: [] }
     const last = b.item.messages[b.item.messages.length - 1]
@@ -217,7 +229,7 @@ export async function suggestFiling(
       if (batch.answered.length === 0) view.failedCalls++
       placing = placing.then(async () => {
         for (const b of batch.items) {
-          if (batch.failed) undecide(b.item, 'The model did not answer for this one.')
+          if (batch.failed) undecide(b.item, t('modelSilent'))
           else await place(b)
         }
         deps.onProgress?.(p.done, p.total)
@@ -227,7 +239,7 @@ export async function suggestFiling(
   let run = await pass(sendable)
   if (retry.length > 0) {
     retrying = true
-    if (run.status === 'spend_cap') for (const b of retry) undecide(b.item, 'The model did not answer for this one.')
+    if (run.status === 'spend_cap') for (const b of retry) undecide(b.item, t('modelSilent'))
     else {
       await placing
       run = await pass(retry)
@@ -237,7 +249,7 @@ export async function suggestFiling(
   if (run.status === 'spend_cap') {
     view.failedCalls++
     const never = new Set(run.notAsked)
-    for (const b of sendable) if (never.has(b.item.thread.id)) undecide(b.item, 'The model did not answer for this one.')
+    for (const b of sendable) if (never.has(b.item.thread.id)) undecide(b.item, t('modelSilent'))
   }
   view.groups = [...groups.values()].sort((a, b) => Number(a.isNew) - Number(b.isNew) || b.rows.length - a.rows.length)
   return view
@@ -247,11 +259,11 @@ export function filingSummary(v: FilingView): string {
   if (v.note) return v.note
   const placed = v.groups.reduce((n, g) => n + g.rows.length, 0)
   const unreviewed = filingUnreviewedNote(v)
-  return `Looked at ${v.threads} conversation(s): ${placed} of ${v.informative} informative have a suggested folder; ${v.needAction} need you and stay where they are. ${unreviewed ? `${unreviewed} ` : ''}Nothing was moved.`
+  return [t('lookedAt', { threads: v.threads, placed, informative: v.informative, needAction: v.needAction }), ...(unreviewed ? [unreviewed] : []), t('nothingMoved')].join(' ')
 }
 
 /** What is said when some conversations were left out because their review did not come back; empty when all were reviewed. */
 export function filingUnreviewedNote(v: Pick<FilingView, 'notReviewed' | 'threads'>): string {
   const n = v.notReviewed ?? 0
-  return n === 0 ? '' : `${n} of ${v.threads} could not be reviewed (the AI call failed or gave no answer for them), so they are not included. Run it again to retry just those.`
+  return n === 0 ? '' : t('unreviewed', { count: n, threads: v.threads })
 }

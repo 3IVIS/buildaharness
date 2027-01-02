@@ -5,6 +5,19 @@ import { adapterLogStore, createChangeLog, type ChangeEntry, type LogRecord, typ
 import type { EmailCache } from './mail-cache'
 import type { Account, Folder, Message } from './model'
 import { EmailProviderError, SkippedMessagesError, type EmailProvider, type MessageLocator } from './provider'
+import { messages } from '../i18n'
+
+const english = {
+  laterToday: 'Later today (in 3 hours)',
+  tomorrow: 'Tomorrow at 8:00',
+  nextMonday: 'Next Monday at 8:00',
+  accountNotOpen: 'That account is not open.',
+  notAllowed: 'This account does not allow that.',
+  noTrash: 'This account has no Trash folder.',
+  noJunk: 'This account has no Junk folder.',
+  noArchive: 'This account has no Archive folder.',
+}
+const t = messages('runtime.mail-actions', english)
 
 /**
  * The shared part `mail_change`. Action log, undo and bulk preview for reversible organising (plans/aielia_email_plan.html, sections 6 and 9, decision 5).
@@ -641,9 +654,9 @@ export function snoozeChoices(now: Date): Array<{ label: string; until: string }
   const later = new Date(now.getTime() + 3 * 3_600_000)
   const toMonday = ((8 - now.getDay()) % 7) || 7
   return [
-    { label: 'Later today (in 3 hours)', until: later.toISOString() },
-    { label: 'Tomorrow at 8:00', until: at(1, 8).toISOString() },
-    { label: 'Next Monday at 8:00', until: at(toMonday, 8).toISOString() },
+    { label: t('laterToday'), until: later.toISOString() },
+    { label: t('tomorrow'), until: at(1, 8).toISOString() },
+    { label: t('nextMonday'), until: at(toMonday, 8).toISOString() },
   ]
 }
 
@@ -690,16 +703,16 @@ export function createMailboxActions(o: {
     providerFor: (accountId) => partOf(accountId)?.provider,
     async apply(accountId, verb, messageIds) {
       const p = partOf(accountId)
-      if (!p) return { error: 'That account is not open.' }
+      if (!p) return { error: t('accountNotOpen') }
       const can = abilities(accountId)
-      if (!(verb.type === 'trash' ? can.trash : can.move)) return { error: 'This account does not allow that.' }
+      if (!(verb.type === 'trash' ? can.trash : can.move)) return { error: t('notAllowed') }
       let change: EmailChange
       if (verb.type === 'read') change = { type: 'read', read: verb.read }
       else if (verb.type === 'move') change = { type: 'move', folderId: verb.folderId }
       else {
         const kind = verb.type === 'snooze' ? 'archive' : verb.type
         const folder = (await p.cache.getFolders(accountId)).find((f: Folder) => f.kind === kind)
-        if (!folder) return { error: `This account has no ${kind === 'trash' ? 'Trash' : kind === 'junk' ? 'Junk' : 'Archive'} folder.` }
+        if (!folder) return { error: kind === 'trash' ? t('noTrash') : kind === 'junk' ? t('noJunk') : t('noArchive') }
         change = { type: 'move', folderId: folder.id }
       }
       const ctx = contextOf(p)

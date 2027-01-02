@@ -5,6 +5,31 @@ import type { MailAccountDetails } from './providers/apple-mail-actions'
 import { IMAP_PRESETS, imapPreset } from './providers/imap-presets'
 import { EmailProviderError, type EmailProvider } from './provider'
 import { SignInNeededError } from './token-source'
+import { messages } from '../i18n'
+
+const english = {
+  notAddress: 'That does not look like an email address.',
+  enterPassword: 'Enter the app password.',
+  unknownProvider: 'Unknown mail provider "{name}".',
+  plainServer: 'Enter the server as a plain name, like imap.example.com (no http://, no port).',
+  hintIcloud: 'For iCloud use an app-specific password made at account.apple.com, not your Apple ID password.',
+  hintYahoo: 'For Yahoo make an app password in the account security settings.',
+  hintFastmail: 'For Fastmail make an app password with IMAP access in Settings, Privacy and Security.',
+  hintOther: 'Use an app password if the service offers one, and check that IMAP is switched on in the account settings.',
+  signInRefused: 'The server did not accept the sign-in.',
+  passwordRefused: 'The server refused the user name or password.',
+  declinedQuestion: 'You declined the system question about this server, so nothing was connected.',
+  serverNameRefused: 'This app would not connect to that server name.',
+  unreachable: 'Could not reach the mail server. Check the server name and your connection.',
+  unreadableAnswer: 'The mail server gave an answer Aielia could not read. Nothing was changed.',
+  notImap: 'That account is not an IMAP account.',
+  alreadyConnected: 'That account is already connected.',
+  popAccount: 'This is a POP account. Aielia needs IMAP.',
+  noServer: 'Mail does not show a mail server for this account (for example an Exchange account). Use the form with the server name instead.',
+  noAddress: 'Mail does not show the email address for this account.',
+  securePort: 'Mail connects to this server on port {port}. Aielia can only use the secure port 993.',
+}
+const t = messages('runtime.mail-sign-in', english)
 
 /**
  * Connecting an IMAP account on the desktop app (route R1 and R2 of plans/aielia_email_sign_in_routes_plan.html). The page asks; Rust holds the
@@ -38,37 +63,37 @@ const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /** Resolve the typed input to a server record, or say in plain words what is wrong. Pure. */
 export function resolveImapServer(i: ImapSignInInput): ImapServerRecord {
-  if (!ADDRESS.test(i.address.trim())) throw new ImapSignInError('invalid_input', 'That does not look like an email address.')
-  if (!i.password) throw new ImapSignInError('invalid_input', 'Enter the app password.')
+  if (!ADDRESS.test(i.address.trim())) throw new ImapSignInError('invalid_input', t('notAddress'))
+  if (!i.password) throw new ImapSignInError('invalid_input', t('enterPassword'))
   const user = (i.user ?? i.address).trim()
   if (i.preset) {
     const p = imapPreset(i.preset)
-    if (!p) throw new ImapSignInError('invalid_input', `Unknown mail provider "${i.preset}".`)
+    if (!p) throw new ImapSignInError('invalid_input', t('unknownProvider', { name: i.preset }))
     return { preset: p.id, imapHost: p.imapHost, imapPort: p.imapPort, smtpHost: p.smtpHost, smtpPort: p.smtpPort, user }
   }
   const imapHost = (i.imapHost ?? '').trim().toLowerCase()
   const smtpHost = (i.smtpHost ?? '').trim().toLowerCase() || imapHost.replace(/^imap\./, 'smtp.')
-  if (!HOST.test(imapHost) || !HOST.test(smtpHost)) throw new ImapSignInError('invalid_input', 'Enter the server as a plain name, like imap.example.com (no http://, no port).')
+  if (!HOST.test(imapHost) || !HOST.test(smtpHost)) throw new ImapSignInError('invalid_input', t('plainServer'))
   return { imapHost, imapPort: 993, smtpHost, smtpPort: 465, user }
 }
 
 /** The sentence the connect screen shows for a failed login, specific to the provider where that helps. */
 export function describeImapFailure(e: unknown, server: Pick<ImapServerRecord, 'preset'>): ImapSignInError {
   if (e instanceof ImapSignInError) return e
-  const hint = server.preset === 'icloud' ? ' For iCloud use an app-specific password made at account.apple.com, not your Apple ID password.'
-    : server.preset === 'yahoo' ? ' For Yahoo make an app password in the account security settings.'
-    : server.preset === 'fastmail' ? ' For Fastmail make an app password with IMAP access in Settings, Privacy and Security.'
-    : ' Use an app password if the service offers one, and check that IMAP is switched on in the account settings.'
-  if (e instanceof SignInNeededError) return new ImapSignInError('wrong_password', `The server did not accept the sign-in.${hint}`)
+  const hint = server.preset === 'icloud' ? ` ${t('hintIcloud')}`
+    : server.preset === 'yahoo' ? ` ${t('hintYahoo')}`
+    : server.preset === 'fastmail' ? ` ${t('hintFastmail')}`
+    : ` ${t('hintOther')}`
+  if (e instanceof SignInNeededError) return new ImapSignInError('wrong_password', `${t('signInRefused')}${hint}`)
   if (e instanceof EmailProviderError) {
-    if (e.code === 'unauthorized') return new ImapSignInError('wrong_password', `The server refused the user name or password.${hint}`)
-    if (e.code === 'invalid_argument' && e.message.includes('declined in the system dialog')) return new ImapSignInError('host_rejected', 'You declined the system question about this server, so nothing was connected.')
-    if (e.code === 'invalid_argument' && /host_rejected|registered|allowed/.test(e.message)) return new ImapSignInError('host_rejected', 'This app would not connect to that server name.')
+    if (e.code === 'unauthorized') return new ImapSignInError('wrong_password', `${t('passwordRefused')}${hint}`)
+    if (e.code === 'invalid_argument' && e.message.includes('declined in the system dialog')) return new ImapSignInError('host_rejected', t('declinedQuestion'))
+    if (e.code === 'invalid_argument' && /host_rejected|registered|allowed/.test(e.message)) return new ImapSignInError('host_rejected', t('serverNameRefused'))
     // The server was reached and said why, or the keychain did: that sentence is the useful one.
     if (e.code === 'rate_limited' || e.message.includes('keychain')) return new ImapSignInError('server_error', e.message)
-    return new ImapSignInError('host_unreachable', 'Could not reach the mail server. Check the server name and your connection.')
+    return new ImapSignInError('host_unreachable', t('unreachable'))
   }
-  return new ImapSignInError('server_error', 'The mail server gave an answer Aielia could not read. Nothing was changed.')
+  return new ImapSignInError('server_error', t('unreadableAnswer'))
 }
 
 /**
@@ -88,7 +113,7 @@ const accountOf = (rec: Pick<AccountRecord, 'id' | 'address' | 'displayName' | '
 
 /** Build the provider for a saved account (the password is already in the keychain). Wrapped so a switched-off action is refused before the server. */
 export function buildImapProvider(platform: ImapPlatform, rec: AccountRecord, permissions: () => AccountPermissions = () => rec.permissions): EmailProvider {
-  if (rec.route !== 'imap' || !rec.server) throw new ImapSignInError('invalid_input', 'That account is not an IMAP account.')
+  if (rec.route !== 'imap' || !rec.server) throw new ImapSignInError('invalid_input', t('notImap'))
   const preset = rec.server.preset ? imapPreset(rec.server.preset) : undefined
   const inner = new ImapEmailProvider({ account: accountOf(rec), transport: platform.transportFor(rec.id, rec.server), appendToSent: preset ? !preset.savesSentCopy : true })
   return new GuardedProvider(inner, permissions)
@@ -96,7 +121,7 @@ export function buildImapProvider(platform: ImapPlatform, rec: AccountRecord, pe
 
 /** The server hosts must be registered with Rust again after every start (the allow-list is in memory); the password is not touched. */
 export async function reopenImapAccount(platform: ImapPlatform, rec: AccountRecord): Promise<EmailProvider> {
-  if (!rec.server) throw new ImapSignInError('invalid_input', 'That account is not an IMAP account.')
+  if (!rec.server) throw new ImapSignInError('invalid_input', t('notImap'))
   await platform.transportFor(rec.id, rec.server).registerHosts()
   return buildImapProvider(platform, rec)
 }
@@ -108,7 +133,7 @@ export async function signInImap(deps: ImapSignInDeps, input: ImapSignInInput): 
   const server = resolveImapServer(input)
   const address = input.address.trim()
   const existing = (await deps.store.list()).find((a) => a.route === 'imap' && a.address.toLowerCase() === address.toLowerCase())
-  if (existing) throw new ImapSignInError('duplicate', 'That account is already connected.')
+  if (existing) throw new ImapSignInError('duplicate', t('alreadyConnected'))
   const id = `imap:${(deps.newId ?? (() => Math.random().toString(36).slice(2, 10) + Date.now().toString(36)))()}`
   const transport = deps.platform.transportFor(id, server)
   const preset = server.preset ? imapPreset(server.preset) : undefined
@@ -165,12 +190,12 @@ export function suggestImapSettings(d: MailAccountDetails): ImapSuggestion {
   const base = { accountId: d.id, label: d.name || address || 'Account', address, user: d.user || address, imapHost: d.host.toLowerCase(), smtpHost: d.outgoingHost.toLowerCase() }
   const no = (reason: string): ImapSuggestion => ({ ...base, supported: false, reason })
   const kind = d.kind.toLowerCase()
-  if (kind === 'pop') return no('This is a POP account. Aielia needs IMAP.')
+  if (kind === 'pop') return no(t('popAccount'))
   const icloud = kind === 'icloud'
   const host = icloud && !base.imapHost ? 'imap.mail.me.com' : base.imapHost
-  if (!host) return no('Mail does not show a mail server for this account (for example an Exchange account). Use the form with the server name instead.')
-  if (!address) return no('Mail does not show the email address for this account.')
-  if (!icloud && d.port && d.port !== 993) return no(`Mail connects to this server on port ${d.port}. Aielia can only use the secure port 993.`)
+  if (!host) return no(t('noServer'))
+  if (!address) return no(t('noAddress'))
+  if (!icloud && d.port && d.port !== 993) return no(t('securePort', { port: String(d.port) }))
   const preset = IMAP_PRESETS.find((p) => p.imapHost === host)
   return { ...base, imapHost: host, smtpHost: preset?.smtpHost ?? (base.smtpHost || host.replace(/^imap\./, 'smtp.')), ...(preset ? { preset: preset.id } : {}), supported: true }
 }
