@@ -69,8 +69,9 @@ const SIGNAL_WORDS: ReadonlyArray<[RegExp, '' | 'important' | 'urgent' | 'wanted
  * is left as recorded: this only words it. The group is the heading it sits under, so it is not repeated.
  */
 export function plainTodoReason(reason: string): string {
-  const moved = /^You moved this to (Do now|Schedule|Quick answers|Can wait)\.$/.exec(reason)
-  if (moved) return t('youMoved', { group: todoGroupLabel((Object.keys(TODO_GROUP_LABEL) as TodoGroup[]).find((g) => TODO_GROUP_LABEL[g] === moved[1])!) })
+  // Our own stored sentences, recognised whole: they are said again in the app's language.
+  const moved = TODO_GROUPS.find((group) => reason === `You moved this to ${TODO_GROUP_LABEL[group]}.`)
+  if (moved) return t('youMoved', { group: todoGroupLabel(moved) })
   if (reason === 'You said this is not urgent.') return t('notUrgent')
   const m = /^(Do now|Schedule|Quick answers|Can wait): (.*?)(?:\.(?:\s+(.*))?)?$/s.exec(reason)
   if (!m) return reason
