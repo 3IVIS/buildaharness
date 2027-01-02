@@ -75,6 +75,14 @@ A last guard scans everything it is about to write for secret-looking values.
 
 Actions of `input`, `registered_node` (`parts.documents` `listDocuments`, `parts.judge_batch` `judgeBatch`, `parts.report_file` `writeReport`), `transform` (mapping) and `condition` (one if/else) nodes; decisions `parts.file_move` `move` and `undo` (and, in a chat, `rename`, write, shell and email decisions). Beyond folder apps the design has sections for features, settings and layers (`config`, with `config.rules` checked where a configuration is loaded), operations on a stored record (`record_ops`, `app_modules`, with their `cases` written as tests), custom actions with a function (`fn`, `effect`), and a chat assistant (`tools`, `loops`, `memory`, `plans`, `goals`, `turn`, `commands`, `chat_app`, `texts`). `plans` and `goals` are commands of a generated chat (`plan-add`, `plan-show`, `plan-approve`, `plan-decline`, `plan-done`, `goal-add`, `goal-list`, `goal-focus`, `goal-abandon`). All of it is in `docs/app-from-parts/README.md`; the validator holds the exact rules.
 
+## Running a design without generating code
+
+`@buildaharness/app-generator/reader` (`readDesign`) builds the app of a design by reading it: no code is written or run from the design. It is for a page that
+runs designs written by people you do not trust, so it accepts only a short list (the document, judging and report steps, moving files with approval and undo,
+`transform` and `condition`) and refuses everything else. The host supplies the files and a model client behind its own spending cap; the reader has no key and
+no address. `test/reader.test.ts` runs the same cases through it that the generated app passes. It is one layer, not a sandbox: a page still has to hold the key
+and limit the network itself.
+
 ## Examples
 
 `examples/` ships in the package, each a design in `design/` with its `cases/`: `notes` (a folder app: the first design of the guide, with its `exports`), `meeting-minutes` (a chat over `texts` with 13 custom actions), `note-editor` (a chat over `texts`, 8 custom actions, 24 cases, nothing written by hand), `ticket-desk` (a chat that closes a ticket only after a yes; the one hand-written file is `chat-hooks.filled.txt`, 45 lines) and `reading-list` (a chat with `config.rules`, plans, goals and two `record_ops`; the one hand-written file is `rating.filled.txt`, 11 lines). A `*.filled.txt` file is what the test puts in the stub the generator writes, so that the example runs.
