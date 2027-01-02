@@ -1,3 +1,4 @@
+import { t } from '../messages/plan'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { noteUnsaved, SAVES_ON_LEAVE } from './leave-save'
 import { useLeaveField } from '../shared-ui/drafts'
@@ -13,7 +14,13 @@ import { StatusIcon } from './StatusIcon'
 import { stepPlan, useUndoKeys } from './useUndoKeys'
 import { localDay } from '../shared-ui/dates'
 
-export const STATUS_WORDS: Record<WorkplanStatus, string> = { todo: 'To do', doing: 'Doing', blocked: 'Blocked', done: 'Done', dropped: 'Dropped' }
+export const STATUS_WORDS: Record<WorkplanStatus, string> = {
+  get todo() { return t('toDo') },
+  get doing() { return t('doing') },
+  get blocked() { return t('blocked') },
+  get done() { return t('done') },
+  get dropped() { return t('dropped') },
+}
 
 function StatusMark({ status, title }: { status: WorkplanStatus; title: string }): React.JSX.Element {
   return <span className="outline__dot" title={title}><StatusIcon status={status} /><span className="visually-hidden">{title}</span></span>
@@ -55,7 +62,7 @@ export const dayRange = (from: string, to: string): string =>
   `${from.slice(0, 4) === to.slice(0, 4) ? DAY_MONTH.format(at(from)) : shortDay(from)} – ${shortDay(to)}`
 const newId = (tasks: readonly WorkplanTask[]): string => nextNumberedId(new Set(tasks.map((t) => t.id)), (n) => `t${n}`)
 
-const HELP = 'Enter adds a task. Tab and Shift-Tab change the level (Escape first to Tab away). Alt with the up or down arrow moves a task. Ctrl or ⌘ with a period opens or closes it, with Z undoes.'
+const help = (): string => t('outlineHelp')
 
 const inMenu = (target: EventTarget): boolean => (target as Element).closest('.outline__menu') !== null
 
@@ -164,7 +171,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   function add(place: (p: Workplan) => TreePlace): void {
     if (only) {
       onShowAll?.()
-      setSaid('The filter was cleared, so the new task shows.')
+      setSaid(t('theFilterWasClearedSo'))
     }
     change('add task', (p) => {
       const id = newId(p.tasks)
@@ -200,13 +207,13 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
     change('delete task', (p) => {
       const task = p.tasks.find((t) => t.id === id)
       if (!task) return undefined
-      title = task.title.trim() || 'Untitled task'
+      title = task.title.trim() || t('untitledTask')
       const rows = outlineRows(p.tasks, closedNow.current)
       const at = rows.findIndex((r) => r.item.id === id)
       // The row above, or else the next one that stays.
       wanted.current = rows[at - 1]?.item.id ?? rows.slice(at + 1).find((r) => r.depth <= rows[at]!.depth)?.item.id
       return [{ op: 'remove_task', id }]
-    }, () => setSaid(`Deleted "${title}". Undo brings it back.`))
+    }, () => setSaid(t('deletedUndoBringsItBack', { title })))
   }
 
   function focusBeside(id: string, by: -1 | 1): void {
@@ -271,22 +278,22 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
   return (
     <div className="outline">
       {inBar(barSlot, (
-        <div className="outline__bar" role="toolbar" aria-label="Outline">
-          <button type="button" className="plan-primary" onClick={addLast}>Add task</button>
+        <div className="outline__bar" role="toolbar" aria-label={t('outline')}>
+          <button type="button" className="plan-primary" onClick={addLast}>{t('addTask')}</button>
           <UndoRedo onUndo={() => step('undo')} onRedo={() => step('redo')} />
-          <Hint text={HELP} />
+          <Hint text={help()} />
         </div>
       ))}
       {error && <p role="alert">{error}</p>}
       <p className="outline__said write__muted" role="status">{said}</p>
-      {rows.length === 0 ? <p className="write__muted">{only ? 'No task matches.' : 'No tasks yet.'}</p> : (
+      {rows.length === 0 ? <p className="write__muted">{only ? t('noTaskMatches') : t('noTasksYet')}</p> : (
         <>
-          <p id="outline-help" hidden>{HELP}</p>
-          <ul className="outline__rows" ref={list} aria-label="Tasks" aria-describedby="outline-help">
+          <p id="outline-help" hidden>{help()}</p>
+          <ul className="outline__rows" ref={list} aria-label={t('tasks')} aria-describedby="outline-help">
             {rows.map(({ item: task, depth, hasChildren, closed: shut }) => {
               const was = compare?.tasks[task.id]
               const number = view.numbers[task.id]
-              const name = `${number} ${task.title.trim() || 'Untitled task'}`
+              const name = `${number} ${task.title.trim() || t('untitledTask')}`
               const computed = view.schedule.ok ? view.schedule.tasks[task.id] : undefined
               const status = view.status[task.id]!
               const before = plan.links.filter((l) => l.to.id === task.id)
@@ -295,7 +302,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                   key={task.id}
                   className={`outline__row outline__row--${status}${chain.has(task.id) ? ' outline__row--chain' : ''}${selected === task.id ? ' outline__row--selected' : ''}${marked?.has(task.id) ? ' outline__row--changed' : ''}${drop?.id === task.id ? ` outline__row--drop-${drop.zone}` : ''}`}
                   style={{ marginLeft: `${depth * 20}px` }}
-                  title={chain.has(task.id) ? 'Sets the end date: a slip here moves the end' : undefined}
+                  title={chain.has(task.id) ? t('setsTheEndDateA') : undefined}
                   aria-level={depth + 1}
                   aria-current={selected === task.id ? 'true' : undefined}
                   // Not from the row's chip and menus: choosing the task opens its panel, which would move the row from under the pointer and lose the press.
@@ -321,7 +328,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     className="outline__handle"
                     aria-hidden="true"
                     draggable
-                    title="Drag to move"
+                    title={t('dragToMove')}
                     onDragStart={(e) => {
                       dragged.current = task.id
                       // Its own type, not text: a field the row is let go over would otherwise take the id as typing.
@@ -333,7 +340,7 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     }}
                   >⠿</span>
                   {hasChildren
-                    ? <button type="button" className="outline__twist" aria-expanded={!shut} aria-label={`${shut ? 'Open' : 'Close'} ${name}`} onClick={() => toggle(task.id)}>{shut ? '▸' : '▾'}</button>
+                    ? <button type="button" className="outline__twist" aria-expanded={!shut} aria-label={shut ? t('openNamed', { name }) : t('closeNamed', { name })} onClick={() => toggle(task.id)}>{shut ? '▸' : '▾'}</button>
                     : <span className="outline__twist" />}
                   <span className="outline__number">{number}</span>
                   <Field
@@ -342,23 +349,23 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     wraps
                     className="outline__title"
                     data-title={task.id}
-                    label={`Title of task ${number}`}
+                    label={t('titleOfTask', { number })}
                     value={task.title}
-                    placeholder="Untitled task"
+                    placeholder={t('untitledTask')}
                     onSave={(title) => change('rename task', (p) => (p.tasks.some((t) => t.id === task.id) ? [{ op: 'update_task', id: task.id, title }] : undefined), undefined, true)}
                     onCommand={(press, field) => {
                       const cmd = outlineCommand(press, field)
                       return cmd ? { run: () => command(cmd, task.id), saveFirst: cmd !== 'undo' && cmd !== 'redo' } : undefined
                     }}
-                    onRelease={() => setSaid('Tab now leaves the field.')}
+                    onRelease={() => setSaid(t('tabNowLeavesTheField'))}
                   />
                   <span className="outline__after">
                     {before.length > 0 && (
-                      <RowMenu keepOpen lazy className="outline__links" label={`What ${name} depends on`} summary={<span className="outline__chip" title={`Depends on ${before.map((l) => plan.tasks.find((t) => t.id === l.from.id)?.title ?? '').join(', ')}`}>after {before.map((l) => view.numbers[l.from.id]).join(', ')}</span>}>
+                      <RowMenu keepOpen lazy className="outline__links" label={t('whatDependsOn', { name })} summary={<span className="outline__chip" title={t('dependsOn', { tasks: before.map((l) => plan.tasks.find((t) => t.id === l.from.id)?.title ?? '').join(', ') })}>{t('after', { numbers: before.map((l) => view.numbers[l.from.id]).join(', ') })}</span>}>
                         <ul>
                           {before.map((l) => (
                             <li key={l.id}>
-                              <LinkFields planId={plan.id} link={l} other={`${view.numbers[l.from.id]} ${plan.tasks.find((t) => t.id === l.from.id)?.title.trim() || 'Untitled task'}`} edit={edit} onRemove={() => Array.from(list.current?.querySelectorAll<HTMLTextAreaElement>('[data-title]') ?? []).find((el) => el.dataset.title === task.id)?.focus()} />
+                              <LinkFields planId={plan.id} link={l} other={`${view.numbers[l.from.id]} ${plan.tasks.find((t) => t.id === l.from.id)?.title.trim() || t('untitledTask')}`} edit={edit} onRemove={() => Array.from(list.current?.querySelectorAll<HTMLTextAreaElement>('[data-title]') ?? []).find((el) => el.dataset.title === task.id)?.focus()} />
                             </li>
                           ))}
                         </ul>
@@ -368,16 +375,16 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                   <span className="outline__meta outline__duration">
                     {hasChildren ? (computed ? `${computed.duration}d` : '') : (
                       <>
-                        {task.durationGuess && <span title="A guess by the model">~</span>}
+                        {task.durationGuess && <span title={t('aGuessByTheModel')}>~</span>}
                         <Field
                           key={`days:${task.id}`}
                           id={`plan:${plan.id}:outline:${task.id}:days`}
                           className="outline__days"
-                          label={`Working days for ${name}`}
+                          label={t('workingDaysFor', { name })}
                           value={task.duration === undefined ? '' : String(task.duration)}
                           placeholder="?"
                           inputMode="numeric"
-                          onRefused={(typed) => setError(`Working days is a whole number, like 3, so "${typed}" was not saved.`)}
+                          onRefused={(typed) => setError(t('workingDaysIsAWhole', { typed }))}
                           onSave={(text) => {
                             const duration = text.trim() === '' ? null : Number(text)
                             return change('set duration', () => [{ op: 'update_task', id: task.id, duration }], undefined, true)
@@ -387,29 +394,29 @@ export function Outline({ plan, plans, settings, onPlan, today = localDay(), sel
                     )}
                   </span>
                   <span className="outline__state">
-                    {hasChildren ? <StatusMark status={status} title={`${STATUS_WORDS[status]}, from its subtasks`} /> : (
-                      <RowMenu className="outline__status" label={`Status of ${name}: ${STATUS_WORDS[task.status]}`} summary={<StatusMark status={task.status} title={STATUS_WORDS[task.status]} />}>
+                    {hasChildren ? <StatusMark status={status} title={t('fromItsSubtasks', { status: STATUS_WORDS[status] })} /> : (
+                      <RowMenu className="outline__status" label={t('statusOf', { name, status: STATUS_WORDS[task.status] })} summary={<StatusMark status={task.status} title={STATUS_WORDS[task.status]} />}>
                         {(Object.keys(STATUS_WORDS) as WorkplanStatus[]).map((value) => (
                           <button key={value} type="button" aria-pressed={value === task.status} onClick={() => change('set status', () => [{ op: 'update_task', id: task.id, status: value }], undefined, true)}><StatusIcon status={value} /> {STATUS_WORDS[value]}</button>
                         ))}
                       </RowMenu>
                     )}
                   </span>
-                  <span className="outline__meta outline__dates">{!computed ? '' : computed.start && computed.finish ? dayRange(computed.start, computed.finish) : `day ${computed.startDay}–${computed.finishDay}`}</span>
+                  <span className="outline__meta outline__dates">{!computed ? '' : computed.start && computed.finish ? dayRange(computed.start, computed.finish) : t('day', { startDay: computed.startDay, finishDay: computed.finishDay })}</span>
                   <span className="outline__marks">
-                    {computed?.overdueBy !== undefined && <span className="outline__mark outline__mark--late" title="Its planned finish has passed"><span className="outline__word">overdue </span>{computed.overdueBy}d</span>}
-                    {computed?.lateBy !== undefined && <span className="outline__mark outline__mark--late">{computed.lateBy}d late</span>}
-                    {was !== undefined && was.slipped !== 0 && <span className={`outline__mark${was.slipped > 0 ? ' outline__mark--late' : ''}`} title="Against the compared version">{was.slipped > 0 ? '+' : '−'}{Math.abs(was.slipped)}d</span>}
-                    {chain.has(task.id) && <span className="visually-hidden">sets the end date</span>}
+                    {computed?.overdueBy !== undefined && <span className="outline__mark outline__mark--late" title={t('itsPlannedFinishHasPassed')}><span className="outline__word">{t('overdue')}{' '}</span>{computed.overdueBy}d</span>}
+                    {computed?.lateBy !== undefined && <span className="outline__mark outline__mark--late">{t('dLate', { lateBy: computed.lateBy })}</span>}
+                    {was !== undefined && was.slipped !== 0 && <span className={`outline__mark${was.slipped > 0 ? ' outline__mark--late' : ''}`} title={t('againstTheComparedVersion')}>{was.slipped > 0 ? '+' : '−'}{Math.abs(was.slipped)}d</span>}
+                    {chain.has(task.id) && <span className="visually-hidden">{t('setsTheEndDate')}</span>}
                   </span>
-                  <RowMenu label={`Actions for ${name}`} onOpen={() => setMenuFor(task.id)}>
-                    <button type="button" onClick={() => addAfter(task.id)}>Add below</button>
-                    <button type="button" onClick={() => addInside(task.id)}>Add subtask</button>
-                    <button type="button" disabled={place.get(task.id) === 0} onClick={() => moveStep(task.id, -1)}>Move up</button>
-                    <button type="button" disabled={place.get(task.id) === siblings.get(task.parentId)! - 1} onClick={() => moveStep(task.id, 1)}>Move down</button>
-                    <button type="button" disabled={menuFor === task.id ? !canIndent(plan, task.id) : place.get(task.id) === 0} onClick={() => indent(task.id)}>Indent</button>
-                    <button type="button" disabled={task.parentId === undefined} onClick={() => outdent(task.id)}>Outdent</button>
-                    <button type="button" onClick={() => remove(task.id)}>{hasChildren ? 'Delete with subtasks' : 'Delete'}</button>
+                  <RowMenu label={t('actionsFor', { name })} onOpen={() => setMenuFor(task.id)}>
+                    <button type="button" onClick={() => addAfter(task.id)}>{t('addBelow')}</button>
+                    <button type="button" onClick={() => addInside(task.id)}>{t('addSubtask')}</button>
+                    <button type="button" disabled={place.get(task.id) === 0} onClick={() => moveStep(task.id, -1)}>{t('moveUp')}</button>
+                    <button type="button" disabled={place.get(task.id) === siblings.get(task.parentId)! - 1} onClick={() => moveStep(task.id, 1)}>{t('moveDown')}</button>
+                    <button type="button" disabled={menuFor === task.id ? !canIndent(plan, task.id) : place.get(task.id) === 0} onClick={() => indent(task.id)}>{t('indent')}</button>
+                    <button type="button" disabled={task.parentId === undefined} onClick={() => outdent(task.id)}>{t('outdent')}</button>
+                    <button type="button" onClick={() => remove(task.id)}>{hasChildren ? t('deleteWithSubtasks') : t('delete')}</button>
                   </RowMenu>
                 </li>
               )

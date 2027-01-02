@@ -1,3 +1,4 @@
+import { t } from '../messages/plan'
 import { useEffect, useRef, useState } from 'react'
 import { SAVES_ON_LEAVE } from './leave-save'
 import { useLeaveField } from '../shared-ui/drafts'
@@ -12,12 +13,12 @@ import { keepFocus } from './keep-focus'
 /** Makes one change by hand, as one undo step; `false` when it was refused. */
 export type Edit = (label: string, ops: WorkplanOperation[]) => Promise<boolean>
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const weekdays = (): string[] => [t('daySun'), t('dayMon'), t('dayTue'), t('dayWed'), t('dayThu'), t('dayFri'), t('daySat')]
 const FIRST_MONDAY = [1, 2, 3, 4, 5, 6, 0]
 
-const titleOf = (t: WorkplanTask | undefined): string => t?.title.trim() || 'Untitled task'
+const titleOf = (task: WorkplanTask | undefined): string => task?.title.trim() || t('untitledTask')
 const nameOf = (plan: Workplan, view: WorkplanView, id: string): string => `${view.numbers[id]} ${titleOf(plan.tasks.find((t) => t.id === id))}`
-const days = (n: number): string => `${n} working day${n === 1 ? '' : 's'}`
+const days = (n: number): string => t('nWorkingDays', { count: n })
 
 /** The line under the title: when the plan ends, how much is late and how much can be started. */
 export function headline(plan: Workplan, today = localDay()): string {
@@ -29,17 +30,17 @@ export function headline(plan: Workplan, today = localDay()): string {
   const the = plan.deadline ? `the ${shortDay(plan.deadline)} deadline` : ''
   // With work overdue the computed end and the room to spare no longer hold: they are said as what was planned.
   const room = lateBy !== undefined ? `${days(lateBy)} past ${the}` : spare === undefined ? '' : overdue ? `deadline ${shortDay(plan.deadline!)}` : spare === 0 ? `on ${the}` : `${days(spare)} to spare before ${the}`
-  const ends = overdue ? 'planned end' : 'ends'
-  return [finish ? `${ends} ${shortDay(finish)}` : `${ends} day ${finishDay}`, room, overdue ? `${overdue} overdue` : '', late ? `${late} late` : '', `${view.ready.length} ready`].filter(Boolean).join(' · ')
+  const ends = overdue ? t('plannedEnd') : t('ends')
+  return [finish ? `${ends} ${shortDay(finish)}` : t('endsDay', { ends, day: finishDay }), room, overdue ? t('countOverdue', { count: overdue }) : '', late ? t('countLate', { count: late }) : '', t('countReady', { count: view.ready.length })].filter(Boolean).join(' · ')
 }
 
 /** Why `from` cannot be made a predecessor of `to`, or nothing when it can. */
 export function refusal(plan: Workplan, view: WorkplanView, from: string, to: string): string | undefined {
-  if (plan.links.some((l) => l.from.id === from && l.to.id === to)) return 'already linked'
+  if (plan.links.some((l) => l.from.id === from && l.to.id === to)) return t('alreadyLinked')
   const check = checkDependency(plan.tasks, plan.links, WORKPLAN_DEPENDENCY, from, to)
   if (check.ok) return undefined
-  if (check.reason === 'circle') return `would make a circle: ${check.circle.map((c) => nameOf(plan, view, c)).join(' → ')}`
-  if (check.reason === 'ancestor') return 'is above or below this task'
+  if (check.reason === 'circle') return t('wouldCircle', { tasks: check.circle.map((c) => nameOf(plan, view, c)).join(' → ') })
+  if (check.reason === 'ancestor') return t('aboveOrBelow')
   return 'is this task'
 }
 
@@ -95,39 +96,39 @@ export function TaskDetails({ plan, taskId, edit, onClose, onArticle, today = lo
   for (let at = task.parentId; at !== undefined; at = plan.tasks.find((t) => t.id === at)?.parentId) above.push(...plan.links.filter((l) => l.to.id === at))
 
   return (
-    <section ref={section} className="details" aria-label={`Task ${view.numbers[task.id]}`}>
+    <section ref={section} className="details" aria-label={t('task', { number: view.numbers[task.id] })}>
       <div className="details__head">
-        <h3>Task {nameOf(plan, view, task.id)}</h3>
-        <IconButton label="Close details" icon="close" onClick={onClose} />
+        <h3>{t('task2')}{' '}{nameOf(plan, view, task.id)}</h3>
+        <IconButton label={t('closeDetails')} icon="close" onClick={onClose} />
       </div>
-      <Box id={at('title')} label="Title" value={task.title} onSave={(title) => set('rename task', { title })} />
+      <Box id={at('title')} label={t('title')} value={task.title} onSave={(title) => set('rename task', { title })} />
       <div className="details__grid">
-        {parent ? <p className="write__muted">{STATUS_WORDS[view.status[task.id]!]}. Status, duration and actual dates come from the subtasks.</p> : (
+        {parent ? <p className="write__muted">{t('statusDurationAndActualDates', { status: STATUS_WORDS[view.status[task.id]!] })}</p> : (
           <>
             <label className="details__field">
-              <span>Status</span>
+              <span>{t('status')}</span>
               <select value={task.status} onChange={(e) => set('set status', { status: e.target.value as WorkplanStatus })}>
                 {Object.entries(STATUS_WORDS).map(([value, word]) => <option key={value} value={value}>{word}</option>)}
               </select>
             </label>
-            {task.status === 'blocked' && <Box id={at('blockedReason')} label="Blocked because" value={task.blockedReason ?? ''} onSave={(v) => set('set blocked reason', { blockedReason: v.trim() || null })} />}
-            <Box id={at('duration')} type="number" label={task.durationGuess ? 'Working days (a guess)' : 'Working days'} value={task.duration === undefined ? '' : String(task.duration)} onSave={(v) => set('set duration', { duration: v.trim() === '' ? null : Number(v) })} />
-            {day('actualStart', 'Started')}
-            {day('actualFinish', 'Finished')}
+            {task.status === 'blocked' && <Box id={at('blockedReason')} label={t('blockedBecause')} value={task.blockedReason ?? ''} onSave={(v) => set('set blocked reason', { blockedReason: v.trim() || null })} />}
+            <Box id={at('duration')} type="number" label={task.durationGuess ? t('workingDaysAGuess') : t('workingDays')} value={task.duration === undefined ? '' : String(task.duration)} onSave={(v) => set('set duration', { duration: v.trim() === '' ? null : Number(v) })} />
+            {day('actualStart', t('started'))}
+            {day('actualFinish', t('finishedDate'))}
           </>
         )}
-        {day('notBefore', 'Not before')}
-        {day('due', 'Due')}
-        {optional(task.owner, <Box id={at('owner')} label="Owner" value={task.owner ?? ''} onSave={(v) => set('set owner', { owner: v.trim() || null })} />)}
+        {day('notBefore', t('notBefore'))}
+        {day('due', t('due'))}
+        {optional(task.owner, <Box id={at('owner')} label={t('owner')} value={task.owner ?? ''} onSave={(v) => set('set owner', { owner: v.trim() || null })} />)}
       </div>
-      {!plan.projectStart && (task.notBefore || task.due) && <p className="write__muted">Dates count only once the plan has a project start (Settings).</p>}
-      {optional(task.doneWhen, <Box id={at('doneWhen')} label="Done when" lines={2} value={task.doneWhen} onSave={(doneWhen) => set('set done when', { doneWhen })} />)}
-      {optional(task.notes, <Box id={at('notes')} label="Notes" lines={3} value={task.notes} onSave={(notes) => set('set notes', { notes })} />)}
-      {hidden && <button type="button" className="write__link details__add" onClick={() => setAll(true)}>+ add date / owner / note</button>}
-      {onArticle && <p><button type="button" className="write__link details__add" onClick={() => onArticle(task)}>{task.refs?.some((r) => r.app === 'write') ? 'Open article' : 'Write article'}</button></p>}
-      {task.origin === 'model' && <p className="write__muted">Added by Aielia.</p>}
+      {!plan.projectStart && (task.notBefore || task.due) && <p className="write__muted">{t('datesCountOnlyOnceThe')}</p>}
+      {optional(task.doneWhen, <Box id={at('doneWhen')} label={t('doneWhen')} lines={2} value={task.doneWhen} onSave={(doneWhen) => set('set done when', { doneWhen })} />)}
+      {optional(task.notes, <Box id={at('notes')} label={t('notes')} lines={3} value={task.notes} onSave={(notes) => set('set notes', { notes })} />)}
+      {hidden && <button type="button" className="write__link details__add" onClick={() => setAll(true)}>{t('addDateOwnerNote')}</button>}
+      {onArticle && <p><button type="button" className="write__link details__add" onClick={() => onArticle(task)}>{task.refs?.some((r) => r.app === 'write') ? t('openArticle') : t('writeArticle')}</button></p>}
+      {task.origin === 'model' && <p className="write__muted">{t('addedByAielia')}</p>}
       <Links plan={plan} view={view} task={task} edit={edit} way="before" />
-      {above.map((l) => <p key={l.id} className="write__muted">Through a task above it, also depends on {nameOf(plan, view, l.from.id)}.</p>)}
+      {above.map((l) => <p key={l.id} className="write__muted">{t('throughATaskAboveIt')}{' '}{nameOf(plan, view, l.from.id)}.</p>)}
       <Links plan={plan} view={view} task={task} edit={edit} way="after" />
     </section>
   )
@@ -139,10 +140,10 @@ export function LinkFields({ planId, link: l, other, edit, onRemove }: { planId:
   return (
     <div className="link-fields">
       <span className="details__other">{other}</span>
-      <Box type="number" shown="Lag (days)" label={`Lag in working days, ${other}`} value={String(l.lag)} onSave={(v) => (v.trim() !== '' ? edit('set lag', [{ op: 'update_link', id: l.id, lag: Number(v) }]) : undefined)} id={`plan:${planId}:link:${l.id}:lag`} />
-      <Box shown="Why" label={`Why, ${other}`} value={l.reason ?? ''} onSave={(v) => edit('set link note', [{ op: 'update_link', id: l.id, reason: v.trim() || null }])} id={`plan:${planId}:link:${l.id}:reason`} />
-      {l.origin === 'proposed' && <button type="button" className="write__link link-fields__confirm" onClick={() => void edit('confirm dependency', [{ op: 'add_link', from: l.from.id, to: l.to.id }])}>Proposed by Aielia: confirm</button>}
-      <IconButton label={`Remove the link with ${other}`} icon="close" className="link-fields__remove" onClick={() => { onRemove(); void edit('remove dependency', [{ op: 'remove_link', id: l.id }]) }} />
+      <Box type="number" shown={t('lagDays')} label={t('lagInWorkingDays', { other })} value={String(l.lag)} onSave={(v) => (v.trim() !== '' ? edit('set lag', [{ op: 'update_link', id: l.id, lag: Number(v) }]) : undefined)} id={`plan:${planId}:link:${l.id}:lag`} />
+      <Box shown={t('why2')} label={t('why', { other })} value={l.reason ?? ''} onSave={(v) => edit('set link note', [{ op: 'update_link', id: l.id, reason: v.trim() || null }])} id={`plan:${planId}:link:${l.id}:reason`} />
+      {l.origin === 'proposed' && <button type="button" className="write__link link-fields__confirm" onClick={() => void edit('confirm dependency', [{ op: 'add_link', from: l.from.id, to: l.to.id }])}>{t('proposedByAieliaConfirm')}</button>}
+      <IconButton label={t('removeTheLinkWith', { other })} icon="close" className="link-fields__remove" onClick={() => { onRemove(); void edit('remove dependency', [{ op: 'remove_link', id: l.id }]) }} />
     </div>
   )
 }
@@ -163,7 +164,7 @@ function Links({ plan, view, task, edit, way }: { plan: Workplan; view: Workplan
     setOpen(false)
     opener.current?.focus()
   }
-  const heading = way === 'before' ? 'Depends on' : 'Blocks'
+  const heading = way === 'before' ? t('dependsOnHeading') : t('blocks')
   const links = plan.links.filter((l) => (way === 'before' ? l.to.id : l.from.id) === task.id)
   const ends = (other: string): { from: string; to: string } => (way === 'before' ? { from: other, to: task.id } : { from: task.id, to: other })
   const wanted = query.trim().toLowerCase()
@@ -182,10 +183,10 @@ function Links({ plan, view, task, edit, way }: { plan: Workplan; view: Workplan
           )
         })}
       </ul>
-      <button ref={opener} type="button" className="write__link" aria-expanded={open} aria-label={`Add to ${heading}`} onClick={() => { setOpen(!open); setQuery('') }}>+ Add</button>
+      <button ref={opener} type="button" className="write__link" aria-expanded={open} aria-label={t('addTo2', { heading })} onClick={() => { setOpen(!open); setQuery('') }}>{t('add')}</button>
       {open && (
         <div className="details__picker">
-          <input autoFocus type="search" aria-label={`Search tasks for ${heading}`} placeholder="Search tasks" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input autoFocus type="search" aria-label={t('searchTasksFor', { heading })} placeholder={t('searchTasks')} value={query} onChange={(e) => setQuery(e.target.value)} />
           <ul>
             {choices.map((id) => {
               const { from, to } = ends(id)
@@ -198,7 +199,7 @@ function Links({ plan, view, task, edit, way }: { plan: Workplan; view: Workplan
               )
             })}
           </ul>
-          {choices.length === 0 && <p className="write__muted">No task matches.</p>}
+          {choices.length === 0 && <p className="write__muted">{t('noTaskMatches')}</p>}
         </div>
       )}
     </div>
@@ -206,10 +207,10 @@ function Links({ plan, view, task, edit, way }: { plan: Workplan; view: Workplan
 }
 
 const TODAY_GROUPS: { key: keyof PlanToday; title: string }[] = [
-  { key: 'overdue', title: 'Overdue' },
-  { key: 'inProgress', title: 'In progress' },
-  { key: 'canStart', title: 'Can start' },
-  { key: 'thisWeek', title: 'Starting this week' },
+  { key: 'overdue', get title() { return t('overdueGroup') } },
+  { key: 'inProgress', get title() { return t('inProgress') } },
+  { key: 'canStart', get title() { return t('canStart') } },
+  { key: 'thisWeek', get title() { return t('startingThisWeek') } },
 ]
 
 /** What matters today, each task with its dates and a box to tick it off. */
@@ -228,7 +229,7 @@ export function TodayPanel({ plan, onShow, edit, today = localDay() }: { plan: W
     const at = boxes().indexOf(box)
     void edit('set status', [{ op: 'update_task', id, status: 'done' }]).then(() => keepFocus(() => boxes()[at], () => boxes()[at - 1], () => root.current))
   }
-  if (TODAY_GROUPS.every((g) => groups[g.key].length === 0)) return <div ref={root} tabIndex={-1}><p className="write__muted">Nothing to do today.</p></div>
+  if (TODAY_GROUPS.every((g) => groups[g.key].length === 0)) return <div ref={root} tabIndex={-1}><p className="write__muted">{t('nothingToDoToday')}</p></div>
   return (
     <div ref={root} tabIndex={-1}>
       {TODAY_GROUPS.filter((g) => groups[g.key].length > 0).map((g) => (
@@ -237,7 +238,7 @@ export function TodayPanel({ plan, onShow, edit, today = localDay() }: { plan: W
           <ul className="write__rows">
             {groups[g.key].map((id) => (
               <li key={id} className="plan-row">
-                <input type="checkbox" checked={false} aria-label={`Mark ${nameOf(plan, view, id)} done`} title="Mark done" onChange={(e) => tick(e.currentTarget, id)} />
+                <input type="checkbox" checked={false} aria-label={t('markDone', { name: nameOf(plan, view, id) })} title={t('markDone2')} onChange={(e) => tick(e.currentTarget, id)} />
                 <span className="plan-row__name">
                   <button type="button" className="write__link plan-row__name" onClick={() => onShow(id)}>{nameOf(plan, view, id)}</button>
                   <span className="write__muted plan-today__when">{dates(id)}</span>
@@ -255,22 +256,22 @@ function findingText(plan: Workplan, view: WorkplanView, f: WorkplanFinding): st
   const task = f.taskId === undefined ? '' : nameOf(plan, view, f.taskId)
   const other = f.other === undefined ? '' : nameOf(plan, view, f.other)
   switch (f.check) {
-    case 'overdue': return `${task} should have finished ${days(f.days!)} ago.`
-    case 'late': return `${task} is late by ${days(f.days!)}.`
-    case 'deadline_missed': return `The plan ends ${days(f.days!)} after its deadline.`
-    case 'no_estimate': return `${task} has no estimate.`
-    case 'depends_on_dropped': return `${task} depends on ${other}, which was dropped.`
-    case 'done_before_predecessor': return `${task} is done, but ${other} before it is not.`
-    case 'blocked_without_reason': return `${task} is blocked with no reason given.`
-    case 'empty_summary': return `${task} has no subtask left that counts.`
+    case 'overdue': return t('shouldHaveFinished', { task, days: days(f.days!) })
+    case 'late': return t('isLate', { task, days: days(f.days!) })
+    case 'deadline_missed': return t('afterDeadline', { days: days(f.days!) })
+    case 'no_estimate': return t('hasNoEstimate', { task })
+    case 'depends_on_dropped': return t('dependsOnDropped', { task, other })
+    case 'done_before_predecessor': return t('doneBefore', { task, other })
+    case 'blocked_without_reason': return t('blockedNoReason', { task })
+    case 'empty_summary': return t('noSubtask', { task })
   }
 }
 
 /** What the code checks find. No model is called. */
 export function IssuesPanel({ plan, onShow, today = localDay() }: { plan: Workplan; onShow: (id: string) => void; today?: string }): React.JSX.Element {
   const view = workplanView(plan, today)
-  return view.findings.length === 0 ? <p className="write__muted">No issues found.</p> : (
-    <ul className="write__rows" aria-label="Issues">
+  return view.findings.length === 0 ? <p className="write__muted">{t('noIssuesFound')}</p> : (
+    <ul className="write__rows" aria-label={t('issues')}>
       {view.findings.map((f, i) => (
         <li key={i}>
           {f.taskId === undefined ? findingText(plan, view, f) : <button type="button" className="write__link plan-row__name" onClick={() => onShow(f.taskId!)}>{findingText(plan, view, f)}</button>}
@@ -290,29 +291,29 @@ export function CalendarSettings({ plan, edit }: { plan: Workplan; edit: Edit })
     void set('remove holiday', { holidays: holidays.filter((x) => x !== day) }).then(() => keepFocus(() => left()[at], () => left()[at - 1], () => root.current?.querySelector('[aria-label="Add a holiday"]')))
   }
   return (
-    <section ref={root} className="calendar" aria-label="Calendar">
-      <h3>Calendar</h3>
-      <Box id={`plan:${plan.id}:projectStart`} type="date" label="Project start" value={plan.projectStart ?? ''} onSave={(v) => set('set project start', { projectStart: v || null })} />
-      <Box id={`plan:${plan.id}:deadline`} type="date" label="Deadline" value={plan.deadline ?? ''} onSave={(v) => set('set deadline', { deadline: v || null })} />
+    <section ref={root} className="calendar" aria-label={t('calendar')}>
+      <h3>{t('calendar')}</h3>
+      <Box id={`plan:${plan.id}:projectStart`} type="date" label={t('projectStart')} value={plan.projectStart ?? ''} onSave={(v) => set('set project start', { projectStart: v || null })} />
+      <Box id={`plan:${plan.id}:deadline`} type="date" label={t('deadline')} value={plan.deadline ?? ''} onSave={(v) => set('set deadline', { deadline: v || null })} />
       <fieldset>
-        <legend>Working days</legend>
+        <legend>{t('workingDays')}</legend>
         {FIRST_MONDAY.map((d) => (
           <label key={d}>
             {/* The last working day cannot be unticked: a week needs one. */}
             <input type="checkbox" checked={workingDays.includes(d)} disabled={workingDays.length === 1 && workingDays[0] === d} onChange={(e) => set('set working days', { workingDays: e.target.checked ? [...workingDays, d].sort() : workingDays.filter((w) => w !== d) })} />
-            {WEEKDAYS[d]}
+            {weekdays()[d]}
           </label>
         ))}
       </fieldset>
-      <ul aria-label="Holidays">
+      <ul aria-label={t('holidays')}>
         {holidays.map((h, i) => (
           <li key={h} className="plan-row">
             <span className="plan-row__name">{h}</span>
-            <IconButton label={`Remove holiday ${h}`} icon="close" onClick={() => removeHoliday(h, i)} />
+            <IconButton label={t('removeHoliday', { h })} icon="close" onClick={() => removeHoliday(h, i)} />
           </li>
         ))}
       </ul>
-      <Box id={`plan:${plan.id}:holiday`} type="date" label="Add a holiday" value="" onSave={(v) => (v && !holidays.includes(v) ? set('add holiday', { holidays: [...holidays, v].sort() }) : undefined)} />
+      <Box id={`plan:${plan.id}:holiday`} type="date" label={t('addAHoliday')} value="" onSave={(v) => (v && !holidays.includes(v) ? set('add holiday', { holidays: [...holidays, v].sort() }) : undefined)} />
     </section>
   )
 }

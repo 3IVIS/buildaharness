@@ -1,3 +1,4 @@
+import { t } from '../messages/plan'
 import { useRef, useState } from 'react'
 import { applyWorkplanOperations, MOVE_TO_TODAY_LABEL, workplanView, type PlanProposal, type PlanRecordList, type PlanRecordOp, type Workplan, type WorkplanOperation } from '@buildaharness/aielia'
 import { EditableText } from '../shared-ui/EditableText'
@@ -7,15 +8,15 @@ import { shortDay, STATUS_WORDS } from './Outline'
 import { keepFocus } from './keep-focus'
 
 const FIELD_WORDS: Record<string, string> = { title: 'title', notes: 'notes', doneWhen: 'done when', status: 'status', blockedReason: 'blocked because', duration: 'working days', notBefore: 'not before', due: 'due', actualStart: 'started', actualFinish: 'finished', owner: 'owner' }
-const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const weekdayNames = (): string[] => [t('daySun'), t('dayMon'), t('dayTue'), t('dayWed'), t('dayThu'), t('dayFri'), t('daySat')]
 
 /** One operation in words. Names come from the plan before and after, so an added task can be named too. */
 function opLine(op: WorkplanOperation, before: Workplan, after: Workplan): string {
   const name = (id: string): string => `"${(after.tasks.find((t) => t.id === id) ?? before.tasks.find((t) => t.id === id))?.title ?? id}"`
-  const value = (k: string, v: unknown): string => (v === null ? 'cleared' : k === 'status' ? STATUS_WORDS[v as keyof typeof STATUS_WORDS] ?? String(v) : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? shortDay(v) : Array.isArray(v) ? v.join(', ') : String(v))
+  const value = (k: string, v: unknown): string => (v === null ? t('cleared') : k === 'status' ? STATUS_WORDS[v as keyof typeof STATUS_WORDS] ?? String(v) : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? shortDay(v) : Array.isArray(v) ? v.join(', ') : String(v))
   const fields = (skip: string[]): string => Object.entries(op).filter(([k]) => !skip.includes(k)).map(([k, v]) => `${FIELD_WORDS[k] ?? k}: ${value(k, v)}`).join('; ')
   switch (op.op) {
-    case 'add_task': return `Add task "${op.title}"${op.parentId ? ` under ${name(op.parentId)}` : ''}`
+    case 'add_task': return op.parentId ? t('addTaskUnder', { title: op.title, parent: name(op.parentId) }) : t('addTaskNamed', { title: op.title })
     case 'update_task': return `Change ${name(op.id)} (${fields(['op', 'id'])})`
     case 'move_task': return `Move ${name(op.id)}${op.parentId ? ` under ${name(op.parentId)}` : ''}`
     case 'remove_task': return `Remove ${name(op.id)}`
@@ -27,11 +28,11 @@ function opLine(op: WorkplanOperation, before: Workplan, after: Workplan): strin
       return op.op === 'remove_link' ? `Remove ${which}` : `Change ${which}`
     }
     case 'set_calendar': {
-      const day = (v: string | null): string => (v === null ? 'none' : shortDay(v))
+      const day = (v: string | null): string => (v === null ? t('none') : shortDay(v))
       const parts = [
         op.projectStart !== undefined && `project start ${day(op.projectStart)}`,
         op.deadline !== undefined && `deadline ${day(op.deadline)}`,
-        op.workingDays && `working days ${op.workingDays.map((d) => WEEKDAY[d]).join(', ')}`,
+        op.workingDays && `working days ${op.workingDays.map((d) => weekdayNames()[d]).join(', ')}`,
         op.holidays && `holidays ${op.holidays.map(shortDay).join(', ') || 'none'}`,
       ].filter(Boolean)
       return `Set ${parts.join(', ')}`
@@ -40,7 +41,7 @@ function opLine(op: WorkplanOperation, before: Workplan, after: Workplan): strin
       const parts = [op.title !== undefined && `title "${op.title}"`, op.goal !== undefined && `goal "${op.goal}"`, op.doneMeans !== undefined && `done means "${op.doneMeans}"`].filter(Boolean)
       return `Set ${parts.join(', ')}`
     }
-    default: return 'Change the plan'
+    default: return t('changeThePlan')
   }
 }
 
@@ -53,7 +54,7 @@ function datesOf(plan: Workplan, id: string): string {
 
 /** A task moved to another date, shown as the dates it had and the dates it would get. */
 function movedLine(plan: PlanProposal, id: string): string {
-  return `${plan.after.tasks.find((t) => t.id === id)?.title || 'Untitled task'}: ${datesOf(plan.before, id)} → ${datesOf(plan.after, id)}`
+  return `${plan.after.tasks.find((t) => t.id === id)?.title || t('untitledTask')}: ${datesOf(plan.before, id)} → ${datesOf(plan.after, id)}`
 }
 
 /** Tasks of the plan that the proposal would change or remove. */
@@ -84,7 +85,7 @@ export function ProposalPanel({ proposal, busy, onAccept, onReject }: { proposal
   })()
   const fits = listed.some(({ i }) => !out.has(i)) && applyWorkplanOperations(proposal.before, chosen, { by: 'model' }).ok
   return (
-    <section className="plan-proposal" aria-label="Proposed changes">
+    <section className="plan-proposal" aria-label={t('proposedChanges')}>
       <p>{proposal.line}</p>
       <ul>
         {listed.map(({ op, i }) => (
@@ -96,21 +97,21 @@ export function ProposalPanel({ proposal, busy, onAccept, onReject }: { proposal
           </li>
         ))}
       </ul>
-      {carried.length > 0 && <p className="write__muted">Moving with them: {carried.join('; ')}</p>}
-      {!fits && <p className="write__muted">The ticked changes cannot be applied on their own.</p>}
+      {carried.length > 0 && <p className="write__muted">{t('movingWithThem', { carried: carried.join('; ') })}</p>}
+      {!fits && <p className="write__muted">{t('theTickedChangesCannotBe')}</p>}
       <div className="plan-proposal__act">
-        <button type="button" className="plan-primary" disabled={busy || !fits} onClick={() => onAccept(chosen)}>Accept</button>
-        <button type="button" className="write__link" disabled={busy} onClick={onReject}>Reject</button>
+        <button type="button" className="plan-primary" disabled={busy || !fits} onClick={() => onAccept(chosen)}>{t('accept')}</button>
+        <button type="button" className="write__link" disabled={busy} onClick={onReject}>{t('reject')}</button>
       </div>
     </section>
   )
 }
 
 const LISTS: { list: PlanRecordList; title: string; one: string }[] = [
-  { list: 'decisions', title: 'Decisions', one: 'Decision' },
-  { list: 'constraints', title: 'Constraints', one: 'Constraint' },
-  { list: 'assumptions', title: 'Assumptions', one: 'Assumption' },
-  { list: 'questions', title: 'Open questions', one: 'Question' },
+  { list: 'decisions', get title() { return t('decisions') }, get one() { return t('oneDecision') } },
+  { list: 'constraints', get title() { return t('constraints') }, get one() { return t('oneConstraint') } },
+  { list: 'assumptions', get title() { return t('assumptions') }, get one() { return t('oneAssumption') } },
+  { list: 'questions', get title() { return t('openQuestions') }, get one() { return t('oneQuestion') } },
 ]
 
 /** The plan's record: click a line to change it, or remove it. */
@@ -121,7 +122,7 @@ export function DecisionsPanel({ plan, onOp }: { plan: Workplan; onOp: (op: Plan
     const left = (): Element[] => Array.from(root.current?.querySelectorAll('[aria-label^="Remove "]') ?? [])
     void Promise.resolve(onOp(op, id)).then(() => keepFocus(() => left()[at], () => left()[at - 1], () => root.current))
   }
-  if (LISTS.every(({ list }) => plan.record[list].length === 0)) return <div ref={root} tabIndex={-1}><p className="write__muted">Nothing recorded yet. What you decide in the chat is kept here.</p></div>
+  if (LISTS.every(({ list }) => plan.record[list].length === 0)) return <div ref={root} tabIndex={-1}><p className="write__muted">{t('nothingRecordedYetWhatYou')}</p></div>
   return (
     <div ref={root} tabIndex={-1}>
       {LISTS.filter(({ list }) => plan.record[list].length > 0).map(({ list, title, one }) => (
@@ -131,7 +132,7 @@ export function DecisionsPanel({ plan, onOp }: { plan: Workplan; onOp: (op: Plan
             {plan.record[list].map((e) => (
               <li key={e.id} className="plan-row">
                 <EditableText key={e.id} draftKey={`plan:${plan.id}:${list}:${e.id}`} value={e.text} label={one} onSave={(text) => onOp(`edit${one}` as PlanRecordOp, e.id, text)} />
-                <IconButton label={`Remove ${one.toLowerCase()}: ${e.text}`} icon="close" onClick={() => remove(`delete${one}` as PlanRecordOp, e.id)} />
+                <IconButton label={t('remove', { one: one.toLowerCase(), text: e.text })} icon="close" onClick={() => remove(`delete${one}` as PlanRecordOp, e.id)} />
               </li>
             ))}
           </ul>
@@ -151,18 +152,18 @@ export function ReviewIssues({ plan, busy, onShow, onFix, onOp }: { plan: Workpl
     void Promise.resolve(onOp(op, id)).then(() => keepFocus(() => line?.querySelector('button.write__link:not(.plan-row__name)')))
   }
   return (
-    <section aria-label="Review findings">
-      <h3>From the review</h3>
+    <section aria-label={t('reviewFindings')}>
+      <h3>{t('fromTheReview')}</h3>
       <ul className="write__rows">
         {found.map((i) => (
           <li key={i.id}>
             {i.taskIds[0] && plan.tasks.some((t) => t.id === i.taskIds[0]) ? <button type="button" className="write__link plan-row__name" onClick={() => onShow(i.taskIds[0]!)}>{i.text}</button> : <span className={i.dismissed ? 'write__muted' : undefined}>{i.text}</span>}
             {i.dismissed ? (
-              <button type="button" className="write__link" onClick={(e) => act(e.currentTarget, 'reopenIssue', i.id)}>Reopen</button>
+              <button type="button" className="write__link" onClick={(e) => act(e.currentTarget, 'reopenIssue', i.id)}>{t('reopen')}</button>
             ) : (
               <>
-                {i.ops?.length ? <button type="button" className="write__link" disabled={busy} onClick={() => onFix(i.id)}>Fix</button> : null}
-                <button type="button" className="write__link" onClick={(e) => act(e.currentTarget, 'dismissIssue', i.id)}>Dismiss</button>
+                {i.ops?.length ? <button type="button" className="write__link" disabled={busy} onClick={() => onFix(i.id)}>{t('fix')}</button> : null}
+                <button type="button" className="write__link" onClick={(e) => act(e.currentTarget, 'dismissIssue', i.id)}>{t('dismiss')}</button>
               </>
             )}
           </li>
