@@ -3,6 +3,8 @@
 export interface Port {
   post(message: unknown): void
   listen(listener: (message: unknown) => void): void
+  /** Ends the box: nothing more goes in or comes out. */
+  close?(): void
 }
 
 export type ToBox =

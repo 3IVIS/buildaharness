@@ -91,6 +91,8 @@ export interface RunController {
   /** Resolves when the action ended (done, stopped or failed). Waiting decisions stay open. */
   start(action: string, input?: unknown): Promise<AppOutcome<unknown>>
   decide(decisionId: string, choice: 'approve' | 'decline', items?: string[]): Promise<AppOutcome<unknown> | undefined>
+  /** Stops the action that is running, where the app can. */
+  stop(): void
   /** The files of the documents folder, for a download. */
   exportDocuments(): Promise<{ path: string; text: string }[]>
   /** The template as a portable project (a .bah): its design and cases, and the non-secret choices made here (the provider, the cap). Never the key, never the documents. */
@@ -111,6 +113,7 @@ export function createRunController(template: RunTemplate, options: RunControlle
   let started = false
   let current: { app: RunnableApp; folders: Record<string, string> } | undefined
   let step = 0
+  let running: { stop?(how: 'hard'): void } | undefined
   let s: RunState = {
     phase: 'loading',
     documents: [],
@@ -148,7 +151,8 @@ export function createRunController(template: RunTemplate, options: RunControlle
     }
   }
 
-  function follow(job: { subscribe(l: (e: AppEvent) => void): unknown; done: Promise<AppOutcome<unknown>> }, label: string): Promise<AppOutcome<unknown>> {
+  function follow(job: { subscribe(l: (e: AppEvent) => void): unknown; done: Promise<AppOutcome<unknown>>; stop?(how: 'soft' | 'hard'): void }, label: string): Promise<AppOutcome<unknown>> {
+    running = job
     line('start', label)
     job.subscribe((e) => {
       if (e.kind === 'count' || e.kind === 'stage') line('progress', progressText(e))
@@ -244,6 +248,7 @@ export function createRunController(template: RunTemplate, options: RunControlle
       set({ decisions: s.decisions.filter((d) => d.id !== decisionId), phase: 'running' })
       return follow(current.app.session.resolve(decisionId, { choice, fingerprint: decision.fingerprint, ...(items ? { items } : {}) }), `${choice} ${decision.summary}`)
     },
+    stop() { running?.stop?.('hard') },
     async exportDocuments() {
       return fs ? exportFiles(fs, folder()) : []
     },

@@ -116,7 +116,7 @@ export function AppScreen({ app, controller, fetchImpl }: AppScreenProps) {
     say(count('unanswered') + count('failed') + count('notAsked'), 'unanswered')
     say(count('notJudged') + count('skippedPaths'), 'leftOut')
     if (r.declined) lines.push(t('nothingChanged'))
-    if (r.staged === false && typeof r.reason === 'string') lines.push(r.reason)
+    if (r.staged === false && typeof r.reason === 'string') lines.push(r.reason.slice(0, 300))
     if (r.staged === true) lines.push(t('waiting'))
     setSummary({ action, lines: lines.length ? lines : [t('done')] })
     setAnswers(Object.entries(groupByRecord(await app.records(), design)))
@@ -153,11 +153,6 @@ export function AppScreen({ app, controller, fetchImpl }: AppScreenProps) {
         <p className="app-sub">{t('subtitle')}</p>
       </header>
 
-      <section className="app-card" aria-label={t('whatItDoes')}>
-        <h2>{t('whatItDoes')}</h2>
-        <ul>{actions.map((a) => <li key={a.name}><b>{label(a.name, a.decision)}.</b> {a.description}</li>)}</ul>
-      </section>
-
       <section className="app-card app-warning" aria-label={t('noticeTitle')}>
         <h2>{t('noticeTitle')}</h2>
         <p><b>{t('noticeMaker')}</b> {t('noticeRisks')} <b>{t('noticeReview')}</b> {t('noticeAdvice')}</p>
@@ -165,6 +160,11 @@ export function AppScreen({ app, controller, fetchImpl }: AppScreenProps) {
           <summary>{t('instructions')}</summary>
           {judgements.map(([name, j]) => <div key={name}><h3>{words(name)}</h3><p className="app-pre">{j.system}</p></div>)}
         </details>
+      </section>
+
+      <section className="app-card" aria-label={t('whatItDoes')}>
+        <h2>{t('whatItDoes')}</h2>
+        <ul>{actions.map((a) => <li key={a.name}><b>{label(a.name, a.decision)}.</b> {a.description?.slice(0, 300)}</li>)}</ul>
       </section>
 
       <Step n={1} title={t('connectTitle')} done={!!connected}>
@@ -214,7 +214,7 @@ export function AppScreen({ app, controller, fetchImpl }: AppScreenProps) {
         {state.documents.length > 0 && (
           <>
             <button type="button" className="app-quiet" onClick={() => void download()}>{t('downloadFiles')}</button>
-            <button type="button" className="app-quiet" onClick={() => { void c.removeAllDocuments(); setAnswers([]); setSummary(undefined) }}>{t('removeFiles')}</button>
+            <button type="button" className="app-quiet" onClick={() => { void c.removeAllDocuments().then(() => app.forget()); setAnswers([]); setSummary(undefined) }}>{t('removeFiles')}</button>
           </>
         )}
       </Step>
@@ -228,6 +228,7 @@ export function AppScreen({ app, controller, fetchImpl }: AppScreenProps) {
         <label className="app-cap">{t('cap')} <input type="number" min="0" step="0.1" value={Number(capKey ? state.values[capKey] : 0)} onChange={(e) => { if (capKey) void c.setValue(capKey, Number(e.target.value)) }} /></label>
         <p className="app-note" aria-label={t('spentLabel')}>{state.spend.capUsd !== undefined ? t('spentOf', { spent: money(state.spend.spentUsd), cap: money(state.spend.capUsd) }) : t('spent', { spent: money(state.spend.spentUsd) })}</p>
         {busy && <p role="status">{state.trace.at(-1)?.text ?? t('working')}</p>}
+        {state.phase === 'running' && <button type="button" className="app-quiet" onClick={() => c.stop()}>{t('stop')}</button>}
         {state.error && <p className="app-bad" role="alert">{state.error}</p>}
         {summary && (
           <div className={summary.bad ? 'app-result app-bad' : 'app-result'} role="status">

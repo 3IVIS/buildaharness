@@ -72,7 +72,7 @@ function page(name, { pageRules, boxRules, overrides }) {
     window.addEventListener('message', (e) => {
       if (e.source !== frame.contentWindow) return
       if (e.data.frameReady) return frame.contentWindow.postMessage({ boot: ${JSON.stringify(boot)} }, '*')
-      window.result = e.data
+      window.result = e.data.fromWorker ?? e.data
     })
     frame.srcdoc = ${JSON.stringify(srcdoc)}
     document.body.append(frame)

@@ -36,6 +36,8 @@ export interface ReaderApp {
   roles(action: string): Record<string, { role: ValueRole; judgement?: string }>
   /** Every kept record, by record name and item id. */
   records(): Promise<Record<string, unknown>>
+  /** The moves a waiting decision would make, as full paths; none for an unknown decision. */
+  proposed(decisionId: string): Promise<{ from: string; to: string }[]>
 }
 
 const scalarOf = (p: Obj): z.ZodType => {
@@ -288,6 +290,18 @@ export function readDesign(input: unknown, catalogue: PartCatalogue, platform: R
     design: d,
     session,
     roles: (action) => rolesOf.get(action) ?? {},
+    async proposed(decisionId) {
+      const pending = await approvals?.get(decisionId)
+      if (!pending) return []
+      const dec = decisions.get(pending.kind)!
+      if (dec.operation === 'move') return ((pending.basis as { moves?: { from: string; to: string }[] } | null)?.moves ?? []).map(({ from, to }) => ({ from, to }))
+      const undo = await movers.get(dec.of as string)!.log.previewUndo((pending.payload as { actionId: string }).actionId)
+      // putting a move back: from where each file is now to where it was
+      return undo.restorable.flatMap((e) => {
+        const { from, to } = e.locator as { from: string; to: string }
+        return e.after?.at === 'to' ? [{ from: to, to: from }] : [{ from, to }]
+      })
+    },
     async records() {
       const out: Record<string, unknown> = {}
       for (const record of stores.keys()) {

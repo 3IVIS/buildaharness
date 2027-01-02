@@ -1,0 +1,16 @@
+# apps.buildaharness.com: where shared apps will open. It is its own address so a shared app cannot read anything the website
+# or Studio stores. Static files; the only server code sends http:// to https://. Deploy from this folder: npx wrangler@4 deploy
+name = "buildaharness-apps"
+main = "src/index.js"
+compatibility_date = "2026-09-01"
+workers_dev = false      # one address only: no second copy on *.workers.dev
+preview_urls = false
+
+[[routes]]
+pattern = "apps.buildaharness.com"
+custom_domain = true     # Cloudflare creates the DNS record and certificate
+
+[assets]
+directory = "./public"   # public/_headers holds the security headers
+binding = "ASSETS"
+run_worker_first = true

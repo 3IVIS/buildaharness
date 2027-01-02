@@ -214,7 +214,7 @@ function checkReport(d: AppDesign, config: Obj, path: string, bad: (path: string
   const roots = Object.values((d.ports ?? {}) as Record<string, Obj>).map((p) => p.root_setting)
   if (!roots.includes(config.folder_setting)) bad(`${path}.folder_setting`, 'a report is written among your own files only')
   const file = (d.settings as Record<string, Obj>)[String(config.file_setting)]?.default
-  if (typeof file !== 'string' || !FILE_NAME.test(file)) bad(`${path}.file_setting`, 'needs a plain file name')
+  if (typeof file !== 'string' || !FILE_NAME.test(file) || !/\.(md|txt)$/.test(file)) bad(`${path}.file_setting`, 'needs a plain file name ending in .md or .txt')
 }
 
 function hasCycle(nodes: Obj[], edges: Obj[]): boolean {
