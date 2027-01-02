@@ -64,7 +64,7 @@ export function SettingsPane({ perms, autoModel, chatModel, suggestions, onAutoM
       {onDeleteAll && (
         <div className="write__danger">
           <DeleteAll label={t('deleteAllMyData')} question={t('deleteEverythingStoredInThis')} busy={busy} onDeleteAll={onDeleteAll} />
-          <p className="write__muted">{t('removesEveryArticleWithIts')}{' '}{connection ? t('keysForWrite') : 'the GitHub token'}{' '}{t('andTheSpendingRecordFrom', { hostName })}{connection ? '' : t('theAppsOwnAiKey')}</p>
+          <p className="write__muted">{t('removesEveryArticleWithIts')}{' '}{connection ? t('keysForWrite') : t('theGithubToken')}{' '}{t('andTheSpendingRecordFrom', { hostName })}{connection ? '' : t('theAppsOwnAiKey')}</p>
         </div>
       )}
     </div>

@@ -62,7 +62,7 @@ export function HistoryPanel({ plan, plans, onPlan, run, comparing, onCompare }:
       {changes.length === 0 ? <p className="write__muted">{t('nothingHasChangedYet')}</p> : (
         <ol className="write__rows" aria-label={t('changes')}>
           {changes.map((c, i) => (
-            <li key={i}><span>{changeSentence(c.label)}{' '}{t('on')}{' '}<time dateTime={c.at}>{formatWhen(c.at)}</time>{c.undone && ', then undone'}.</span></li>
+            <li key={i}><span>{changeSentence(c.label)}{' '}{t('on')}{' '}<time dateTime={c.at}>{formatWhen(c.at)}</time>{c.undone && `, ${t('thenUndone')}`}.</span></li>
           ))}
         </ol>
       )}

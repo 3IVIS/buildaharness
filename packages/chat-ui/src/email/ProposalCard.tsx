@@ -37,7 +37,7 @@ export function ProposalCard({ proposal, state, undone, onApply, onCancel, onUnd
       <p className="achat__proposedhead">{proposal.label}: {count(proposal.messages.length)}</p>
       <BatchPreview<ProposedMessage>
         preview={{ status: 'ready', revision: '', changes: { rows: proposal.messages.map((m) => ({ id: m.id, before: m, after: m })), unchanged: [], missing: [], overCeiling: false, needsConfirmation: true } }}
-        describe={(row) => <><span>{row.after!.subject || '(no subject)'}</span><div className="write__reason achat__from">{breakable(row.after!.from)}</div></>}
+        describe={(row) => <><span>{row.after!.subject || t('noSubject')}</span><div className="write__reason achat__from">{breakable(row.after!.from)}</div></>}
         busy={state?.status === 'applying'} onApply={onApply} onCancel={onCancel}
       />
     </div>

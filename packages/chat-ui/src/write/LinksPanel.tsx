@@ -23,7 +23,7 @@ export function LinksPanel({ meta, sectionId, onConfirm, onRemove, onAdd }: Prop
     <li key={l.id}>
       <div className="write__rowmain">
         {uses ? <>{DEPENDENCY_LABEL[l.kind as DependencyKind]} <strong>{name(otherId)}</strong></> : <><strong>{name(otherId)}</strong>{' '}{t('thisSection', { value: DEPENDENCY_LABEL[l.kind as DependencyKind] })}</>}
-        <span className="write__badge">{l.origin === 'proposed' ? `${t('suggestedWord')}${l.confidence !== undefined ? ` ${Math.round(l.confidence * 100)}%` : ''}` : l.origin === 'confirmed' ? 'confirmed' : 'drawn by you'}</span>
+        <span className="write__badge">{l.origin === 'proposed' ? `${t('suggestedWord')}${l.confidence !== undefined ? ` ${Math.round(l.confidence * 100)}%` : ''}` : l.origin === 'confirmed' ? t('confirmedWord') : t('drawnByYou')}</span>
         {l.reason && <div className="write__reason">{l.reason}</div>}
       </div>
       <span className="write__rowacts">

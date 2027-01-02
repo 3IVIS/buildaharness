@@ -122,7 +122,7 @@ export function MessageList(p: Props): React.JSX.Element {
       {p.preview && (
         <div className="mlist__bar" role="region" aria-label={t('bulkChangePreview')}>
           <span>
-            {t('aieliaWantsTo')}{' '}{describeChange(p.preview.change, p.folderName)} {affected} {affected === 1 ? 'message' : 'messages'}
+            {t('aieliaWantsTo')}{' '}{describeChange(p.preview.change, p.folderName)} {t('messageCount', { count: affected })}
             {p.preview.overCeiling ? ` (${t('moreThanOneGo')})` : ''}.
           </span>
           <button type="button" onClick={p.onConfirmPreview} disabled={p.preview.overCeiling || affected === 0}>{t('confirm')}</button>
@@ -201,7 +201,7 @@ export function MessageList(p: Props): React.JSX.Element {
                     <time className="mlist__time" dateTime={item.latest.date}>{mailTime(item.latest.date, p.now)}</time>
                   </span>
                   <span className="mlist__bottom">
-                    <span className="mlist__subject">{item.latest.subject || '(no subject)'}</span>
+                    <span className="mlist__subject">{item.latest.subject || t('noSubject')}</span>
                     <span className="mlist__snippet">{mailSnippet(item.latest)}</span>
                   </span>
                 </span>

@@ -209,7 +209,7 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
       <div className={['write', p.frameClass ?? 'write--shell', p.className].filter(Boolean).join(' ')} {...p.drag}>
         <header className="write__bar">
           <h1 className="write__title">
-            <a className="brand-link" href="https://myaielia.com" target="_blank" rel="noopener noreferrer" title="Go to myaielia.com">Aielia</a>{' '}
+            <a className="brand-link" href="https://myaielia.com" target="_blank" rel="noopener noreferrer" title={t('goToSite')}>Aielia</a>{' '}
             {p.appSwitch ? <AppSwitcher current={p.app} onSelect={p.appSwitch} apps={p.builtInApps ? undefined : availableApps(p.app)} disabled={p.chat?.busy ?? p.busy} /> : APP_LABEL[p.app]}
           </h1>
           {p.badge}
@@ -229,11 +229,11 @@ export function AppShell(p: AppShellProps): React.JSX.Element {
           style={{ ...(sizes.panel ? { '--panel-size': `${sizes.panel}px` } : {}), ...(sizes.chat ? { '--chat-size': `${sizes.chat}px` } : {}) } as React.CSSProperties}
         >
           <RailNav tabs={rail} isOn={isOn} onPick={pick} />
-          {open && <Splitter label="Side panel width" axis="x" grow={1} className="write__split--panel" measure={p.splits?.panel?.measure ?? (() => width('.write__panel'))} limits={p.splits?.panel?.limits ?? limits('.write__pane--chat')} onSize={(px) => resize('panel', px)} onReset={() => resize('panel', undefined)} />}
-          {hasChat && <Splitter label="Chat width" axis="x" grow={-1} className="write__split--chat" measure={p.splits?.chat?.measure ?? (() => width('.write__pane--chat'))} limits={p.splits?.chat?.limits ?? limits(open ? '.write__panel' : undefined)} onSize={(px) => resize('chat', px)} onReset={() => resize('chat', undefined)} />}
-          <aside className="write__panel" aria-label="Side panel">
+          {open && <Splitter label={t('panelWidth')} axis="x" grow={1} className="write__split--panel" measure={p.splits?.panel?.measure ?? (() => width('.write__panel'))} limits={p.splits?.panel?.limits ?? limits('.write__pane--chat')} onSize={(px) => resize('panel', px)} onReset={() => resize('panel', undefined)} />}
+          {hasChat && <Splitter label={t('chatWidth')} axis="x" grow={-1} className="write__split--chat" measure={p.splits?.chat?.measure ?? (() => width('.write__pane--chat'))} limits={p.splits?.chat?.limits ?? limits(open ? '.write__panel' : undefined)} onSize={(px) => resize('chat', px)} onReset={() => resize('chat', undefined)} />}
+          <aside className="write__panel" aria-label={t('sidePanel')}>
             {/* A panel that stays open on a press beside it needs its own way out where it lies over the page (styles/frame.css shows it there). */}
-            {open && p.keepOnPressAway && <IconButton label="Close the panel" icon="close" className="write__panelclose" onClick={closePanel} />}
+            {open && p.keepOnPressAway && <IconButton label={t('closePanel')} icon="close" className="write__panelclose" onClick={closePanel} />}
             <BackScope on={overMain}>
             {paneTabs.map((t) => (
               <section key={t.id} className={`write__pane write__panel-pane ${current === t.id ? 'is-shown' : ''}`} aria-label={t.label}>

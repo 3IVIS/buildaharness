@@ -36,7 +36,7 @@ function Cited({ cited, onOpen }: { cited: NonNullable<AielaChatLine['cited']>; 
   const shown = all ? cited : cited.slice(0, CITED_SHOWN)
   return (
     <ul className="achat__cited" aria-label={t('mailThisAnswerUsed')}>
-      {shown.map((c) => <li key={c.threadId}><button type="button" onClick={() => onOpen?.(c.threadId)}>{c.subject || '(no subject)'}</button></li>)}
+      {shown.map((c) => <li key={c.threadId}><button type="button" onClick={() => onOpen?.(c.threadId)}>{c.subject || t('noSubject')}</button></li>)}
       {shown.length < cited.length && <li><button type="button" onClick={() => setAll(true)}>{cited.length - shown.length}{' '}{t('more')}</button></li>}
     </ul>
   )

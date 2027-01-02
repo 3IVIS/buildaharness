@@ -1,3 +1,4 @@
+import { t } from '../messages/shared-more'
 import type { BatchPreview as Preview } from '@buildaharness/runtime'
 
 export interface BatchPreviewProps<S> {
@@ -15,23 +16,23 @@ export function BatchPreview<S>({ preview, describe, onApply, onCancel, busy = f
   const changes = preview.status === 'ready' ? preview.changes : undefined
   const count = changes?.rows.length ?? 0
   return (
-    <section className="write__batch" aria-label="Proposed changes">
-      {preview.status === 'stale' && <p role="alert">Something changed since these changes were worked out. Ask again.</p>}
+    <section className="write__batch" aria-label={t('proposedChanges')}>
+      {preview.status === 'stale' && <p role="alert">{t('somethingChangedSinceTheseChanges')}</p>}
       {preview.status === 'rejected' && (
         <>
-          <p role="alert">These changes cannot be applied:</p>
+          <p role="alert">{t('theseChangesCannotBeApplied')}</p>
           <ul className="write__rows">{preview.reasons.map((r, i) => <li key={i}>{r.reason}</li>)}</ul>
         </>
       )}
       {changes && (
         <>
-          {count === 0 ? <p>Nothing would change.</p> : <ul className="write__rows">{changes.rows.map((row) => <li key={row.id}><div className="write__rowmain">{describe(row)}</div></li>)}</ul>}
-          {changes.missing.length > 0 && <p className="write__muted">{changes.missing.length} item(s) no longer exist.</p>}
-          {changes.overCeiling && <p role="alert">Too many changes to apply at once.</p>}
+          {count === 0 ? <p>{t('nothingWouldChange')}</p> : <ul className="write__rows">{changes.rows.map((row) => <li key={row.id}><div className="write__rowmain">{describe(row)}</div></li>)}</ul>}
+          {changes.missing.length > 0 && <p className="write__muted">{t('itemSNoLongerExist', { length: changes.missing.length })}</p>}
+          {changes.overCeiling && <p role="alert">{t('tooManyChangesToApply')}</p>}
         </>
       )}
-      {changes && count > 0 && !changes.overCeiling && <button type="button" disabled={busy} onClick={() => onApply(changes.needsConfirmation)}>Apply {count} change{count === 1 ? '' : 's'}</button>}
-      <button type="button" disabled={busy} onClick={onCancel}>{changes && count > 0 ? 'Cancel' : 'Close'}</button>
+      {changes && count > 0 && !changes.overCeiling && <button type="button" disabled={busy} onClick={() => onApply(changes.needsConfirmation)}>{t('applyChange', { count })}{count === 1 ? '' : 's'}</button>}
+      <button type="button" disabled={busy} onClick={onCancel}>{changes && count > 0 ? t('cancel') : t('close')}</button>
     </section>
   )
 }

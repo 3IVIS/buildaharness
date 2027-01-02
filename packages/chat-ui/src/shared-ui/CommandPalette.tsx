@@ -1,3 +1,4 @@
+import { t as say } from '../messages/shared-more'
 import { useEffect, useRef, useState } from 'react'
 import { commandForKey, filterCommands, opensPalette, type KeyCommand } from '@buildaharness/runtime'
 import { BACK_DIALOG, useBackCloses } from './back-layers'
@@ -51,7 +52,7 @@ export function CommandPalette({ commands, fallback, onClose }: { commands: read
   return (
     <div className="cmdk" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div
-        className="cmdk__box" role="dialog" aria-modal="true" aria-label="Commands and shortcuts"
+        className="cmdk__box" role="dialog" aria-modal="true" aria-label={say('commandsAndShortcuts')}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return
           if (e.key === 'Escape') { e.preventDefault(); onClose() }
@@ -60,19 +61,19 @@ export function CommandPalette({ commands, fallback, onClose }: { commands: read
           else if (e.key === 'Enter') { e.preventDefault(); const c = found[chosen]; if (c) pick(c) }
         }}
       >
-        <input ref={input} className="cmdk__input" aria-label="Find a command" placeholder="Type a command" value={query} onChange={(e) => { setQuery(e.target.value); setAt(0) }} />
-        <ul className="cmdk__list" role="listbox" aria-label="Commands">
+        <input ref={input} className="cmdk__input" aria-label={say('findACommand')} placeholder={say('typeACommand')} value={query} onChange={(e) => { setQuery(e.target.value); setAt(0) }} />
+        <ul className="cmdk__list" role="listbox" aria-label={say('commands')}>
           {found.map((c, i) => (
             <li key={c.id} id={`cmd-${c.id}`} role="option" aria-selected={i === chosen}>
               <button type="button" tabIndex={-1} onMouseEnter={() => setAt(i)} onClick={() => pick(c)}>
                 <span>{c.label}</span>
-                {c.key && <kbd>{c.key === 'Escape' ? 'Esc' : c.key}</kbd>}
+                {c.key && <kbd>{c.key === 'Escape' ? say('esc') : c.key}</kbd>}
               </button>
             </li>
           ))}
-          {found.length === 0 && <li className="cmdk__none">No command of that name.</li>}
+          {found.length === 0 && <li className="cmdk__none">{say('noCommandOfThatName')}</li>}
         </ul>
-        <p className="cmdk__hint">? or Ctrl/⌘ K opens this list. The keys work when you are not typing.</p>
+        <p className="cmdk__hint">{say('orCtrlKOpensThis')}</p>
       </div>
     </div>
   )

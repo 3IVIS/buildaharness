@@ -392,6 +392,12 @@ export const english = {
   tabIdeas: 'Ideas',
   tabSettings: 'Settings',
   issueCount: { one: '{count} issue', other: '{count} issues' },
+  repoExample: 'github.com/owner/repo, then Enter',
+  confirmedWord: 'confirmed',
+  drawnByYou: 'drawn by you',
+  theGithubToken: 'the GitHub token',
+  noClaimsYet: 'no claims yet',
+  noTextKept: '(no text kept)',
 }
 
 export const t = messages('chat.write', english)

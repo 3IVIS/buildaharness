@@ -53,7 +53,7 @@ export function SourcesPanel({ meta, busy, onJump, onRead, onAcceptNew }: Props)
                 {kinds.map((k) => <span key={k} className="write__badge">{k}</span>)}
                 {freshness.map((f) => <span key={f} className="write__badge">{f}</span>)}
                 <button type="button" className="write__badge write__srccount" aria-expanded={isOpen} disabled={g.mappings.length === 0} onClick={() => toggle(g.key)}>
-                  {g.claimCount === 0 ? 'no claims yet' : say('claimCount', { count: g.claimCount })}
+                  {g.claimCount === 0 ? say('noClaimsYet') : say('claimCount', { count: g.claimCount })}
                 </button>
               </div>
               {changed.length > 0 && <div className="write__reason">{first.kind === 'code' ? say('theFileHasChangedSince') : say('thePageHasChangedSince')}</div>}
@@ -66,7 +66,7 @@ export function SourcesPanel({ meta, busy, onJump, onRead, onAcceptNew }: Props)
                       <li key={link.id}>
                         <div className="write__srcline" title={hoverText(code.text)}>
                           {code.from !== undefined && <span className="write__srclines">{code.from === code.to ? code.from : `${code.from}–${code.to}`}</span>}
-                          <code>{codeLine || '(no text kept)'}</code>
+                          <code>{codeLine || say('noTextKept')}</code>
                         </div>
                         <div className="write__srcclaim">
                           <span aria-hidden="true">↳</span>

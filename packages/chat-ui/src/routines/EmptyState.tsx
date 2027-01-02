@@ -8,7 +8,7 @@ export function EmptyState({ desktop, onSay, onStarter, onNew }: { desktop: bool
   return (
     <div className="plan-empty">
       <h2>{t('noRoutineYet')}</h2>
-      <p className="write__muted">{t('aRoutineIsAFixed')}{' '}{desktop ? 'on this computer' : 'in this browser'}.</p>
+      <p className="write__muted">{desktop ? t('aboutRoutineComputer') : t('aboutRoutineBrowser')}</p>
       {onSay && (
         <form className="write__form" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { onSay(text.trim()); clear() } }}>
           <label>{t('whatShouldHappenAndWhen')}<textarea rows={3} value={text} placeholder={t('everyMondayAt9Tell')} onChange={(e) => setText(e.target.value)} /></label>

@@ -55,7 +55,7 @@ export function useMailFile(): { button: React.JSX.Element; sheet: React.JSX.Ele
               <li key={m.id}>
                 <button type="button" onClick={() => setOpenId(m.id)}>
                   <span className="mail-file__from">{m.from.name || m.from.address}</span>
-                  <span className="mail-file__subject">{m.subject || '(no subject)'}</span>
+                  <span className="mail-file__subject">{m.subject || t('noSubject')}</span>
                   <span className="write__muted">{mailTime(m.date)}</span>
                 </button>
               </li>

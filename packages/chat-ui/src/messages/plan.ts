@@ -275,6 +275,8 @@ export const english = {
   hideDone: 'Hide done',
   overdueGroup: 'Overdue',
   addTaskNamed: 'Add task "{title}"',
+  thenUndone: 'then undone',
+  aNewPlan: 'a new plan',
 }
 
 export const t = messages('chat.plan', english)

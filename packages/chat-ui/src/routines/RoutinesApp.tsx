@@ -496,7 +496,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
             {loaded.offReasons[routine.id] && <p role="alert">{t('thisRoutineWasSeeRuns', { state: loaded.offReasons[routine.id] })}</p>}
             {open.problems.length > 0 && (
               <>
-                <h3>{t('missingBeforeItCan')}{' '}{desktop ? 'be turned on' : 'run'}</h3>
+                <h3>{desktop ? t('missingToTurnOn') : t('missingToRun')}</h3>
                 <ul>{[...new Set(open.problems)].map((p) => <li key={p}>{p}</li>)}</ul>
               </>
             )}
@@ -506,7 +506,7 @@ function RoutinesScreen({ services, appSwitch, connection, onDeleted, notice: st
               <h3 className="routine-heading">{t('runs')}</h3>
               <RunsPanel routine={routine} runs={loaded.runs.filter((r) => r.routineId === routine.id)} onWaiting={() => setGoTo({ tab: 'waiting' })} />
             </> : <>
-            {desktop && routineRecipients(routine).length > 0 && <p>{unattendedRecipients(routine).length ? t('sendsToWithoutAsking', { unattendedRecipientsroutine: unattendedRecipients(routine).join(', ') }) : t('asksBeforeItSends')}</p>}
+            {desktop && routineRecipients(routine).length > 0 && <p>{unattendedRecipients(routine).length ? t('sendsToWithoutAsking', { addresses: unattendedRecipients(routine).join(', ') }) : t('asksBeforeItSends')}</p>}
             <ViewTabs label={t('show')} views={sections()} value={section} firstRef={stepsTab} onPick={(next) => { setSection(next); dismiss() }}>
               <UndoRedo undoRef={undoButton} redoRef={redoButton} undoLabel={t('undoLast')} disabled={chat.column.busy} onUndo={last && undo} onRedo={again && redo} />
             </ViewTabs>

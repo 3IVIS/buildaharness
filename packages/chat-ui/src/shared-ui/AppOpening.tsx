@@ -1,3 +1,4 @@
+import { t } from '../messages/shared-more'
 import './app-opening.css'
 
 /**
@@ -7,7 +8,7 @@ import './app-opening.css'
 export function AppOpening({ status, onBack, children }: { status: string; onBack?: () => void; /** Said under the status: a notice, a problem. */ children?: React.ReactNode }): React.JSX.Element {
   return (
     <div className="app-opening">
-      <div className="app-opening__bar">{onBack && <button type="button" onClick={onBack}>← Back to chat</button>}</div>
+      <div className="app-opening__bar">{onBack && <button type="button" onClick={onBack}>{t('backToChat')}</button>}</div>
       <div className="app-opening__body">
         <div className="app-opening__rail" aria-hidden="true">{[0, 1, 2, 3].map((i) => <span key={i} className="app-opening__dot" />)}</div>
         <div className="app-opening__list">

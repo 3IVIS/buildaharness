@@ -56,7 +56,7 @@ export const english = {
   thisRoutineWasSeeRuns: 'This routine was {state}. See Runs for why.',
   missingBeforeItCan: 'Missing before it can',
   runs: 'Runs',
-  sendsToWithoutAsking: 'Sends to {unattendedRecipientsroutine} without asking.',
+  sendsToWithoutAsking: 'Sends to {addresses} without asking.',
   asksBeforeItSends: 'Asks before it sends.',
   show: 'Show',
   importAndExport: 'Import and export',
@@ -225,6 +225,10 @@ export const english = {
   badgeFailed: 'Failed',
   badgeSkipped: 'Skipped',
   badgeMissed: 'Missed',
+  missingToTurnOn: 'Missing before it can be turned on',
+  missingToRun: 'Missing before it can run',
+  aboutRoutineComputer: 'A routine is a fixed list of steps with a schedule. It is kept on this computer.',
+  aboutRoutineBrowser: 'A routine is a fixed list of steps with a schedule. It is kept in this browser.',
 }
 
 export const t = messages('chat.routines', english)

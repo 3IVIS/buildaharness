@@ -1,3 +1,4 @@
+import { t } from '../messages/shared-more'
 import { IconButton } from './icons'
 import './undo-redo.css'
 
@@ -7,7 +8,7 @@ export function UndoRedo({ onUndo, onRedo, undoLabel = 'Undo', disabled, undoRef
   return (
     <span className="undo-redo">
       {onUndo && <IconButton ref={undoRef} label={undoLabel} icon="restore" onClick={onUndo} disabled={disabled} />}
-      {onRedo && <IconButton ref={redoRef} label="Redo" icon="redo" onClick={onRedo} disabled={disabled} />}
+      {onRedo && <IconButton ref={redoRef} label={t('redo')} icon="redo" onClick={onRedo} disabled={disabled} />}
     </span>
   )
 }

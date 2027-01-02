@@ -30,7 +30,7 @@ export function NewSenders({ fresh, blocked, blockedList, onAllow, onBlock, onUn
     <li key={s.sender}>
       <button type="button" className="new-senders__open" onClick={() => onOpen(s)}>
         <span className="new-senders__who">{who(s)}</span>
-        <span className="new-senders__subject">{s.subject || '(no subject)'}</span>
+        <span className="new-senders__subject">{s.subject || t('noSubject')}</span>
       </button>
       <span className="new-senders__why">{again ? t('youBlockedThisSenderAnd') : s.suggestion ? s.suggestion.decision === 'block' ? t('suggestsBlocking', { reason: s.suggestion.reason }) : t('suggestsAllowing', { reason: s.suggestion.reason }) : ''}</span>
       <span className="new-senders__acts">

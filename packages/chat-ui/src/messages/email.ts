@@ -527,6 +527,18 @@ export const english = {
   dayCount: { one: '{count} day', other: '{count} days' },
   moreGroup: 'More',
   period: 'Period',
+  reviewMoves: { one: 'Review {count} move', other: 'Review {count} moves' },
+  willMove: { one: '{count} email will move:', other: '{count} emails will move:' },
+  wouldMove: { one: '{count} email would move:', other: '{count} emails would move:' },
+  notYetTried: '(not yet tried)',
+  smtpExample: 'smtp.example.com (optional)',
+  remoteBlocked: { one: '{count} remote image blocked. Showing it tells the sender you opened this.', other: '{count} remote images blocked. Showing them tells the sender you opened this.' },
+  wasNotSent: 'was not sent',
+  thatMailbox: 'that mailbox',
+  spamSummary: { one: '{spam} probably spam, {unsure} unsure, {notSpam} not spam of {count} thread', other: '{spam} probably spam, {unsure} unsure, {notSpam} not spam of {count} threads' },
+  sendersByKind: { one: '{count} sender', other: '{count} senders' },
+  inLastByKind: { one: 'in the last {count} day, by kind.', other: 'in the last {count} days, by kind.' },
+  threadCount: { one: '{count} thread', other: '{count} threads' },
 }
 
 export const t = messages('chat.email', english)
