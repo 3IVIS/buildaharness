@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { useState } from 'react'
 
 /** "What is this about?" for the open conversation, asked for with a click (it spends a model call), and kept while the screen is open. */
@@ -14,11 +15,11 @@ export function SummaryLine({ at, kept, run }: { /** Changes when the conversati
       setState((s) => (s.at === at ? { at, ...(r.ok ? {} : { problem: r.reason }) } : s))
     } catch (e) { setState((s) => (s.at === at ? { at, problem: e instanceof Error ? e.message : String(e) } : s)) }
   }
-  if (line) return <p className="email-summary" role="note"><strong>Summary.</strong> {line}</p>
+  if (line) return <p className="email-summary" role="note"><strong>{t('summary')}</strong> {line}</p>
   return (
     <p className="email-summary">
       {here.problem && <span role="alert">{here.problem} </span>}
-      <button type="button" disabled={here.busy} onClick={() => void ask()}>{here.busy ? 'Summarising…' : 'Summarise in one line'}</button>
+      <button type="button" disabled={here.busy} onClick={() => void ask()}>{here.busy ? t('summarising') : t('summariseInOneLine')}</button>
     </p>
   )
 }

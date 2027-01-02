@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { BACK_VIEW, useBackCloses } from '../shared-ui/back-layers'
 import { focusIsAdrift } from '../shared-ui/focus-keeper'
 import { useEffect, useRef, useState } from 'react'
@@ -67,7 +68,7 @@ export function SettingsSheet({ children, onClose, label = 'Email settings', clo
       <div className="email-settings-backdrop" aria-hidden="true" style={{ top }} onClick={leave} />
       <div className="email-settings-panel write" role="dialog" aria-label={label} style={{ top }}>
         <div className="email-settings__bar">
-          <button ref={close} type="button" className="email__iconbtn email-settings__close" aria-label={closeLabel} title="Close" onClick={leave}>×</button>
+          <button ref={close} type="button" className="email__iconbtn email-settings__close" aria-label={closeLabel} title={t('close')} onClick={leave}>×</button>
         </div>
         {children}
       </div>

@@ -1,3 +1,4 @@
+import { t } from '../messages/write'
 import type { ArticleMeta, Brief } from '@buildaharness/aielia'
 import { EditableText } from '../shared-ui/EditableText'
 
@@ -14,11 +15,11 @@ interface Props {
 }
 
 const FIELDS: { key: keyof Brief; label: string; hint: string }[] = [
-  { key: 'audience', label: 'Audience', hint: 'Who is this for?' },
-  { key: 'purpose', label: 'Purpose', hint: 'What should it do for the reader?' },
-  { key: 'tone', label: 'Tone', hint: 'For example plain, warm, dry' },
-  { key: 'length', label: 'Length', hint: 'For example about 1,200 words' },
-  { key: 'notes', label: 'Notes', hint: 'Anything else Aielia should keep in mind' },
+  { key: 'audience', get label() { return t('fieldAudience') }, get hint() { return t('fieldHintAudience') } },
+  { key: 'purpose', get label() { return t('fieldPurpose') }, get hint() { return t('fieldHintPurpose') } },
+  { key: 'tone', get label() { return t('fieldTone') }, get hint() { return t('fieldHintTone') } },
+  { key: 'length', get label() { return t('fieldLength') }, get hint() { return t('fieldHintLength') } },
+  { key: 'notes', get label() { return t('fieldNotes') }, get hint() { return t('fieldHintNotes') } },
 ]
 
 /**
@@ -30,13 +31,13 @@ export function StylePanel({ meta, hasText, reading = { state: 'idle' }, busy, o
   const empty = FIELDS.every((f) => !(brief[f.key] ?? '').trim())
   return (
     <>
-      <h2 className="write__panehead">Style</h2>
+      <h2 className="write__panehead">{t('style')}</h2>
       {empty && (
         <p className="write__muted">
-          {!hasText ? 'This fills in by itself once the article is about a page long, or when you paste or import text.'
-            : reading.state === 'reading' ? 'Reading the text to fill this in…'
-            : reading.state === 'failed' ? `Could not read the text to fill this in: ${reading.error ?? 'the model gave no answer'}. ${reading.error?.includes('(HTTP 429)') ? 'Then try' : 'Check your key and the model in Settings, then try'} “Fill the empty lines from the text”.`
-            : 'Not filled in yet. It fills in by itself once the article is about a page long, or press “Fill the empty lines from the text”.'}
+          {!hasText ? t('thisFillsInByItself')
+            : reading.state === 'reading' ? t('readingTheTextToFill')
+            : reading.state === 'failed' ? reading.error?.includes('(HTTP 429)') ? t('notFilledBusy', { reason: reading.error }) : t('notFilled', { reason: reading.error ?? t('noAnswerGiven') })
+            : t('notFilledInYetIt')}
         </p>
       )}
       <ul className="write__rows">
@@ -49,7 +50,7 @@ export function StylePanel({ meta, hasText, reading = { state: 'idle' }, busy, o
           </li>
         ))}
       </ul>
-      {hasText && <button type="button" className="write__link" onClick={onDerive} disabled={busy}>Fill the empty lines from the text</button>}
+      {hasText && <button type="button" className="write__link" onClick={onDerive} disabled={busy}>{t('fillTheEmptyLinesFrom')}</button>}
     </>
   )
 }

@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { BulkPreview, Triage } from '@buildaharness/aielia'
 import {
@@ -119,27 +120,27 @@ export function MessageList(p: Props): React.JSX.Element {
   return (
     <div className="mlist">
       {p.preview && (
-        <div className="mlist__bar" role="region" aria-label="Bulk change preview">
+        <div className="mlist__bar" role="region" aria-label={t('bulkChangePreview')}>
           <span>
-            Aielia wants to {describeChange(p.preview.change, p.folderName)} {affected} {affected === 1 ? 'message' : 'messages'}
+            {t('aieliaWantsTo')}{' '}{describeChange(p.preview.change, p.folderName)} {affected} {affected === 1 ? 'message' : 'messages'}
             {p.preview.overCeiling ? ' (more than she may change in one go)' : ''}.
           </span>
-          <button type="button" onClick={p.onConfirmPreview} disabled={p.preview.overCeiling || affected === 0}>Confirm</button>
-          <button type="button" onClick={p.onCancelPreview}>Cancel</button>
+          <button type="button" onClick={p.onConfirmPreview} disabled={p.preview.overCeiling || affected === 0}>{t('confirm')}</button>
+          <button type="button" onClick={p.onCancelPreview}>{t('cancel')}</button>
         </div>
       )}
       {selected.size > 0 && (
         <div className="mlist__count" aria-live="polite">
-          <span>{selected.size} selected</span>
+          <span>{t('selected2', { size: selected.size })}</span>
           {p.selectionActions?.(items.filter((i) => selected.has(i.id)).flatMap((i) => i.messageIds), () => select(new Set()))}
-          <button type="button" className="mlist__clear" aria-label="Clear selection" title="Clear selection" onClick={() => select(new Set())}>✕</button>
+          <button type="button" className="mlist__clear" aria-label={t('clearSelection')} title={t('clearSelection')} onClick={() => select(new Set())}>✕</button>
         </div>
       )}
       <div
         ref={box}
         className="mlist__scroll"
         role="listbox"
-        aria-label="Messages"
+        aria-label={t('messages')}
         aria-multiselectable="true"
         tabIndex={0}
         style={{ height, overflowY: 'auto', position: 'relative' }}
@@ -205,12 +206,12 @@ export function MessageList(p: Props): React.JSX.Element {
                   </span>
                 </span>
                 <span className="mlist__side">
-                  {item.unread && <span className="mlist__dot" aria-label="Unread" role="img" />}
+                  {item.unread && <span className="mlist__dot" aria-label={t('unread')} role="img" />}
                   {label && <span className="mlist__tag">{label}</span>}
                   {mark && (
                     <span className="mlist__mark">
                       {mark.label}
-                      <button type="button" aria-label={`Undo: ${mark.label}`} onClick={(e) => { e.stopPropagation(); p.onUndoMark?.(mark.actionId) }}>Undo</button>
+                      <button type="button" aria-label={t('undo2', { label: mark.label })} onClick={(e) => { e.stopPropagation(); p.onUndoMark?.(mark.actionId) }}>{t('undo')}</button>
                     </span>
                   )}
                 </span>

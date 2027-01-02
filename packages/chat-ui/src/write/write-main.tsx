@@ -1,3 +1,4 @@
+import { t } from '../messages/write'
 import { StrictMode, useEffect, useState } from 'react'
 import { startFailure } from '../shared-ui/safe-storage'
 import { returnToConnection } from '../shared-ui/connection-return'
@@ -17,7 +18,7 @@ import { createWriteServices, type WriteServices } from './write-services'
 import { createSampleServices } from './sample-services'
 import { appSwitchHandler } from '../app-switch'
 
-const CONNECTION_NOT_KEPT = 'This browser would not store your connection (its storage is full or blocked). It works until you close this page; you will have to enter the key again next time.'
+const connectionNotKept = (): string => t('connectionNotKept')
 
 /**
  * The Write page's own connection (its own storage and settings, apart from the Chat page): with no key it opens a sample article to look around in
@@ -56,15 +57,15 @@ function Root(): React.JSX.Element {
     return () => { live = false }
   }, [connection, settingUp, generation])
 
-  if (error) return <p role="alert">Could not start: {error}</p>
+  if (error) return <p role="alert">{t('couldNotStart', { error })}</p>
   if (!connection && settingUp) return <FirstRun onSave={(c) => { setSettingUp(false); connect(c) }} onBack={() => setSettingUp(false)} />
-  if (!services) return <p>{connection ? 'Opening your articles…' : 'Opening the sample…'}</p>
+  if (!services) return <p>{connection ? t('openingYourArticles') : t('openingTheSample')}</p>
   return (
     <WriteApp
       services={services}
       appSwitch={appSwitchHandler('write')}
       onDeleted={() => { setServices(undefined); setConnection(loadConnection()); setGeneration((n) => n + 1) }}
-      startNotice={notKept ? CONNECTION_NOT_KEPT : undefined}
+      startNotice={notKept ? connectionNotKept() : undefined}
       sample={connection ? undefined : { onAddKey: () => setSettingUp(true) }}
       connection={connection ? {
         value: connection,

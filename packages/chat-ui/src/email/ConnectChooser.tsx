@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import type { AccountRecord } from '@buildaharness/aielia'
 import './local-setup.css'
 
@@ -36,24 +37,24 @@ function Row({ title, detail, onClick, disabled, badge }: { title: string; detai
 /** One list of every way to connect mail, in three groups: accounts already connected, ways to connect now, ways that are coming. */
 export function ConnectChooser({ saved, appleMailAvailable, onPick, onOpenSaved, onCancel }: Props): React.JSX.Element {
   return (
-    <section className="local-setup" aria-label="Connect your mail">
-      <h2>Connect your mail</h2>
-      <p className="local-setup__lead">Choose how Aielia should reach your mail. It can show and move mail. The AI reads none of it, and nothing is sent or deleted, until you allow it.</p>
+    <section className="local-setup" aria-label={t('connectYourMail')}>
+      <h2>{t('connectYourMail')}</h2>
+      <p className="local-setup__lead">{t('chooseHowAieliaShouldReach')}</p>
 
       {saved.length > 0 && (
         <div className="connect-group">
-          <h3>Your accounts</h3>
+          <h3>{t('yourAccounts')}</h3>
           <ul className="connect-list">
-            {saved.map((a) => <Row key={a.id} title={`Open ${a.displayName}`} detail="Already signed in. Opens straight away." onClick={() => onOpenSaved(a.id)} />)}
+            {saved.map((a) => <Row key={a.id} title={t('open', { displayName: a.displayName })} detail="Already signed in. Opens straight away." onClick={() => onOpenSaved(a.id)} />)}
           </ul>
         </div>
       )}
 
       <div className="connect-group">
-        <h3>Connect now</h3>
+        <h3>{t('connectNow')}</h3>
         <ul className="connect-list">
           <Row
-            title="Mail already on this computer (Apple Mail)"
+            title={t('mailAlreadyOnThisComputer')}
             detail={appleMailAvailable ? 'No sign-in. Reads what Mail has already downloaded. Read-only.' : 'Works on a Mac only.'}
             disabled={!appleMailAvailable} onClick={() => onPick('apple_mail')}
           />
@@ -66,13 +67,13 @@ export function ConnectChooser({ saved, appleMailAvailable, onPick, onOpenSaved,
       </div>
 
       <div className="connect-group">
-        <h3>Coming</h3>
+        <h3>{t('coming')}</h3>
         <ul className="connect-list">
           {LATER.map((l) => <Row key={l.label} title={l.label} detail={l.why} disabled badge="Not yet" />)}
         </ul>
       </div>
 
-      <div className="local-setup__actions local-setup__actions--quiet"><button type="button" onClick={onCancel}>Back</button></div>
+      <div className="local-setup__actions local-setup__actions--quiet"><button type="button" onClick={onCancel}>{t('back')}</button></div>
     </section>
   )
 }

@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { StrictMode, useEffect, useState } from 'react'
 import { startFailure } from '../shared-ui/safe-storage'
 import { createRoot } from 'react-dom/client'
@@ -31,7 +32,7 @@ function Root(): React.JSX.Element {
     return () => { live = false }
   }, [settingUp])
 
-  if (error) return <p role="alert">Could not start: {error}</p>
+  if (error) return <p role="alert">{t('couldNotStart', { error })}</p>
   if (settingUp) {
     return (
       <FirstRun
@@ -41,7 +42,7 @@ function Root(): React.JSX.Element {
       />
     )
   }
-  if (!sample) return <p>Opening the sample mailbox…</p>
+  if (!sample) return <p>{t('openingTheSampleMailbox')}</p>
   return <SampleMailboxView sample={sample} onConnect={() => setSettingUp(true)} appSwitch={appSwitchHandler('email')} />
 }
 

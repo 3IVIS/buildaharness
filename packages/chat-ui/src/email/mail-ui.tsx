@@ -1,3 +1,4 @@
+import { t as say } from '../messages/email'
 import { Icon } from '../shared-ui/icons'
 import type { Folder, Message } from '@buildaharness/aielia'
 
@@ -71,7 +72,7 @@ export function FolderList({ folders, activeId, onSelect }: { folders: readonly 
   const order = ['inbox', 'drafts', 'sent', 'archive', 'junk', 'trash', 'custom']
   const sorted = [...folders].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
   return (
-    <nav aria-label="Folder list" className="folders">
+    <nav aria-label={say('folderList')} className="folders">
       <ul>
         {sorted.map((f) => (
           <li key={f.id}>

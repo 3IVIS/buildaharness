@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { useKept } from './kept'
 import type { AccountPermissions } from '@buildaharness/aielia'
 
@@ -20,12 +21,12 @@ export function AccountSwitches({ address, permissions, onChange }: {
     </label>
   )
   return (
-    <fieldset className="email-switches" aria-label={`What Aielia may change in ${address}`}>
-      <legend>What Aielia may change in {address}</legend>
+    <fieldset className="email-switches" aria-label={t('whatAieliaMayChangeIn', { address })}>
+      <legend>{t('whatAieliaMayChangeIn', { address })}</legend>
       {row('move', 'Move mail', 'Only after you confirm. Replying, writing and sending need it too.')}
       {row('send', 'Send mail', 'Off unless you turn it on, and needs Move mail. Each message still asks for your approval.')}
       {row('delete', 'Delete mail for good', 'Off unless you turn it on. Deleting from this screen is not built yet.')}
-      {error && <p role="alert">Could not save that: {error}</p>}
+      {error && <p role="alert">{t('couldNotSaveThat', { error })}</p>}
     </fieldset>
   )
 }

@@ -16,10 +16,10 @@ export function ProbablySpam({ items, onMoveAll, onNotSpam, readOnlyNote }: Prop
   return (
     <details className="probably-spam">
       <summary>
-        <span>{items.length} probably spam</span>
+        <span>{t('probablySpam', { length: items.length })}</span>
         {readOnlyNote
           ? <span className="probably-spam__why">{readOnlyNote}</span>
-          : <button type="button" className="probably-spam__move" onClick={(e) => { e.preventDefault(); onMoveAll() }}>Move to Junk</button>}
+          : <button type="button" className="probably-spam__move" onClick={(e) => { e.preventDefault(); onMoveAll() }}>{t('moveToJunk')}</button>}
       </summary>
       <ul>
         {items.map((i) => (
@@ -27,10 +27,11 @@ export function ProbablySpam({ items, onMoveAll, onNotSpam, readOnlyNote }: Prop
             <span className="probably-spam__subject">{i.subject}</span>
             <span className="probably-spam__from">{i.sender}</span>
             <span className="probably-spam__why">{i.reason}</span>
-            {!readOnlyNote && <button type="button" aria-label={`Not spam: ${i.subject}`} onClick={() => onNotSpam(i.threadId)}>Not spam</button>}
+            {!readOnlyNote && <button type="button" aria-label={t('notSpam2', { subject: i.subject })} onClick={() => onNotSpam(i.threadId)}>{t('notSpam')}</button>}
           </li>
         ))}
       </ul>
     </details>
   )
-}
+}import { t } from '../messages/email'
+

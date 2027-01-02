@@ -1,3 +1,4 @@
+import { t } from '../messages/write'
 import { SETUP_GUIDES } from '@buildaharness/aielia'
 
 /**
@@ -9,12 +10,12 @@ export function SampleNotice({ onAddKey, own, kept }: { onAddKey: () => void; /*
   return (
     <div className="write__sample write__sample--write" role="note">
       <span className="write__sample-text">
-        <strong>{!own ? 'Sample.' : kept ? 'Your article.' : 'Not saved.'}</strong><span className="write__sample-long">{!own ? ' Add your AI key to use Aielia on your own articles.' : kept ? ' It is kept in this browser. Add your AI key to use Aielia on it.' : ' This browser is not storing it, so it is gone when you close the page. Add your AI key to use Aielia on it.'}</span>
-        {own && <span className="write__sample-phone">{kept ? ' Kept in this browser.' : ' Lost when you close the page.'}</span>}
-        <span className="write__sample-more"> Your key stays in this browser.</span>{' '}
-        <a href={SETUP_GUIDES.openrouter.url} target="_blank" rel="noopener noreferrer">How to get a key</a>
+        <strong>{!own ? t('sample') : kept ? t('yourArticle') : t('notSaved')}</strong><span className="write__sample-long">{!own ? t('addYourAiKeyTo') : kept ? t('itIsKeptInThis') : t('thisBrowserIsNotStoring')}</span>
+        {own && <span className="write__sample-phone">{kept ? t('keptInThisBrowser') : t('lostWhenYouCloseThe')}</span>}
+        <span className="write__sample-more">{' '}{t('yourKeyStaysInThis')}</span>{' '}
+        <a href={SETUP_GUIDES.openrouter.url} target="_blank" rel="noopener noreferrer">{t('howToGetAKey')}</a>
       </span>
-      <button type="button" className="write__sample-add" onClick={onAddKey}>Add your key</button>
+      <button type="button" className="write__sample-add" onClick={onAddKey}>{t('addYourKey')}</button>
     </div>
   )
 }

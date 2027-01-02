@@ -1,3 +1,4 @@
+import { t } from '../messages/write'
 import { useRef, useState, type RefObject } from 'react'
 import type { TextPiece } from '@buildaharness/aielia'
 import { safeStorage } from '../shared-ui/safe-storage'
@@ -68,7 +69,7 @@ export function MarkedText({ textRef, value, pieces, onChange, onSelection, onGr
       <div className="write__backdrop" ref={back} aria-hidden="true">{parts}{'\n'}</div>
       <textarea
         ref={textRef}
-        aria-label="Article text"
+        aria-label={t('articleText')}
         value={value}
         readOnly={readOnly}
         onChange={(e) => onChange(e.target.value)}
@@ -85,18 +86,18 @@ export function MarkedText({ textRef, value, pieces, onChange, onSelection, onGr
       </div>
       {pieces.length > 0 && (
         <p className="write__marklegend">
-          <label className="write__tintswitch" title="Show or hide the colours and underlines in the text">
-            <input type="checkbox" checked={tint} onChange={(e) => { setTint(e.target.checked); safeStorage.setItem(TINT_KEY, e.target.checked ? 'on' : 'off') }} aria-label="Show marks in the text" /> Marks
+          <label className="write__tintswitch" title={t('showOrHideTheColours')}>
+            <input type="checkbox" checked={tint} onChange={(e) => { setTint(e.target.checked); safeStorage.setItem(TINT_KEY, e.target.checked ? 'on' : 'off') }} aria-label={t('showMarksInTheText')} />{' '}{t('marks')}
           </label>
           {tint && (
             <>
-              {has((p) => p.tone === 'ok') && <span className="write__tone write__tone--ok" title="A source backs this claim">sourced</span>}
-              {has((p) => p.tone === 'tried') && <span className="write__tone write__tone--tried" title="A source was looked for and none was found">no source found</span>}
-              {has((p) => p.tone === 'look') && <span className="write__tone write__tone--look" title="A claim with no source yet, or a source that has not been checked against it">needs checking</span>}
-              {has((p) => p.tone === 'bad') && <span className="write__tone write__tone--bad" title="A source says the opposite">contradicted</span>}
-              {has((p) => p.commentIds.length > 0) && <span className="write__tone write__tone--comment" title="There is an open comment on this text">comment</span>}
-              {has((p) => p.suggestionIds.length > 0) && <span className="write__tone write__tone--suggestion" title="A change is suggested for this text">suggested edit</span>}
-              {has((p) => p.reviewSectionId !== undefined) && <span className="write__tone write__tone--review" title="This section is flagged because something it depends on changed">to review</span>}
+              {has((p) => p.tone === 'ok') && <span className="write__tone write__tone--ok" title={t('aSourceBacksThisClaim')}>{t('sourced')}</span>}
+              {has((p) => p.tone === 'tried') && <span className="write__tone write__tone--tried" title={t('aSourceWasLookedFor')}>{t('noSourceFound')}</span>}
+              {has((p) => p.tone === 'look') && <span className="write__tone write__tone--look" title={t('aClaimWithNoSource')}>{t('needsChecking')}</span>}
+              {has((p) => p.tone === 'bad') && <span className="write__tone write__tone--bad" title={t('aSourceSaysTheOpposite')}>{t('contradicted')}</span>}
+              {has((p) => p.commentIds.length > 0) && <span className="write__tone write__tone--comment" title={t('thereIsAnOpenComment')}>{t('comment')}</span>}
+              {has((p) => p.suggestionIds.length > 0) && <span className="write__tone write__tone--suggestion" title={t('aChangeIsSuggestedFor')}>{t('suggestedEdit')}</span>}
+              {has((p) => p.reviewSectionId !== undefined) && <span className="write__tone write__tone--review" title={t('thisSectionIsFlaggedBecause')}>{t('toReview')}</span>}
             </>
           )}
         </p>

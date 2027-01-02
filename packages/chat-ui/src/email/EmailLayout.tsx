@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { safeStorage } from '../shared-ui/safe-storage'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppShell } from '../shared-ui/AppShell'
@@ -154,10 +155,10 @@ export function EmailLayout({ appSwitch, actions, banner, folders, list, reader,
               if (!beside) fromTodo.current = opener.textContent ?? undefined
               giveWay()
             }}
-          >{todo ?? <EmptyState icon="todo" title="Nothing to do yet" text="Once Aielia has sorted your mail, the messages that need you show up here, with the reason for each." />}</div>}
+          >{todo ?? <EmptyState icon="todo" title={t('nothingToDoYet')} text={t('onceAieliaHasSortedYour')} />}</div>}
     >
       <div className={`email email--${mode}`} data-layout={mode} data-reader={placement} data-open={readerOpen}>
-        {back && <div className="email__phonebar"><button ref={backButton} type="button" className="email__iconbtn" aria-label="Back to the list" title="Back" onClick={onBack}><MailIcon name="back" /></button></div>}
+        {back && <div className="email__phonebar"><button ref={backButton} type="button" className="email__iconbtn" aria-label={t('backToTheList')} title={t('back')} onClick={onBack}><MailIcon name="back" /></button></div>}
         <div className="email__mail" ref={mail}>
           <div
             className="email__list"
@@ -168,7 +169,7 @@ export function EmailLayout({ appSwitch, actions, banner, folders, list, reader,
           >{list}</div>
           {beside && (
             <Splitter
-              label="Message list width"
+              label={t('messageListWidth')}
               axis="x"
               grow={1}
               className="email__split email__split--list"

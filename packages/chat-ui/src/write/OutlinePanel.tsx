@@ -1,3 +1,4 @@
+import { t as say } from '../messages/write'
 import { mergeText } from '@buildaharness/runtime'
 import { useEffect, useRef, useState } from 'react'
 import { applyOutlineText, expandOutlineSelection, outlineOf, outlineToText } from '@buildaharness/aielia'
@@ -109,12 +110,12 @@ export function OutlinePanel({ markdown, onChange, onOpen, onSelect }: Props): R
       <div className="write__outlinebox">
         <textarea
           ref={box}
-          aria-label="Outline"
+          aria-label={say('outline')}
           className="write__outlinetext"
           value={text}
           wrap="off"
           spellCheck
-          placeholder={'# Title\n## A section\n### A subsection\n\nStart a line with # to make a heading.'}
+          placeholder={say('outlineExample')}
           onChange={(e) => {
             setText(e.target.value)
             if (timer.current) clearTimeout(timer.current)
@@ -143,7 +144,7 @@ export function OutlinePanel({ markdown, onChange, onOpen, onSelect }: Props): R
               return (
                 <div key={i} className="write__outlinemarkline">
                   <span className="write__outlineghost">{hl && hl.b > hl.a ? <>{line.slice(0, hl.a)}<span className="write__sel">{line.slice(hl.a, hl.b)}</span>{line.slice(hl.b)}</> : line || ' '}</span>
-                  {isHeading && <button type="button" className="write__outlinego" aria-label={`Go to the section: ${name || line.trim()}`} title="Go to this section in the text" onClick={() => { const at = headingAt(n); if (at !== undefined) onOpen(at) }}>↗</button>}
+                  {isHeading && <button type="button" className="write__outlinego" aria-label={say('goToTheSection', { value: name || line.trim() })} title={say('goToThisSectionIn')} onClick={() => { const at = headingAt(n); if (at !== undefined) onOpen(at) }}>↗</button>}
                 </div>
               )
             })}
@@ -151,7 +152,7 @@ export function OutlinePanel({ markdown, onChange, onOpen, onSelect }: Props): R
         </div>
       </div>
       <div className="write__outlinebar">
-        <span className="write__muted">One heading per line. More # makes a subsection; a line without # joins the level above. ↗ goes to that section in the text.</span>
+        <span className="write__muted">{say('oneHeadingPerLineMore')}</span>
       </div>
     </div>
   )

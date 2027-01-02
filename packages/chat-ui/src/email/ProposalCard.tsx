@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { Fragment } from 'react'
 import type { MailProposal, ProposedMessage } from '@buildaharness/runtime/mail'
 import { BatchPreview } from '../shared-ui/BatchPreview'
@@ -21,12 +22,12 @@ export function ProposalCard({ proposal, state, undone, onApply, onCancel, onUnd
   onCancel: () => void
   onUndo: () => void
 }): React.JSX.Element {
-  if (state?.status === 'cancelled') return <p className="achat__proposed" role="status">Not applied. Nothing changed.</p>
-  if (state?.status === 'nothing') return <p className="achat__proposed" role="status">Nothing was changed.{state.why ? ` ${state.why}` : ''}</p>
+  if (state?.status === 'cancelled') return <p className="achat__proposed" role="status">{t('notAppliedNothingChanged')}</p>
+  if (state?.status === 'nothing') return <p className="achat__proposed" role="status">{t('nothingWasChanged')}{state.why ? ` ${state.why}` : ''}</p>
   if (state?.status === 'done') {
     return (
       <p className="achat__proposed" role="status">
-        {undone ? `Undone: ${proposal.label.toLowerCase()} of ${count(state.count)}.` : <>Done: {proposal.label.toLowerCase()}, {count(state.count)}. <button type="button" className="achat__undo" onClick={onUndo}>Undo</button></>}
+        {undone ? t('undoneOf', { label: proposal.label.toLowerCase(), count: count(state.count) }) : <>{t('done', { label: proposal.label.toLowerCase() })}{' '}{count(state.count)}. <button type="button" className="achat__undo" onClick={onUndo}>{t('undo')}</button></>}
         {state.why && !undone ? ` ${state.why}` : ''}
       </p>
     )

@@ -1,3 +1,4 @@
+import { t as say } from '../messages/email'
 import { useEffect, useRef, useState } from 'react'
 import type { Folder, Message } from '@buildaharness/aielia'
 import { readMailSnoozes, snoozeChoices, type MailAction, type MailSnooze, type MailboxAbilities, type MailboxActions, type MailboxVerb } from '@buildaharness/runtime/mail'
@@ -46,7 +47,7 @@ export function useMailActions(actions: MailboxActions, folders: readonly Folder
     snoozes.current = next
     setSnoozedState(next)
     // Said, because a snooze that is lost leaves the mail in Archive with nothing to bring it back.
-    if (keep) try { localStorage.setItem(SNOOZE_KEY, JSON.stringify(next)) } catch { if (next.length) setProblem('This device would not store the snooze (its storage is full or blocked). Snoozed mail comes back only while Aielia stays open; after that it is in Archive.') }
+    if (keep) try { localStorage.setItem(SNOOZE_KEY, JSON.stringify(next)) } catch { if (next.length) setProblem(say('thisDeviceWouldNotStore')) }
   }
   const [offered, setOffered] = useKept<{ action: MailAction; text: string; threads: string[]; by: number } | undefined>(scope, 'undo', () => undefined)
   // Undo is only offered on the mailbox that made the change; a mailbox read again cannot take it back.
@@ -163,14 +164,14 @@ export function MailActionButtons({ can, folders, here, onDo, compact = false, u
       {has('archive') && button('archive', 'Archive', { type: 'archive' })}
       {can.trash && has('trash') && button('trash', 'Delete (moves to Trash)', { type: 'trash' })}
       {!compact && canSnooze && (
-        <RowMenu lazy className="mail-actions__more" label="Snooze" title="Snooze" summary={<MailIcon name="snooze" />}>
-          <span className="mail-actions__heading">Snooze until</span>
+        <RowMenu lazy className="mail-actions__more" label={say('snooze')} title={say('snooze')} summary={<MailIcon name="snooze" />}>
+          <span className="mail-actions__heading">{say('snoozeUntil')}</span>
           {snoozeItems()}
         </RowMenu>
       )}
       {!compact && unread !== true && button('unread', 'Mark unread', { type: 'read', read: false })}
       {(compact || unread !== false || has('junk') || targets.length > 0) && (
-        <RowMenu lazy className="mail-actions__more" label="More actions" title="More" summary={<MailIcon name="more" />}>
+        <RowMenu lazy className="mail-actions__more" label={say('moreActions')} title={say('more2')} summary={<MailIcon name="more" />}>
           {extra.map((x) => <button key={x.label} type="button" onClick={x.run}>{x.label}</button>)}
           {compact && unread !== true && item('Mark unread', { type: 'read', read: false })}
           {unread !== false && item('Mark read', { type: 'read', read: true })}
@@ -178,7 +179,7 @@ export function MailActionButtons({ can, folders, here, onDo, compact = false, u
           {targets.map((f) => item(`Move to ${f.name}`, { type: 'move', folderId: f.id }, f.id))}
           {compact && canSnooze && (
             <>
-              <span className="mail-actions__heading">Snooze until</span>
+              <span className="mail-actions__heading">{say('snoozeUntil')}</span>
               {snoozeItems()}
             </>
           )}

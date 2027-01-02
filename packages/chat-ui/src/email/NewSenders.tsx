@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { useState } from 'react'
 import type { ScreenedSender } from '@buildaharness/runtime/mail'
 import { MailIcon } from './mail-ui'
@@ -31,9 +32,9 @@ export function NewSenders({ fresh, blocked, blockedList, onAllow, onBlock, onUn
         <span className="new-senders__who">{who(s)}</span>
         <span className="new-senders__subject">{s.subject || '(no subject)'}</span>
       </button>
-      <span className="new-senders__why">{again ? 'You blocked this sender, and wrote nothing to them since.' : s.suggestion ? `Aielia suggests ${s.suggestion.decision === 'block' ? 'blocking' : 'allowing'}: ${s.suggestion.reason}` : ''}</span>
+      <span className="new-senders__why">{again ? t('youBlockedThisSenderAnd') : s.suggestion ? `Aielia suggests ${s.suggestion.decision === 'block' ? 'blocking' : 'allowing'}: ${s.suggestion.reason}` : ''}</span>
       <span className="new-senders__acts">
-        <button type="button" className={`email__iconbtn${s.suggestion?.decision === 'allow' ? ' is-suggested' : ''}`} aria-label={`Allow ${s.sender}`} title="Allow" onClick={() => onAllow(s)}><MailIcon name="check" /></button>
+        <button type="button" className={`email__iconbtn${s.suggestion?.decision === 'allow' ? ' is-suggested' : ''}`} aria-label={t('allow', { sender: s.sender })} title={t('allow2')} onClick={() => onAllow(s)}><MailIcon name="check" /></button>
         <button type="button" className={`email__iconbtn${again || s.suggestion?.decision === 'block' ? ' is-suggested' : ''}`} aria-label={`${blockLabel}: ${s.sender}`} title={blockLabel} onClick={() => onBlock(s)}><MailIcon name="block" /></button>
       </span>
     </li>
@@ -41,14 +42,14 @@ export function NewSenders({ fresh, blocked, blockedList, onAllow, onBlock, onUn
   const count = fresh.length + blocked.length
   return (
     <details className="new-senders" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>{count > 0 ? `${count} new sender${count === 1 ? '' : 's'}` : 'Senders'}</summary>
-      {open && <><ul aria-label="New senders">{rows(fresh, false)}{rows(blocked, true)}</ul>
+      <summary>{count > 0 ? `${count} new sender${count === 1 ? '' : 's'}` : t('senders')}</summary>
+      {open && <><ul aria-label={t('newSenders')}>{rows(fresh, false)}{rows(blocked, true)}</ul>
       {blockedList.length > 0 && (
-        <ul aria-label="Blocked senders" className="new-senders__blocked">
-          {blockedList.map((a) => <li key={a}><span>Blocked: {a}</span><button type="button" onClick={() => onUnblock(a)}>Unblock</button></li>)}
+        <ul aria-label={t('blockedSenders')} className="new-senders__blocked">
+          {blockedList.map((a) => <li key={a}><span>{t('blocked', { a })}</span><button type="button" onClick={() => onUnblock(a)}>{t('unblock')}</button></li>)}
         </ul>
       )}
-      {last && <p role="status" className="new-senders__last">{last.text} <button type="button" onClick={last.onUndo}>Undo</button></p>}</>}
+      {last && <p role="status" className="new-senders__last">{last.text} <button type="button" onClick={last.onUndo}>{t('undo')}</button></p>}</>}
     </details>
   )
 }

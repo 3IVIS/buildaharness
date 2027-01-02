@@ -1,4 +1,5 @@
 import { useCallback } from 'react'
+import { t } from '../messages/write'
 import type { AssistantConfig } from '@buildaharness/aielia'
 import { WriteApp } from './WriteApp'
 import { desktopWritePlatform } from './desktop-platform'
@@ -18,7 +19,7 @@ export default function WriteHost({ config, onClose, onSwitch, onOpened }: { con
 
   return (
     // Once Write is open, the way back is the Chat/Write drop-down in its title; until then (opening, or failed to start) a plain button.
-    <AppHost name="Write" opening="Opening your articles…" load={load} onClose={onClose} keepWhileLoading {...(onOpened ? { onOpened } : {})}>
+    <AppHost name="Write" opening={t('openingArticles')} load={load} onClose={onClose} keepWhileLoading {...(onOpened ? { onOpened } : {})}>
       {(services, reload) => <WriteApp services={services} appSwitch={appSwitch} onDeleted={reload} />}
     </AppHost>
   )

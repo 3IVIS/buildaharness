@@ -1,3 +1,4 @@
+import { t } from '../messages/write'
 import { chatModeBox } from '@buildaharness/runtime'
 import { AdjustBar, type ChatAction } from './AdjustBar'
 import { ChatPane as SharedChatPane, type ChatLine as SharedChatLine } from '../shared-ui/ChatPane'
@@ -14,10 +15,10 @@ export type ChatLine = SharedChatLine<{ articleId: string; label: string; after:
 
 /** What hovering the mode box says: what the mode does, and that picking anything but Auto turns the automatic reading of messages off. */
 const MODE_HINT: Record<ChatMode, string> = {
-  auto: 'Auto: Aielia reads each message and decides whether to edit the text, suggest changes or just answer. Choosing any other mode turns this automatic detection off until you change it back to Auto.',
-  answer: 'Automatic detection is off: every message is only answered, and the text is never changed. Choose Auto to let Aielia decide from each message.',
-  suggest: 'Automatic detection is off: every request for a change becomes suggestions to accept or reject. Choose Auto to let Aielia decide from each message.',
-  edit: 'Automatic detection is off: every request for a change is made in the text, after saving a version first so it can be undone from History. Choose Auto to let Aielia decide from each message.',
+  get auto() { return t('hintAuto') },
+  get answer() { return t('hintAnswer') },
+  get suggest() { return t('hintSuggest') },
+  get edit() { return t('hintEdit') },
 }
 
 type SharedProps = Parameters<typeof SharedChatPane>[0]
@@ -44,17 +45,17 @@ export function ChatPane({ mode, onMode, editLabel, canAct, onAdjust, onAction, 
   return (
     <SharedChatPane
       {...rest}
-      emptyText="Talk to Aielia about the article, paste reviewer comments, or drop a file here to use it as a source."
+      emptyText={t('talkToAieliaAboutThe')}
       mode={{
         ...chatModeBox(
-          { auto: 'Auto', answer: 'Just answer', suggest: 'Suggest edits', change: editLabel },
+          { auto: t('modeAuto'), answer: t('modeAnswer'), suggest: t('modeSuggest'), change: editLabel },
           { auto: MODE_HINT.auto, answer: MODE_HINT.answer, suggest: MODE_HINT.suggest, change: MODE_HINT.edit },
           { change: 'edit' },
         ),
         value: mode,
         onChange: (v) => onMode(v as ChatMode),
       }}
-      toolbar={<AdjustBar disabled={rest.busy || !canAct} checkLabel="Find the factual claims and check them against their sources" verifyLabel="Search the web for sources and verify the claims" repos={repos} onRepoVerify={onRepoVerify} onPickRepoFolder={onPickRepoFolder} onRemoveRepo={onRemoveRepo} onSend={onAdjust} onAction={onAction} />}
+      toolbar={<AdjustBar disabled={rest.busy || !canAct} checkLabel={t('findClaims')} verifyLabel={t('verifyWeb')} repos={repos} onRepoVerify={onRepoVerify} onPickRepoFolder={onPickRepoFolder} onRemoveRepo={onRemoveRepo} onSend={onAdjust} onAction={onAction} />}
     />
   )
 }

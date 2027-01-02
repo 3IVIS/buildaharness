@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { MailIcon, type MAIL_ICONS } from './mail-ui'
 
 /** An empty pane: a round icon, a title and a sentence of what will appear here. */
@@ -13,5 +14,5 @@ export function EmptyState({ icon, title, text }: { icon: keyof typeof MAIL_ICON
 
 /** What the reader shows before a message is open. */
 export function ReaderEmpty({ unread = 0 }: { unread?: number }): React.JSX.Element {
-  return <EmptyState icon="mail" title="Select a message to read it" text={`${unread > 0 ? `${unread} unread in this folder.` : 'Nothing unread here.'} Ask Aielia on the right to find, summarise or sort mail.`} />
+  return <EmptyState icon="mail" title={t('selectAMessageToRead')} text={`${unread > 0 ? `${unread} unread in this folder.` : 'Nothing unread here.'} Ask Aielia on the right to find, summarise or sort mail.`} />
 }

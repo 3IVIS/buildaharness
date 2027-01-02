@@ -1,3 +1,4 @@
+import { t } from '../messages/email'
 import { useState } from 'react'
 import { readMailFile } from '@buildaharness/runtime/mail'
 import type { Message } from '@buildaharness/aielia'
@@ -22,30 +23,30 @@ export function useMailFile(): { button: React.JSX.Element; sheet: React.JSX.Ele
   const [problem, setProblem] = useState<string>()
   const read = async (chosen: File): Promise<void> => {
     const { messages, dropped } = readMailFile(chosen.name, await chosen.text())
-    setProblem(messages.length === 0 ? `“${chosen.name}” has no mail that can be read. Choose a .eml or .mbox file.` : undefined)
+    setProblem(messages.length === 0 ? t('hasNoMailThatCan', { name: chosen.name }) : undefined)
     setOpenId(messages.length === 1 ? messages[0]!.id : undefined)
     setFile({ name: chosen.name, messages, dropped })
   }
   const picker = useFilePicker({
-    accept: '.eml,.mbox,message/rfc822,application/mbox', label: 'Choose a mail file', onFile: (chosen) => void read(chosen).catch(() => { setProblem('The file could not be read.'); setFile({ name: chosen.name, messages: [], dropped: 0 }) }),
+    accept: '.eml,.mbox,message/rfc822,application/mbox', label: 'Choose a mail file', onFile: (chosen) => void read(chosen).catch(() => { setProblem(t('theFileCouldNotBe')); setFile({ name: chosen.name, messages: [], dropped: 0 }) }),
     limit: { bytes: MAX_BYTES, message: 'That file is too large to open (over 50 MB).', onError: (message) => { setProblem(message); setFile({ name: '', messages: [], dropped: 0 }) } },
   })
   const open = file?.messages.find((m) => m.id === openId)
   const button = (
     <>
-      <button type="button" className="email__iconbtn" aria-label="Open a mail file" title="Open a mail file (.eml or .mbox)" onClick={picker.pick}><MailIcon name="openFile" /></button>
+      <button type="button" className="email__iconbtn" aria-label={t('openAMailFile')} title={t('openAMailFileEml')} onClick={picker.pick}><MailIcon name="openFile" /></button>
       {picker.input}
     </>
   )
   const sheet = file ? (
-    <SettingsSheet label="Mail file" closeLabel="Close the mail file" onClose={() => { setFile(undefined); setProblem(undefined) }}>
+    <SettingsSheet label={t('mailFile')} closeLabel="Close the mail file" onClose={() => { setFile(undefined); setProblem(undefined) }}>
       <div className="mail-file">
-        <h2>{file.name || 'Mail file'}</h2>
-        {problem ? <p role="alert">{problem}</p> : <p className="write__muted">Read from the file only: it is not added to your mail and Aielia’s AI does not see it.{file.dropped > 0 ? ` ${file.dropped} more messages in the file are not shown.` : ''}</p>}
+        <h2>{file.name || t('mailFile')}</h2>
+        {problem ? <p role="alert">{problem}</p> : <p className="write__muted">{t('readFromTheFileOnly')}{file.dropped > 0 ? t('moreMessagesInTheFile', { dropped: file.dropped }) : ''}</p>}
         {open ? (
           <>
-            {file.messages.length > 1 && <button type="button" className="write__link" onClick={() => setOpenId(undefined)}>← All messages</button>}
-            <ExportMenu choices={TEXT_CHOICES} text="Save this message" onExport={(format) => { const doc = mailDocument([open]); void exportText(format, doc.markdown, { title: doc.title, generator: 'Aielia Email' }).catch(() => setProblem('The message could not be saved.')) }} />
+            {file.messages.length > 1 && <button type="button" className="write__link" onClick={() => setOpenId(undefined)}>{t('allMessages')}</button>}
+            <ExportMenu choices={TEXT_CHOICES} text={t('saveThisMessage')} onExport={(format) => { const doc = mailDocument([open]); void exportText(format, doc.markdown, { title: doc.title, generator: 'Aielia Email' }).catch(() => setProblem(t('theMessageCouldNotBe'))) }} />
             <MailReader key={open.id} message={open} />
           </>
         ) : (

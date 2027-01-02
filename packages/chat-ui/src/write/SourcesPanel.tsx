@@ -1,3 +1,4 @@
+import { t as say } from '../messages/write'
 import { useState } from 'react'
 import type { ArticleMeta, Claim, Link, Source } from '@buildaharness/aielia'
 import { IconButton } from '../shared-ui/icons'
@@ -26,10 +27,10 @@ const hoverText = (t: string): string => clip(t, 1500)
 /** Every source of the article by file, with how many claims each file backs; opening a file lists the code lines and the claims they back, side by side. */
 export function SourcesPanel({ meta, busy, onJump, onRead, onAcceptNew }: Props): React.JSX.Element {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
-  if (meta.sources.length === 0) return <p className="write__muted">No sources yet. Click in the text and add one under it, or drop a file in the chat.</p>
+  if (meta.sources.length === 0) return <p className="write__muted">{say('noSourcesYetClickIn')}</p>
   const toggle = (key: string): void => setOpen((o) => { const n = new Set(o); if (!n.delete(key)) n.add(key); return n })
   return (
-    <ul className="write__rows" aria-label="All sources of the article">
+    <ul className="write__rows" aria-label={say('allSourcesOfTheArticle')}>
       {groupSources(meta).map((g) => {
         const first = g.sources[0]
         const readable = g.sources.filter((s) => (s.kind === 'web' || s.kind === 'code') && s.address !== undefined && /^https?:/.test(s.address))
@@ -52,12 +53,12 @@ export function SourcesPanel({ meta, busy, onJump, onRead, onAcceptNew }: Props)
                 {kinds.map((k) => <span key={k} className="write__badge">{k}</span>)}
                 {freshness.map((f) => <span key={f} className="write__badge">{f}</span>)}
                 <button type="button" className="write__badge write__srccount" aria-expanded={isOpen} disabled={g.mappings.length === 0} onClick={() => toggle(g.key)}>
-                  {g.claimCount === 0 ? 'no claims yet' : `${g.claimCount} claim${g.claimCount === 1 ? '' : 's'}`}
+                  {g.claimCount === 0 ? 'no claims yet' : say('claimCount', { count: g.claimCount })}
                 </button>
               </div>
-              {changed.length > 0 && <div className="write__reason">{first.kind === 'code' ? 'The file has changed since you read it.' : 'The page has changed since you read it.'}</div>}
+              {changed.length > 0 && <div className="write__reason">{first.kind === 'code' ? say('theFileHasChangedSince') : say('thePageHasChangedSince')}</div>}
               {isOpen && (
-                <ul className="write__srcmap" aria-label="Lines of this file and the claims they back">
+                <ul className="write__srcmap" aria-label={say('linesOfThisFileAnd')}>
                   {g.mappings.map(({ link, claim, source }) => {
                     const code = codeLinesOf(source)
                     const codeLine = oneLine(code.text.split('\n').find((l) => l.trim()) ?? '')
@@ -70,7 +71,7 @@ export function SourcesPanel({ meta, busy, onJump, onRead, onAcceptNew }: Props)
                         <div className="write__srcclaim">
                           <span aria-hidden="true">↳</span>
                           <button type="button" className="write__link" title={hoverText(claim.quote)} onClick={() => onJump(claim.position)}>{oneLine(claim.quote)}</button>
-                          {link.origin === 'proposed' && <span className="write__badge">suggested</span>}
+                          {link.origin === 'proposed' && <span className="write__badge">{say('suggested')}</span>}
                         </div>
                       </li>
                     )
@@ -79,8 +80,8 @@ export function SourcesPanel({ meta, busy, onJump, onRead, onAcceptNew }: Props)
               )}
             </div>
             <span className="write__rowacts">
-              {readable.length > 0 && <IconButton label={readable.some((s) => s.passage) ? 'Read the page again' : 'Read the page'} icon="refresh" onClick={() => readable.forEach((s) => onRead(s.id))} disabled={busy} />}
-              {changed.length > 0 && <IconButton label="Use the new text of this source" icon="check2" onClick={() => changed.forEach((s) => onAcceptNew(s.id))} />}
+              {readable.length > 0 && <IconButton label={readable.some((s) => s.passage) ? say('readThePageAgain') : say('readThePage')} icon="refresh" onClick={() => readable.forEach((s) => onRead(s.id))} disabled={busy} />}
+              {changed.length > 0 && <IconButton label={say('useTheNewTextOf')} icon="check2" onClick={() => changed.forEach((s) => onAcceptNew(s.id))} />}
             </span>
           </li>
         )

@@ -1,3 +1,4 @@
+import { t as say } from '../messages/write'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { dropDraft, dropDrafts, putDraft, readDraft, useDraft, writeDraft, KEEP_DRAFT, useDropDraftsOfRemoved } from '../shared-ui/drafts'
 import { pageLeaving } from '../shared-ui/page-leaving'
@@ -112,10 +113,10 @@ const sectionAt = sectionUnderCursor
 let lineId = 0
 
 /** Said when typed words took the place of the same words changed by someone else. */
-const TYPED_OVER = `You and Aielia changed the same words. Yours are kept; the other text is in History (“${CHANGED_WHILE_TYPING}”).`
+const typedOver = (): string => say('sameWords', { label: CHANGED_WHILE_TYPING })
 
 /** Said when the text being typed could not be stored. It is still in the box (and noted for a reload), so nothing is to be typed again. */
-export const saveFailureText = (err: unknown): string => `Your latest changes are not saved yet. ${storageProblem(err) ?? (err instanceof Error ? err.message : String(err))}`
+export const saveFailureText = (err: unknown): string => say('notSavedYet', { reason: storageProblem(err) ?? (err instanceof Error ? err.message : String(err)) })
 
 /** A step that reports nowhere: for a small action done while a job is running. */
 const IDLE_STEP: Step = Object.assign((): void => undefined, { quiet: (): void => undefined, note: (): void => undefined, stopped: () => false, signal: new AbortController().signal })
@@ -377,7 +378,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       throw e
     }
     adopt(id, text, out.bundle.markdown)
-    if (out.conflict) sayInChatRef.current(TYPED_OVER)
+    if (out.conflict) sayInChatRef.current(typedOver())
     return out
   }, [service]) // eslint-disable-line react-hooks/exhaustive-deps
   /** `sent` is now stored as `stored`; what was typed after `sent` stays in the box, on top of `stored`. */
@@ -414,7 +415,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     for (const id of gone) { deletedHere.current.add(id); dropDraft(textKey(id)); dropDrafts(`write:${id}:`); styleTried.current.delete(id) }
     knownArticles.current = list
     setArticles(list)
-    const text = `${names.join(' and ')} ${gone.size === 1 ? 'was' : 'were'} deleted in another tab or window. Nothing more is saved to ${gone.size === 1 ? 'it' : 'them'}.`
+    const text = gone.size === 1 ? say('oneDeletedElsewhere', { names: names.join(', ') }) : say('manyDeletedElsewhere', { names: names.join(', ') })
     setChatRaw((c) => [...c.filter((l) => !lineIsAbout(l, isGone) && (list.length > 0 || l.articleId)), { id: ++lineId, from: 'aielia', text }])
     if (openGone) {
       if (saveTimer.current) clearTimeout(saveTimer.current)
@@ -447,7 +448,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       const merged = (): ReturnType<typeof mergeText> | undefined => (note && note.value !== b.markdown ? mergeText(JSON.parse(note.base) as string, note.value, b.markdown) : undefined)
       if (merged()?.conflict) {
         await service.saveVersion(id, CHANGED_WHILE_TYPING)
-        sayInChatRef.current(TYPED_OVER)
+        sayInChatRef.current(typedOver())
         b = await service.get(id)
         note = readDraft<string>(textKey(id))
       }
@@ -468,12 +469,12 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const takeHandedOver = async (): Promise<string | undefined> => {
     const asked = incomingHandoff('open')
     const wanted = asked?.ref.app === 'write' && asked.ref.kind === 'article' ? asked : undefined
-    if (wanted && inSample) setNotice(`Add your AI key to open “${wanted.title || 'your article'}”.`)
+    if (wanted && inSample) setNotice(say('addYourAiKeyTo2', { value: wanted.title || 'your article' }))
     else if (wanted) {
       // Anyone can write such a link, so a new article is made only after a yes.
-      const title = wanted.title || 'Untitled article'
+      const title = wanted.title || say('untitledArticle')
       const exists = (await service.list()).some((a) => a.id === wanted.ref.id)
-      const yes = exists || (await dialogs.confirm(`Create a new article called “${title}”?`, { yes: 'Create' }))
+      const yes = exists || (await dialogs.confirm(say('createANewArticleCalled', { title }), { yes: say('create') }))
       clearHandoff()
       if (yes) {
         await service.create(title, '', wanted.ref.id)
@@ -498,7 +499,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   }, [refreshList, setNotice])
 
   useEffect(() => {
-    void services.permissions.get().then((p) => { permsRef.current = p; setPerms(p) }, (e) => setNotice(`Your settings could not be read: ${storageProblem(e) ?? (e instanceof Error ? e.message : String(e))}`))
+    void services.permissions.get().then((p) => { permsRef.current = p; setPerms(p) }, (e) => setNotice(say('settingsNotRead', { reason: storageProblem(e) ?? (e instanceof Error ? e.message : String(e)) })))
     void (async () => {
       await takeHandedOverRef.current()
       await refreshList()
@@ -528,12 +529,12 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       return jobs.interrupted().then((cut) => {
         if (!live || !cut) return
         if (!cut.label) return jobs.clearInterrupted()
-        const note: ChatLine = { id: ++lineId, from: 'aielia', text: `“${cut.label}” was still running when this page was closed, so it may not have finished. Check the article and run it again if needed.` }
+        const note: ChatLine = { id: ++lineId, from: 'aielia', text: say('cutShort', { job: cut.label }) }
         setChatRaw((now) => [...now, note])
         // Stored before the marker goes, so a second reload right away cannot lose it; with the marker gone it is not said again.
         return services.store.setSetting(CHAT_LINES_KEY, [...saved, note].slice(-MAX_SAVED_LINES)).then(() => jobs.clearInterrupted())
       })
-    }).catch(() => { if (live) setChatRaw((now) => [...now, { id: ++lineId, from: 'aielia', text: 'The earlier chat could not be read from storage, so it is not shown here. So that it is not written over, what is said now is not kept: reload to try again.' }]) }).finally(() => { if (live) chatRead.current = got })
+    }).catch(() => { if (live) setChatRaw((now) => [...now, { id: ++lineId, from: 'aielia', text: say('chatNotRead') }]) }).finally(() => { if (live) chatRead.current = got })
     return () => { live = false }
   }, [services.store, jobs])
   const chatSaving = useRef<Promise<unknown>>(Promise.resolve())
@@ -549,7 +550,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       // Said once, in the chat itself; the failing save is not retried by this line, or it would loop.
       if (saveFailed.current) return
       saveFailed.current = true
-      trace('aielia', `The chat could not be stored, so it will not be here next time. ${storageProblem(e) ?? (e instanceof Error ? e.message : String(e))}`)
+      trace('aielia', say('chatNotStored', { reason: storageProblem(e) ?? (e instanceof Error ? e.message : String(e)) }))
     })
   }, [chat, service, services.store, trace])
 
@@ -636,7 +637,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     // The writer moved to another article while the job ran: what it said is about the one it started on.
     if (MODEL_KINDS.has(kind) && switchedByWriter.current && startedOn && activeIdRef.current !== startedOn) {
       const was = (await service.list()).find((a) => a.id === startedOn)
-      if (was) setChat((c) => [...c, { id: ++lineId, articleId: startedOn, from: 'aielia', text: `That was for “${was.name ?? was.title}”, not the article open now. Open it to see the result.` }])
+      if (was) setChat((c) => [...c, { id: ++lineId, articleId: startedOn, from: 'aielia', text: say('thatWasFor', { name: was.name ?? was.title }) }])
     }
   }
   /** Stop was pressed: the work ends at its next step boundary, and the chat turn itself is cancelled. */
@@ -682,7 +683,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     if (!t) return
     const now = { start: t.selectionStart, end: t.selectionEnd }
     const g = growSelectionStep(expandSelection, t.value, now, growth.current)
-    if (g.whole) { setNotice('The whole article is already selected.'); return }
+    if (g.whole) { setNotice(say('theWholeArticleIsAlready')); return }
     growth.current = g.stack
     setGrownUnit(g.unit)
     applySelection(g.range)
@@ -715,7 +716,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
 
   /** `on`: the article a field belongs to, which may no longer be the open one. Resolves to `KEEP_DRAFT` when it did not get done. */
   const change = (label: string, work: (id: string, step: Step) => Promise<void>, kind: WorkKind = 'change', on: string | undefined = activeId): Promise<unknown> => {
-    if (!on) { sayInChat('Open or create an article first.'); return Promise.resolve(KEEP_DRAFT) }
+    if (!on) { sayInChat(say('openArticleFirst')); return Promise.resolve(KEEP_DRAFT) }
     const last = workPlan(kind, label).steps.length - 1
     let done = false
     const nested = jobTrace.current !== null
@@ -727,9 +728,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       await work(on, step)
       done = true
       // "The article is updated" is only said when it was.
-      if (!nested && lineId === mark && !services.modelError?.() && JSON.stringify(await service.get(on)) === before) setNotice(`${label}: done. Nothing in the article changed.`)
+      if (!nested && lineId === mark && !services.modelError?.() && JSON.stringify(await service.get(on)) === before) setNotice(say('doneNothingInTheArticle', { label }))
       step.quiet('', last); await reload(on)
-    }, true, ' The article is updated.', kind).then(() => (done ? undefined : KEEP_DRAFT))
+    }, true, ` ${say('articleUpdated')}`, kind).then(() => (done ? undefined : KEEP_DRAFT))
   }
 
   /** Set when the writer picks another article in the list, as opposed to a job opening one. */
@@ -740,7 +741,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     const left = savedRef.current?.id
     if (left && left !== id && readDraft(textKey(left))) { if (saveTimer.current) clearTimeout(saveTimer.current); enqueue(() => saveText(left)) }
     await noticeDeleted()
-    if (!(await service.list()).some((a) => a.id === id)) throw new Error('It was deleted in another tab or window.')
+    if (!(await service.list()).some((a) => a.id === id)) throw new Error(say('itWasDeletedInAnother'))
     setActiveId(id)
     await port.setActive(id)
     await reload(id)
@@ -752,12 +753,12 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const selectForJob = (id: string): Promise<void> => { jobAbout.current = id; return select(id) }
 
   const articlePorts = { run: (label: string, work: () => Promise<void>, doneNote?: string) => run(label, work, true, doneNote ?? ''), service, refreshList, select: selectForJob }
-  const createArticle = (): Promise<void> => createArticleFlow({ ...articlePorts, sayInChat, askName: () => dialogs.ask('Name of the new article?') })
+  const createArticle = (): Promise<void> => createArticleFlow({ ...articlePorts, sayInChat, askName: () => dialogs.ask(say('nameOfTheNewArticle')) })
 
   const renameArticle = (): Promise<void> => renameArticleFlow({
     ...articlePorts, activeId, sayInChat, reload,
     currentName: (id) => { const current = articles.find((a) => a.id === id); return current?.name ?? current?.title ?? '' },
-    askName: (initial) => dialogs.ask('New name for this article?', { initial }),
+    askName: (initial) => dialogs.ask(say('newNameForThisArticle'), { initial }),
   })
 
   /** Deletes the open article after a yes: its record, what was typed for it and what was said about it. Then another article is opened, or none. */
@@ -767,9 +768,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     const current = articles.find((a) => a.id === id)
     const name = (current?.name ?? current?.title) || 'Untitled'
     const working = (): boolean => (jobRef.current !== null && jobAbout.current === id) || (styleReading?.id === id && styleReading.state === 'reading')
-    const refuse = (): void => setBannerText({ text: `“${name}” is being worked on, so it was not deleted. Wait for that to finish, or stop it, and delete it then.`, inChat: false })
+    const refuse = (): void => setBannerText({ text: say('beingWorkedOn', { name }), inChat: false })
     if (working()) return refuse()
-    if (!(await dialogs.confirm(`Delete “${name}”? Its text, versions, sources, comments, unsaved typing and the chat about it are removed. Other articles stay. This cannot be undone. Export the article first if you want to keep it.`, { yes: 'Delete article', danger: true }))) return
+    if (!(await dialogs.confirm(say('deleteItsTextVersionsSources', { name }), { yes: say('deleteArticle2'), danger: true }))) return
     if (working()) return refuse()
     try {
       if (saveTimer.current) clearTimeout(saveTimer.current)
@@ -800,10 +801,10 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         if (next) await select(next.id)
         else await port.setActive('')
       }
-      setBannerText({ text: `“${name}” was deleted.`, inChat: false })
+      setBannerText({ text: say('articleDeleted', { name }), inChat: false })
     } catch (e) {
       deletedHere.current.delete(id)
-      setBannerText({ text: `“${name}” could not be deleted: ${e instanceof Error ? e.message : String(e)}`, inChat: false })
+      setBannerText({ text: say('notDeleted', { name, reason: e instanceof Error ? e.message : String(e) }), inChat: false })
       await refreshList()
     }
   }
@@ -858,7 +859,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
 
   // ---- delete all data
   async function deleteAllData(): Promise<void> {
-    await run('Deleting', async () => {
+    await run(say('jobDeleting'), async () => {
       if (saveTimer.current) clearTimeout(saveTimer.current)
       await queue.current.catch(() => undefined)
       savedRef.current = undefined
@@ -876,7 +877,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       setPerms(await services.permissions.get()); permsRef.current = undefined
       chatRead.current = true
       setModelTick((n) => n + 1)
-      const gone: ChatLine = { id: ++lineId, from: 'aielia', text: 'All your data was deleted.' }
+      const gone: ChatLine = { id: ++lineId, from: 'aielia', text: say('allDeleted') }
       setChatRaw([gone])
       // The host starts the page afresh, which reads the chat from storage, so the line is put there.
       await chatSaving.current
@@ -887,7 +888,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
 
   // ---- publish, export, import
   const publish = (): Promise<void> => publishFlow<ArticleBundle>({
-    activeId, sayInChat, askLabel: () => dialogs.ask('Label for this published version (optional)?'), flushDraft, service, autoModel: () => services.models.auto(),
+    activeId, sayInChat, askLabel: () => dialogs.ask(say('labelForThisPublishedVersion')), flushDraft, service, autoModel: () => services.models.auto(),
     run: (label, work, kind) => run(label, work, true, '', kind as WorkKind),
     recheckBeforePublish: () => (permsRef.current ?? perms)?.recheckBeforePublish !== false, folder: () => folderRef.current?.reader,
     setBundle, setNotice: (text) => setNotice(text),
@@ -911,20 +912,20 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
 
   /** Asked for by a click, so it writes the text on screen at once: a browser refuses a clipboard write that waits for something else first. */
   async function copyFormatted(withSources: boolean): Promise<void> {
-    const copied = 'The article was copied with its formatting. Paste it where you want it.'
+    const copied = say('copiedFormatted')
     const markdown = withSources && meta ? markdownWithSources(draft, meta, false) : draft
     try {
       const html = markdownToClipboardHtml(markdown, { title: meta?.title, generator: 'Aielia Write', aiGenerated: true })
       await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([markdown], { type: 'text/plain' }) })])
       sayInChat(copied)
     } catch {
-      sayInChat('The browser did not allow copying. Export a web page or a Word file instead.')
+      sayInChat(say('copyNotAllowed'))
       return
     }
     const id = activeId
     if (!id) return
     let after = ''
-    await run('Keeping this version', async () => { await flushDraft(); await keepExported(id, copied, (line) => { after = line }) }, true, '', 'other', false)
+    await run(say('jobKeepingVersion'), async () => { await flushDraft(); await keepExported(id, copied, (line) => { after = line }) }, true, '', 'other', false)
     // Said last, so the job's own lines do not take its place.
     setBannerText({ text: `${copied} ${after}`.trim(), inChat: false })
   }
@@ -934,13 +935,13 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     try {
       await printDocument(markdown, { title: meta?.title })
     } catch {
-      sayInChat('The article could not be printed. Export a web page or a Word file instead.')
+      sayInChat(say('notPrinted'))
       return
     }
     const id = activeId
     if (!id) return
-    const said = 'The article was sent to print.'
-    await run('Keeping this version', async () => { await flushDraft(); await keepExported(id, said) }, true, '', 'other', false)
+    const said = say('sentToPrint')
+    await run(say('jobKeepingVersion'), async () => { await flushDraft(); await keepExported(id, said) }, true, '', 'other', false)
   }
   const exportArticle = (format: ExportFormat, withSources = false): Promise<void> => {
     if (format === 'copy') return copyFormatted(withSources)
@@ -956,9 +957,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
 
   const importPorts = (): ImportPorts => ({ service, refreshList, select: selectForJob, setNotice,
     // With no key there is no model to read a style with, so the note says what a key adds instead of reporting a failed reading.
-    prepareFromText: (id, step, at) => (sample ? Promise.resolve('Add your AI key and Aielia can draft a style sheet from it.') : prepareFromText(id, undefined, step as Step, at)) })
+    prepareFromText: (id, step, at) => (sample ? Promise.resolve(say('keyForStyle')) : prepareFromText(id, undefined, step as Step, at)) })
   async function importArticle(file: File): Promise<void> {
-    await run('Importing', (step) => (/\.docx$/i.test(file.name) ? importWordFile(file, step) : /\.(pdf|doc|pptx?|pps|ppsx)$/i.test(file.name) ? importExtractedFile(file, step) : importArticleWork(importPorts(), file, step)), true, '', 'import')
+    await run(say('jobImporting'), (step) => (/\.docx$/i.test(file.name) ? importWordFile(file, step) : /\.(pdf|doc|pptx?|pps|ppsx)$/i.test(file.name) ? importExtractedFile(file, step) : importArticleWork(importPorts(), file, step)), true, '', 'import')
   }
 
   /** The text of a PDF, old Word or PowerPoint file becomes a copy: only the words come over, not styles; a scanned PDF has no words. */
@@ -989,17 +990,17 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   }
 
   async function openPage(): Promise<void> {
-    const address = await dialogs.ask('Address of the web page to bring in and edit (http:// or https://)?')
+    const address = await dialogs.ask(say('addressOfTheWebPage'))
     if (!address?.trim()) return
-    await run('Reading the page', (step) => openPageWork(importPorts(), address, step), true, '', 'page')
+    await run(say('jobReadingPage'), (step) => openPageWork(importPorts(), address, step), true, '', 'page')
   }
 
   // ---- history
   const saveVersion = async (): Promise<void> => {
-    const label = await dialogs.ask('Name this version (optional)?')
+    const label = await dialogs.ask(say('nameThisVersionOptional'))
     // Closing the question saves nothing.
     if (label === undefined) return
-    change('Saving the version', async (id) => { await service.saveVersion(id, label) })
+    change(say('jobSavingVersion'), async (id) => { await service.saveVersion(id, label) })
   }
   const openVersion = (index: number, mode: 'view' | 'compare'): void => openVersionFlow({
     activeId, sayInChat: (text) => { versionNotice.current = text; sayInChat(text) }, run: (label, work) => run(label, work), flushDraft, service,
@@ -1008,8 +1009,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     bringTextForward: () => { if (!isWide()) setTab('text'); else if (panelOverlays(document.querySelector('.write__panel'))) setRailOpen(false) },
   }, index, mode)
   const restoreVersion = async (index: number): Promise<void> => {
-    if (!(await dialogs.confirm('Restore this version as your working article? The article as it is now is saved first, so nothing is lost.', { yes: 'Restore', title: 'Restore this version?' }))) return
-    change('Restoring', async (id) => { await service.restore(id, index); setNotice('Restored. The article as it was before is in History.') })
+    if (!(await dialogs.confirm(say('restoreThisVersionAsYour'), { yes: say('restore'), title: say('restoreThisVersion2') }))) return
+    change(say('jobRestoring'), async (id) => { await service.restore(id, index); setNotice(say('restoredTheArticleAsIt')) })
   }
 
   // ---- style sheet and links drawn from the text
@@ -1078,8 +1079,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
 
   // ---- links
   const removeLink = async (linkId: string, origin: string): Promise<void> => {
-    if (origin !== 'proposed' && !(await dialogs.confirm('Remove this link? You confirmed or drew it yourself.', { yes: 'Remove' }))) return
-    change('Removing the link', async (id) => { await service.removeDependency(id, linkId) })
+    if (origin !== 'proposed' && !(await dialogs.confirm(say('removeThisLinkYouConfirmed'), { yes: say('remove') }))) return
+    change(say('jobRemovingLink'), async (id) => { await service.removeDependency(id, linkId) })
   }
 
   // ---- comments and sources under the text
@@ -1111,7 +1112,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const pickFolder = (): void => pickFolderFlow({ run: (label, work) => run(label, work), pickFolder: services.pickFolder, sayInChat, setFolder })
   const useFolderFile = (path: string): void => useFolderFileFlow({ folder, change: (label, work) => change(label, work), service, autoModel: () => services.models.auto(), setNotice: (t) => setNotice(t), placeSource }, path)
 
-  const readSourceNow = (sourceId: string): void => void change('Reading the page', async (id) => {
+  const readSourceNow = (sourceId: string): void => void change(say('jobReadingPage'), async (id) => {
     const r = await service.readSource(id, sourceId, services.models.auto())
     setNotice(sourceReadNotice(r))
   })
@@ -1138,11 +1139,11 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   }, [activeId])
 
   // ---- issues in batches
-  const resolveCategory = (category: IssueCategory): void => void change('Working on it', async (id) => {
+  const resolveCategory = (category: IssueCategory): void => void change(say('jobWorking'), async (id) => {
     const r = await service.resolveCategory(id, category, { model: chatModel })
     setNotes([{ category, done: r.done, note: r.note }])
   }, 'resolve')
-  const resolveAll = (): void => void change(`Resolving with ${modelLabel(chatModel)}`, async (id, step) => {
+  const resolveAll = (): void => void change(say('resolvingWith', { model: modelLabel(chatModel) }), async (id, step) => {
     const reports = await service.resolveAll(id, { model: chatModel, onProgress: (done, total, category) => step.quiet(`${category}`, 1, [done, total]), shouldStop: step.stopped })
     setNotes(reports.filter((r) => r.done > 0 || r.note).map((r) => ({ category: r.category, done: r.done, note: r.note })))
   }, 'resolve')
@@ -1244,50 +1245,50 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
                 onResolve={resolveCategory}
                 onResolveAll={resolveAll}
                 onClearNotes={() => setNotes([])}
-                onAccept={(sid) => change('Applying', async (id) => { const r = await service.acceptSuggestionAndUpdate(id, sid, undefined, { analyze: false }); if (!r.ok) setNotice(r.reason) })}
-                onReject={(sid) => change('Saving', async (id) => { await service.rejectSuggestionById(id, sid) })}
-                onEditSuggestion={(sid, t) => change('Saving', async (id) => { await service.editSuggestion(id, sid, t) }, 'change', m.id)}
-                onCommentState={(cid, st) => change('Saving', async (id) => { await service.setCommentState(id, cid, st) })}
-                onEditComment={(cid, t) => change('Saving', async (id) => { await service.editComment(id, cid, { text: t }) }, 'change', m.id)}
-                onClearSection={(sid) => change('Saving', async (id) => { await service.setReview(id, sid, 'clean') })}
-                onConfirmLink={(lid) => change('Saving', async (id) => { await service.confirmDependency(id, lid) })}
-                onRemoveLink={(lid) => change('Saving', async (id) => { await service.removeDependency(id, lid) })}
-                onEditCorrection={(cid, t) => change('Saving', async (id) => { await service.editCorrection(id, cid, { note: t }) }, 'change', m.id)}
+                onAccept={(sid) => change(say('jobApplying'), async (id) => { const r = await service.acceptSuggestionAndUpdate(id, sid, undefined, { analyze: false }); if (!r.ok) setNotice(r.reason) })}
+                onReject={(sid) => change(say('jobSaving'), async (id) => { await service.rejectSuggestionById(id, sid) })}
+                onEditSuggestion={(sid, t) => change(say('jobSaving'), async (id) => { await service.editSuggestion(id, sid, t) }, 'change', m.id)}
+                onCommentState={(cid, st) => change(say('jobSaving'), async (id) => { await service.setCommentState(id, cid, st) })}
+                onEditComment={(cid, t) => change(say('jobSaving'), async (id) => { await service.editComment(id, cid, { text: t }) }, 'change', m.id)}
+                onClearSection={(sid) => change(say('jobSaving'), async (id) => { await service.setReview(id, sid, 'clean') })}
+                onConfirmLink={(lid) => change(say('jobSaving'), async (id) => { await service.confirmDependency(id, lid) })}
+                onRemoveLink={(lid) => change(say('jobSaving'), async (id) => { await service.removeDependency(id, lid) })}
+                onEditCorrection={(cid, t) => change(say('jobSaving'), async (id) => { await service.editCorrection(id, cid, { note: t }) }, 'change', m.id)}
                 onJump={jumpTo}
               />
   const panelOf = (id: string): React.ReactNode => {
     if (id === 'settings') return (
-      <SettingsPane showPublish={showPublish} activity={services.activity} activityTick={activityTick} hostName={services.hostName} connection={connection && { value: connection.value, onSave: (c) => { try { connection.onSave(c); sayInChat('The connection is saved.') } catch (e) { sayInChat(`The connection could not be saved: ${e instanceof Error ? e.message : String(e)}`) } }, onForget: () => { try { connection.onForget(); sayInChat('The connection was forgotten.') } catch (e) { sayInChat(`The connection could not be forgotten: ${e instanceof Error ? e.message : String(e)}`) } } }} github={services.setGithubToken ? { token: services.githubToken, onSave: (t) => run('Saving the GitHub token', async () => { await services.setGithubToken?.(t); setModelTick((n) => n + 1); sayInChat(t?.trim() ? 'The GitHub token is saved.' : 'The GitHub token is removed.') }) } : undefined} perms={perms} busy={busy !== null} onDeleteAll={() => void deleteAllData()} autoModel={services.models.auto()} chatModel={chatModel} suggestions={services.models.suggestions} onAutoModel={(m) => void run(`Switching the automatic checks to ${m}`, async () => { await services.models.setAuto(m); setModelTick((t) => t + 1); sayInChat(`Automatic checks now use ${m}.`) })} onSave={(p) => run('Saving the settings', async () => { await services.permissions.set(p); permsRef.current = p; setPerms(p); sayInChat('Settings saved.') })} />
+      <SettingsPane showPublish={showPublish} activity={services.activity} activityTick={activityTick} hostName={services.hostName} connection={connection && { value: connection.value, onSave: (c) => { try { connection.onSave(c); sayInChat(say('connectionSaved')) } catch (e) { sayInChat(say('connectionNotSaved', { reason: e instanceof Error ? e.message : String(e) })) } }, onForget: () => { try { connection.onForget(); sayInChat(say('connectionForgotten')) } catch (e) { sayInChat(say('connectionNotForgotten', { reason: e instanceof Error ? e.message : String(e) })) } } }} github={services.setGithubToken ? { token: services.githubToken, onSave: (t) => run(say('jobSavingToken'), async () => { await services.setGithubToken?.(t); setModelTick((n) => n + 1); sayInChat(t?.trim() ? say('tokenSaved') : say('tokenRemoved')) }) } : undefined} perms={perms} busy={busy !== null} onDeleteAll={() => void deleteAllData()} autoModel={services.models.auto()} chatModel={chatModel} suggestions={services.models.suggestions} onAutoModel={(m) => void run(say('switchingChecks', { model: m }), async () => { await services.models.setAuto(m); setModelTick((t) => t + 1); sayInChat(say('checksNowUse', { model: m })) })} onSave={(p) => run(say('jobSavingSettings'), async () => { await services.permissions.set(p); permsRef.current = p; setPerms(p); sayInChat(say('settingsSaved')) })} />
     )
     // Said once, in the panel that is shown.
-    if (!ready || !meta) return id === tab ? <p className="write__muted">Create or import an article to use the panels.</p> : null
+    if (!ready || !meta) return id === tab ? <p className="write__muted">{say('createOrImportAnArticle')}</p> : null
     switch (id) {
       case 'style': return (
-        <StylePanel meta={meta} hasText={bundle.markdown.trim().length > 0} reading={styleReading && styleReading.id === activeId ? styleReading : undefined} busy={busy !== null} onBrief={(b) => change('Saving the brief', async (id) => { await service.setBrief(id, b) }, 'change', meta.id)} onDerive={deriveStyle} />
+        <StylePanel meta={meta} hasText={bundle.markdown.trim().length > 0} reading={styleReading && styleReading.id === activeId ? styleReading : undefined} busy={busy !== null} onBrief={(b) => change(say('jobSavingBrief'), async (id) => { await service.setBrief(id, b) }, 'change', meta.id)} onDerive={deriveStyle} />
       )
       case 'ideas': return (
         <IdeasPanel meta={meta} onSave={(text) => saveScratchpad(meta.id, text)} />
       )
       case 'issues': return (
         <>
-          <h2 className="write__panehead">Issues</h2>
+          <h2 className="write__panehead">{say('issues')}</h2>
           {issuesNode(meta)}
         </>
       )
       case 'sources': return (
         <>
-          <h2 className="write__panehead">Sources</h2>
+          <h2 className="write__panehead">{say('sources')}</h2>
           <SourcesPanel
             meta={meta}
             busy={busy !== null}
             onJump={jumpTo}
             onRead={(sourceId) => readSourceNow(sourceId)}
-            onAcceptNew={(sourceId) => change('Saving', async (id) => { const r = await service.acceptSourceChange(id, sourceId); if (!r.ok && r.reason) setNotice(r.reason) })}
+            onAcceptNew={(sourceId) => change(say('jobSaving'), async (id) => { const r = await service.acceptSourceChange(id, sourceId); if (!r.ok && r.reason) setNotice(r.reason) })}
           />
         </>
       )
       case 'history': return (
-        <HistoryPanel articleId={meta.id} versions={versions} working={working} busy={busy !== null} onSave={saveVersion} onView={(i) => openVersion(i, 'view')} onCompare={(i) => openVersion(i, 'compare')} onRestore={restoreVersion} onRename={(i, l) => change('Saving', async (id) => { await service.renameVersion(id, i, l) }, 'change', meta.id)} />
+        <HistoryPanel articleId={meta.id} versions={versions} working={working} busy={busy !== null} onSave={saveVersion} onView={(i) => openVersion(i, 'view')} onCompare={(i) => openVersion(i, 'compare')} onRestore={restoreVersion} onRename={(i, l) => change(say('jobSaving'), async (id) => { await service.renameVersion(id, i, l) }, 'change', meta.id)} />
       )
       default: return null
     }
@@ -1309,18 +1310,18 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       // Not saved: the writer stays here and is told why, instead of a press that does nothing.
       appSwitch={appSwitch && ((target) => void flushDraft().then(() => appSwitch(target), (e) => setNotice(saveFailureText(e))))}
       busy={busy !== null}
-      badge={<span className="write__badge" title="Early-stage alpha software — expect rough edges and breaking changes.">Alpha</span>}
+      badge={<span className="write__badge" title={say('earlyStageAlphaSoftwareExpect')}>{say('alpha')}</span>}
       headerItems={<>
-        <ArticleSwitcher articles={articles} activeId={activeId} onSelect={(id) => void run('Opening the article', async () => { await select(id) }, true, ' It is open.').then(() => { switchedByWriter.current = true })} onRename={() => void renameArticle()} onDelete={() => void deleteArticle()} onNew={() => void createArticle()} onImport={(f) => void importArticle(f)} onOpenPage={services.canReadPages ? () => void openPage() : undefined} />
+        <ArticleSwitcher articles={articles} activeId={activeId} onSelect={(id) => void run(say('jobOpeningArticle'), async () => { await select(id) }, true, ' It is open.').then(() => { switchedByWriter.current = true })} onRename={() => void renameArticle()} onDelete={() => void deleteArticle()} onNew={() => void createArticle()} onImport={(f) => void importArticle(f)} onOpenPage={services.canReadPages ? () => void openPage() : undefined} />
         <ExportMenu disabled={!activeId || busy !== null} open={meta ? openWork(meta) : []} sources={meta ? citedSourceCount(draft, meta) : 0} claimsUnknown={Boolean(meta && meta.claims.length === 0 && bundle?.markdown.trim() && meta.claimsCheckedText !== textFingerprint(bundle.markdown))} onReview={() => { if (meta) showIssues(collectIssues(meta).map((b) => b.category).filter((c) => c !== 'links' && c !== 'stale')) }} onExport={(format, withSources) => void exportArticle(format, withSources)} />
-        {showPublish && <button type="button" className="write__primary" onClick={() => void publish()} disabled={!activeId || busy !== null}>Publish</button>}
+        {showPublish && <button type="button" className="write__primary" onClick={() => void publish()} disabled={!activeId || busy !== null}>{say('publish')}</button>}
       </>}
       spend={<SpendBadge usd={(void spendTick, services.spentUsd())} tokens={(void spendTick, shownTokens(services.spend.snapshot()))} byType={(void spendTick, services.spendByType())} hostName={services.hostName} />}
       notice={<>
         {sample && <SampleNotice onAddKey={sample.onAddKey} own={ownInSample} kept={services.keepsOwn} />}
         {((busy && !(isWide() || tab === 'chat')) || (banner && (!banner.inChat || !(isWide() || tab === 'chat')))) && <p className="write__notice" role="status">{busy && !(isWide() || tab === 'chat') ? `${busy}…` : banner?.text}</p>}
       </>}
-      statusLabel="How close the article is to publishable"
+      statusLabel={say('howPublishable')}
       status={readiness && meta ? <StatusCounts readiness={readiness} unchecked={meta.claims.filter((c) => c.kind === 'factual' && effectiveSourceStatus(c, meta.sources) === 'attached').length} hasClaims={meta.claims.length > 0} hasText={Boolean(bundle?.markdown.trim())} checked={Boolean(bundle && meta.claimsCheckedText === textFingerprint(bundle.markdown))} onOpen={showIssues} /> : undefined}
       tabs={SIDE_TABS.map((t) => ({ ...t, icon: RAIL_ICONS[t.id], badge: t.id === 'issues' ? issues : undefined, badgeLabel: `${issues} issues` }))}
       panel={panelOf}
@@ -1341,12 +1342,12 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
           lines={chatShown}
           model={chatModel}
           suggestions={services.models.suggestions}
-          onModel={(m) => void run(`Switching the chat model to ${m}`, async () => { await services.models.setChat(m); setModelTick((t) => t + 1); sayInChat(`The chat now uses ${m}.`) })}
+          onModel={(m) => void run(say('switchingChat', { model: m }), async () => { await services.models.setChat(m); setModelTick((t) => t + 1); sayInChat(say('chatNowUses', { model: m })) })}
           input={chatInput}
           onInput={setChatInput}
           mode={effectiveMode}
           onMode={setChatMode}
-          editLabel={view === 'outline' ? 'Edit the outline' : 'Edit the article'}
+          editLabel={view === 'outline' ? say('editOutline') : say('editArticle')}
           busy={busy !== null}
           canAct={Boolean(activeId)}
           shown={shown}
@@ -1366,15 +1367,15 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
           <>
             <div className="write__viewbar">
             {viewing && (
-              <div className="write__seg write__viewtoggle" role="group" aria-label="Which text">
-                <button type="button" aria-pressed={!showHistory} className={!showHistory ? 'is-on' : ''} onClick={() => { setShowHistory(false); setViewing(null) }}>Current</button>
-                <button type="button" aria-pressed={showHistory} className={showHistory ? 'is-on' : ''} onClick={() => setShowHistory(true)}>History</button>
+              <div className="write__seg write__viewtoggle" role="group" aria-label={say('whichText')}>
+                <button type="button" aria-pressed={!showHistory} className={!showHistory ? 'is-on' : ''} onClick={() => { setShowHistory(false); setViewing(null) }}>{say('current')}</button>
+                <button type="button" aria-pressed={showHistory} className={showHistory ? 'is-on' : ''} onClick={() => setShowHistory(true)}>{say('history')}</button>
               </div>
             )}
-            <div className="write__seg write__viewtoggle" role="group" aria-label="Show">
-              <button type="button" aria-label="Article view" aria-pressed={view === 'text'} className={view === 'text' ? 'is-on' : ''} onClick={() => setView('text')}>Article</button>
-              <button type="button" aria-label="Preview view" aria-pressed={view === 'preview'} className={view === 'preview' ? 'is-on' : ''} onClick={() => setView('preview')}>Preview</button>
-              <button type="button" aria-label="Outline view" aria-pressed={view === 'outline'} className={view === 'outline' ? 'is-on' : ''} onClick={() => setView('outline')}>Outline</button>
+            <div className="write__seg write__viewtoggle" role="group" aria-label={say('show')}>
+              <button type="button" aria-label={say('articleView')} aria-pressed={view === 'text'} className={view === 'text' ? 'is-on' : ''} onClick={() => setView('text')}>{say('article')}</button>
+              <button type="button" aria-label={say('previewView')} aria-pressed={view === 'preview'} className={view === 'preview' ? 'is-on' : ''} onClick={() => setView('preview')}>{say('preview')}</button>
+              <button type="button" aria-label={say('outlineView')} aria-pressed={view === 'outline'} className={view === 'outline' ? 'is-on' : ''} onClick={() => setView('outline')}>{say('outline')}</button>
             </div>
             </div>
             {viewing && showHistory && (view === 'outline' ? <VersionOutline viewing={viewing} onRestore={(i) => void restoreVersion(i)} /> : <VersionView viewing={viewing} statusLabel={STATUS_LABEL} onRestore={(i) => void restoreVersion(i)} />)}
@@ -1387,11 +1388,11 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
             <div className={`write__textview ${view !== 'text' || (viewing && showHistory) ? 'is-hidden' : ''}`}>
             <MarkedText readOnly={writing} flash={flash} textRef={textRef} value={draft} pieces={textPieces(meta, draft)} onChange={onType} onSelection={(r) => { setSelection(r); const g = grownTo.current; if (!g || g.start !== r.start || g.end !== r.end) { growth.current = []; grownTo.current = undefined; setGrownUnit(undefined) } }} onGrow={growSelection} onShrink={shrinkSelection} onPress={pressText} onDoubleClick={doubleClickText} selection={selection} />
             </div>
-            {!dockOn && <button type="button" className="write__dockchev write__dockchev--show" aria-label="Show the box under the text" title="Show the box under the text" onClick={toggleDock}>⌃</button>}
+            {!dockOn && <button type="button" className="write__dockchev write__dockchev--show" aria-label={say('showTheBoxUnderThe')} title={say('showTheBoxUnderThe')} onClick={toggleDock}>⌃</button>}
             {dockOn && <TextNotes
-              issues={unit && unitMeta ? issuesNode(unitMeta, selection ? textUnitAt(draft, selection.start, selection.end)?.quote : undefined) : <p className="write__muted">Click in the text, or highlight some, to see the issues in it. The Issues button at the side lists the whole article.</p>}
+              issues={unit && unitMeta ? issuesNode(unitMeta, selection ? textUnitAt(draft, selection.start, selection.end)?.quote : undefined) : <p className="write__muted">{say('clickInTheTextOr3')}</p>}
               issuesCount={unitIssues}
-              links={<LinksPanel meta={meta} sectionId={sectionAt(meta.sections, draft, selection)?.id} onConfirm={(lid) => change('Saving', async (id) => { await service.confirmDependency(id, lid) })} onRemove={removeLink} onAdd={(f, t, k: DependencyKind) => change('Adding the link', async (id) => { const r = await service.addDependency(id, f, t, k); if (!r.ok) setNotice(r.reason) })} />}
+              links={<LinksPanel meta={meta} sectionId={sectionAt(meta.sections, draft, selection)?.id} onConfirm={(lid) => change(say('jobSaving'), async (id) => { await service.confirmDependency(id, lid) })} onRemove={removeLink} onAdd={(f, t, k: DependencyKind) => change(say('jobAddingLink'), async (id) => { const r = await service.addDependency(id, f, t, k); if (!r.ok) setNotice(r.reason) })} />}
               history={<TextHistory markdown={draft} selection={selection} versions={bundle.snapshots.map((x, index) => ({ index, kind: x.kind, label: x.label, at: x.at, markdown: x.markdown }))} />}
               meta={meta}
               markdown={draft}
@@ -1404,27 +1405,27 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
               onHeight={(px) => resize('dock', px)}
               onAdd={addNote}
               onFiles={(files) => dropFiles(files, selection !== null)}
-              onSaveComments={(c) => change('Saving', async (id) => {
+              onSaveComments={(c) => change(say('jobSaving'), async (id) => {
                 for (const e of c.edit) await service.editComment(id, e.id, { text: e.text })
-                for (const t of c.add) { if (!selection) { setNotice('Select some text in the article to attach a new comment to it.'); break } const r = await service.addComment(id, selection, t); if (!r.ok) setNotice(r.reason) }
+                for (const t of c.add) { if (!selection) { setNotice(say('selectSomeTextInThe')); break } const r = await service.addComment(id, selection, t); if (!r.ok) setNotice(r.reason) }
                 for (const rid of c.remove) await service.deleteComment(id, rid)
               }, 'change', meta.id)}
-              onDetach={(claimId, sourceId) => change('Saving', async (id) => { await service.detachSource(id, claimId, sourceId) })}
-              onConfirm={(claimId, sourceId) => change('Saving', async (id) => { const link = meta.links.find((l) => l.kind === 'supported_by' && l.from.id === claimId && l.to.id === sourceId); if (link) await service.confirmDependency(id, link.id) })}
+              onDetach={(claimId, sourceId) => change(say('jobSaving'), async (id) => { await service.detachSource(id, claimId, sourceId) })}
+              onConfirm={(claimId, sourceId) => change(say('jobSaving'), async (id) => { const link = meta.links.find((l) => l.kind === 'supported_by' && l.from.id === claimId && l.to.id === sourceId); if (link) await service.confirmDependency(id, link.id) })}
               onRead={readSourceNow}
               canSearch={services.canSearch}
               candidates={candidates}
-              onFindSources={(claimId) => change('Searching the web', async (id) => {
+              onFindSources={(claimId) => change(say('jobSearching'), async (id) => {
                 const r = await service.findSourceCandidates(id, claimId)
                 if (r.status === 'found') {
                   setCandidates((c) => ({ ...c, [claimId]: r.results }))
-                  setNotice(r.results.length === 0 ? 'The search found no page for this claim.' : `The search found ${r.results.length === 1 ? '1 page' : `${r.results.length} pages`}, listed under the claim.`)
-                } else setNotice(r.reason ?? 'The search could not run.')
+                  setNotice(r.results.length === 0 ? say('theSearchFoundNoPage') : say('searchFoundPages', { count: r.results.length }))
+                } else setNotice(r.reason ?? say('theSearchCouldNotRun'))
               })}
-              onUseCandidate={(claimId, url) => change('Reading the page', async (id) => {
+              onUseCandidate={(claimId, url) => change(say('jobReadingPage'), async (id) => {
                 const r = await service.useSourceCandidate(id, claimId, url)
                 setCandidates((c) => { const { [claimId]: _gone, ...rest } = c; void _gone; return rest })
-                setNotice(!r.ok ? r.reason ?? 'That page could not be used.' : r.read === 'read' || r.read === 'unchanged' ? 'Source added and read. Check the claim against it when you like.' : 'Source added, but the page could not be read here. Paste the passage to check against it.')
+                setNotice(!r.ok ? r.reason ?? say('thatPageCouldNotBe') : r.read === 'read' || r.read === 'unchanged' ? say('sourceAddedAndReadCheck') : say('sourceAddedButThePage'))
               })}
               onDismissCandidates={(claimId) => setCandidates((c) => { const { [claimId]: _gone, ...rest } = c; void _gone; return rest })}
               folder={folder ? { name: folder.reader.name, files: folder.files } : undefined}
@@ -1432,19 +1433,19 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
               onUseFolderFile={useFolderFile}
               onCloseFolder={() => setFolder(undefined)}
               onLines={async (sourceId) => {
-                const answer = await dialogs.ask('Keep only these lines of the file (for example 40-60). Leave empty to keep all of it.')
+                const answer = await dialogs.ask(say('keepOnlyTheseLinesOf'))
                 if (answer === undefined) return
                 const range = answer.trim() ? parseLineRange(answer) : undefined
-                if (answer.trim() && !range) { setNotice('I could not read that as lines. Type a start and an end, like 40-60.'); return }
-                change('Keeping those lines', async (id) => { const r = await service.setSourceLines(id, sourceId, range); setNotice(r.ok ? (range ? `Keeping lines ${range.from}–${range.to}. Claims checked on the old text need checking again.` : 'Keeping all of it.') : (r.reason ?? 'That did not work.')) })
+                if (answer.trim() && !range) { setNotice(say('iCouldNotReadThat')); return }
+                change(say('jobKeepingLines'), async (id) => { const r = await service.setSourceLines(id, sourceId, range); setNotice(r.ok ? (range ? say('keepingLinesClaimsCheckedOn', { from: range.from, to: range.to }) : say('keepingAllOfIt')) : (r.reason ?? say('thatDidNotWork'))) })
               }}
-              onAcceptNew={(sourceId) => change('Saving', async (id) => { const r = await service.acceptSourceChange(id, sourceId); if (!r.ok && r.reason) setNotice(r.reason) })}
-              onVerify={(claimId) => change(`Looking for a source with ${modelLabel(chatModel)}`, async (id) => { const r = await service.verifyClaims(id, { claimIds: [claimId], model: chatModel }); setNotice(verifyText(r)) })}
-              onCheck={(claimId) => change(`Checking with ${modelLabel(chatModel)}`, async (id) => { const r = await service.checkClaim(id, claimId, chatModel); setNotice(r.status === 'checked' ? `Checked with ${chatModel}: ${r.verdict.replace('_', ' ')}. ${r.reason}` : r.status === 'no_sources' ? 'There is no stored passage to check against.' : r.reason) })}
+              onAcceptNew={(sourceId) => change(say('jobSaving'), async (id) => { const r = await service.acceptSourceChange(id, sourceId); if (!r.ok && r.reason) setNotice(r.reason) })}
+              onVerify={(claimId) => change(say('lookingWith', { model: modelLabel(chatModel) }), async (id) => { const r = await service.verifyClaims(id, { claimIds: [claimId], model: chatModel }); setNotice(verifyText(r)) })}
+              onCheck={(claimId) => change(say('checkingWith', { model: modelLabel(chatModel) }), async (id) => { const r = await service.checkClaim(id, claimId, chatModel); setNotice(r.status === 'checked' ? say('checkedWith', { chatModel, verdict: r.verdict.replace('_', ' '), reason: r.reason }) : r.status === 'no_sources' ? say('thereIsNoStoredPassage') : r.reason) })}
             />}
           </>
         ) : (
-          <p className="write__empty">Create an article, or import one, to begin.</p>
+          <p className="write__empty">{say('createAnArticleOrImport')}</p>
         )}
     </AppShell>
   )
