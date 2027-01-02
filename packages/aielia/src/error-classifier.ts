@@ -1,4 +1,5 @@
 import { createErrorClassifier, needsConnection, SpendCapReachedError, type ErrorClassification } from '@buildaharness/runtime'
+import { messages } from '@buildaharness/runtime/i18n'
 import type { AssistantConfig } from './config.js'
 
 export type { ErrorClassification }
@@ -9,23 +10,41 @@ export type { ErrorClassification }
 /** Where the person changes their key or token: the apps have a Settings screen, the terminal app its environment variables and /config. */
 export type ErrorSurface = 'app' | 'terminal'
 
-const APP_ADVICE = 'Check it in Settings'
-/** Whether a classified message already says where to fix it, so that a chat does not add its own advice after it. */
-// Looked for anywhere: the service's own words may be added after it.
-export const saysWhereToFix = (message: string): boolean => message.includes(APP_ADVICE)
-
-const classifierFor = (surface: ErrorSurface) => createErrorClassifier({
-  directApiBackends: ['anthropic', 'openai', 'openrouter', 'deepseek', 'local'],
-  missingCommand: "Couldn't find the Claude CLI. Check that `claude` is on your PATH, or set CLAUDE_PATH.",
-  proxyRejected: surface === 'app' ? 'The model service did not accept your access token. ' + APP_ADVICE + '.' : 'The model service did not accept your access token. Check ASSISTANT_PROXY_TOKEN, or set it with /config.',
-  directRejected: (backend) => `The ${backend} API did not accept your key. ${surface === 'app' ? `${APP_ADVICE}.` : 'Check ASSISTANT_API_KEY, or set it with /config.'}`,
+const english = {
+  checkSettings: 'Check it in Settings',
+  missingCommand: 'Couldn\'t find the Claude CLI. Check that `claude` is on your PATH, or set CLAUDE_PATH.',
+  tokenRefused: 'The model service did not accept your access token.',
+  checkToken: 'Check ASSISTANT_PROXY_TOKEN, or set it with /config.',
+  keyRefused: 'The {backend} API did not accept your key.',
+  checkKey: 'Check ASSISTANT_API_KEY, or set it with /config.',
   busy: 'The model service is busy or you have reached its rate limit. Wait a moment and try again.',
   proxyUnavailable: 'The LLM proxy is temporarily unavailable. Try again in a moment.',
   proxyError: 'The LLM proxy returned an error. Try again in a moment.',
-  proxyUnreachable: "Couldn't reach the LLM proxy. Check it's running and try again.",
-})
+  proxyUnreachable: 'Couldn\'t reach the LLM proxy. Check it\'s running and try again.',
+  serverApp: 'Couldn\'t reach your model server. Check that it is running and that its address is right in Settings.',
+  serverTerminal: 'Couldn\'t reach your model server. Check that it is running and that its address is right (localUrl).',
+  notRead: 'Aielia could not read your message, so nothing was changed. {why}',
+  noAnswerBecause: 'The model did not answer: {why}.',
+  noAnswer: 'The model did not answer (it may be busy or unreachable). If it keeps happening, check your key in Settings.',
+}
+const t = messages('aielia.errors', english)
 
-const classifiers = { app: classifierFor('app'), terminal: classifierFor('terminal') }
+/** Whether a classified message already says where to fix it, so that a chat does not add its own advice after it. */
+// Looked for anywhere: the service's own words may be added after it. The advice is its own message, put after the sentence, so this
+// holds in every language.
+export const saysWhereToFix = (message: string): boolean => message.includes(t('checkSettings'))
+
+// Made when an error is classified, in the language then in use.
+const classifierFor = (surface: ErrorSurface) => createErrorClassifier({
+  directApiBackends: ['anthropic', 'openai', 'openrouter', 'deepseek', 'local'],
+  missingCommand: t('missingCommand'),
+  proxyRejected: `${t('tokenRefused')} ${surface === 'app' ? `${t('checkSettings')}.` : t('checkToken')}`,
+  directRejected: (backend) => `${t('keyRefused', { backend })} ${surface === 'app' ? `${t('checkSettings')}.` : t('checkKey')}`,
+  busy: t('busy'),
+  proxyUnavailable: t('proxyUnavailable'),
+  proxyError: t('proxyError'),
+  proxyUnreachable: t('proxyUnreachable'),
+})
 
 /**
  * Maps a thrown turn error to user-facing copy and whether retrying is worth offering. Defaults to a generic, still-retryable message for
@@ -35,9 +54,9 @@ const classifiers = { app: classifierFor('app'), terminal: classifierFor('termin
 export function classifyError(err: unknown, backend?: AssistantConfig['llmBackend'], surface: ErrorSurface = 'app'): ErrorClassification {
   // A server of the person's own: the remedy is to start it or correct its address, not to check a network or a key.
   if (backend === 'local' && needsConnection(err)) {
-    return { message: `Couldn't reach your model server. Check that it is running and that its address is right${surface === 'app' ? ' in Settings' : ' (localUrl)'}.`, retryable: true }
+    return { message: surface === 'app' ? t('serverApp') : t('serverTerminal'), retryable: true }
   }
-  return classifiers[surface](err, backend)
+  return classifierFor(surface)(err, backend)
 }
 
 /**
@@ -46,13 +65,13 @@ export function classifyError(err: unknown, backend?: AssistantConfig['llmBacken
  */
 export function unreadMessage(error: unknown, backend?: AssistantConfig['llmBackend']): string {
   // The spending cap stopped the call: the model was never asked, and the error says what to do.
-  if (error instanceof SpendCapReachedError) return `Aielia could not read your message, so nothing was changed. ${error.message}`
-  if (error instanceof Error && error.name === 'DeclinedByUserError') return `Aielia could not read your message, so nothing was changed. ${error.message}`
+  if (error instanceof SpendCapReachedError) return t('notRead', { why: error.message })
+  if (error instanceof Error && error.name === 'DeclinedByUserError') return t('notRead', { why: error.message })
   const named = error instanceof Error && (error.name === 'FlowExecutionError' || needsConnection(error))
   // an answer that could not be parsed says nothing to a person; any other error's own words may
   const own = error instanceof Error && error.name !== 'SyntaxError' ? error.message.slice(0, 300).replace(/[\s.]+$/, '') : ''
   const why = named
     ? classifyError(error, backend).message
-    : own ? `The model did not answer: ${own}.` : 'The model did not answer (it may be busy or unreachable). If it keeps happening, check your key in Settings.'
-  return `Aielia could not read your message, so nothing was changed. ${why}`
+    : own ? t('noAnswerBecause', { why: own }) : t('noAnswer')
+  return t('notRead', { why })
 }
