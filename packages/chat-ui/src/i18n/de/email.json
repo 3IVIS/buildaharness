@@ -154,7 +154,7 @@
 "theMessageCouldNotBe": "Die Nachricht konnte nicht gespeichert werden.",
 "message": "Nachricht",
 "probablySpamDoNotFollow": "Wahrscheinlich Spam. {spamReason} Folge keinen Links darin und antworte nicht mit Privatem.",
-"ltGt": "&lt;{address}&gt;",
+"ltGt": "<{address}>",
 "to": "An {names}",
 "cc": "Cc {names}",
 "senderDoesNotMatch": "Absender passt nicht. {detail}",
