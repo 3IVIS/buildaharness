@@ -1,4 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
+import { messages } from '@buildaharness/runtime/i18n'
 import { addIdeaToList, editIdeaIn, setIdeaStateIn, suggestNewIdeas, type IdeaListResult } from '@buildaharness/runtime'
 import type { ArticleMeta, Idea } from './article-model.js'
 import { renderStyleGuide } from './article-style.js'
@@ -11,7 +12,15 @@ import { renderStyleGuide } from './article-style.js'
 
 export type IdeaResult = { ok: true; meta: ArticleMeta; idea: Idea } | { ok: false; reason: string }
 
-const WORDS = { noText: 'An idea needs some text.', noSection: (id: string) => `No section ${id}.`, duplicate: 'That idea is already in the list.', noIdea: (id: string) => `No idea ${id}.` }
+const english = {
+  noText: 'An idea needs some text.',
+  noSection: 'No section {id}.',
+  duplicate: 'That idea is already in the list.',
+  noIdea: 'No idea {id}.',
+}
+const t = messages('aielia.article-ideas', english)
+
+const WORDS = { get noText() { return t('noText') }, noSection: (id: string) => t('noSection', { id }), get duplicate() { return t('duplicate') }, noIdea: (id: string) => t('noIdea', { id }) }
 
 const sectionExists = (meta: ArticleMeta) => (id: string): boolean => meta.sections.some((s) => s.id === id)
 

@@ -1,4 +1,5 @@
 import { claimReadiness, confirmLinkRule, effectiveClaimStatus, findDanglingReferences, freezeDeep, removeLinkRule, reviewTransition, type LinkRule, type ReviewRule } from '@buildaharness/runtime'
+import { messages } from '@buildaharness/runtime/i18n'
 import type { ArticleMeta, Claim, Link, Section, Source, SourceStatus } from './article-model.js'
 
 /**
@@ -29,22 +30,33 @@ export function editClaimText(claim: Claim, quote: string, by: 'model' | 'writer
 
 // ---------------------------------------------------------------- review state
 
+const english = {
+  flagNotAllowed: 'Only the resolver or the writer can mark a section as needing review.',
+  clearNotAllowed: 'Only the writer can mark a section clean.',
+  leaveFlagged: 'Only the writer can clear needs review.',
+  noSection: 'No section {id}.',
+  noLink: 'No link {id}.',
+  protectedLink: 'Confirmed and hand-drawn links can only be removed by the writer; the assistant can propose the change.',
+  notOwner: 'Only the writer can confirm a link.',
+}
+const t = messages('aielia.article-rules', english)
+
 const REVIEW_RULE: ReviewRule<Section['review']['state']> = {
   flagged: 'needs_review',
   cleared: 'clean',
   flaggers: ['resolver'],
   owner: 'writer',
   messages: {
-    flagNotAllowed: 'Only the resolver or the writer can mark a section as needing review.',
-    clearNotAllowed: 'Only the writer can mark a section clean.',
-    leaveFlaggedNotAllowed: 'Only the writer can clear needs review.',
+    get flagNotAllowed() { return t('flagNotAllowed') },
+    get clearNotAllowed() { return t('clearNotAllowed') },
+    get leaveFlaggedNotAllowed() { return t('leaveFlagged') },
   },
 }
 
 /** The resolver may mark a section needs review; it cannot mark it clean. Only the writer clears it. */
 export function setSectionReview(meta: ArticleMeta, sectionId: string, state: Section['review']['state'], reason: string | undefined, by: Actor, now: string): { ok: true; meta: ArticleMeta } | Refusal {
   const section = meta.sections.find((s) => s.id === sectionId)
-  if (!section) return { ok: false, reason: `No section ${sectionId}.` }
+  if (!section) return { ok: false, reason: t('noSection', { id: sectionId }) }
   const allowed = reviewTransition(section.review.state, state, by, REVIEW_RULE)
   if (!allowed.ok) return allowed
   const sections = meta.sections.map((s) => (s.id === sectionId ? { ...s, review: { state, reason, setBy: by === 'assistant' ? ('editor' as const) : (by as 'resolver' | 'writer' | 'editor'), at: now } } : s))
@@ -56,9 +68,9 @@ export function setSectionReview(meta: ArticleMeta, sectionId: string, state: Se
 const LINK_RULE: LinkRule = {
   protectedOrigins: ['confirmed', 'drawn'] satisfies Link['origin'][],
   messages: {
-    missing: (id) => `No link ${id}.`,
-    protectedLink: 'Confirmed and hand-drawn links can only be removed by the writer; the assistant can propose the change.',
-    notOwner: 'Only the writer can confirm a link.',
+    missing: (id) => t('noLink', { id }),
+    get protectedLink() { return t('protectedLink') },
+    get notOwner() { return t('notOwner') },
   },
 }
 

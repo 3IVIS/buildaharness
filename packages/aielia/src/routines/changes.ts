@@ -181,6 +181,13 @@ function read(raw: unknown): Answer | undefined {
 }
 
 const english = {
+  newRoutine: 'New routine',
+  proposedNew: 'A new routine, "{name}". {changes} It starts off.',
+  sendAgain: '{why} Then send it again.',
+  noneOpen: 'No routine is open.',
+  nothingMissing: 'Nothing is missing: it can be turned on.',
+  undone: 'The change was undone.',
+  notUndone: 'It could not be undone: the routine has changed since.',
   addedRoutine: 'Added "{name}". It is off.',
   nothingAdded: 'Nothing was added.',
   stale: 'Nothing was changed: the routine was edited in the meantime. Ask again.',
