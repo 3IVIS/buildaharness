@@ -6,11 +6,48 @@ It keeps a **record** of what was said and done, and works **memories** out of i
 history. What the person states plainly is used; what was inferred waits or is marked unconfirmed; what they ask to
 forget is not used, found or learned again.
 
+**You can use it on its own.** It is a separate npm package for any app or agent, whatever it is built with. It needs
+no other part of [buildaharness](https://github.com/3IVIS/buildaharness), the project it comes from: no harness, no
+server to deploy, no account. Its one dependency is the MCP SDK; model, framework and database connectors are optional.
+
+| Your agent | Use |
+|:--|:--|
+| TypeScript or JavaScript code | [the library](#by-hand), with SQLite, [Postgres](#postgres) or a [browser store](#in-a-browser) |
+| Vercel AI SDK | [the middleware](#quickstart-vercel-ai-sdk-with-claude) |
+| A coding agent or desktop app that speaks MCP, including Claude Code | [the MCP server](#mcp-coding-agents-and-desktop-apps), with hooks for Claude Code |
+| Any other language | [the REST server](#server) |
+| Python or LangChain | the [Python client](https://github.com/3IVIS/buildaharness/tree/main/clients/python) for that server (install from the repository) |
+| Already on mem0 | [alongside it, or importing from it](#with-mem0) |
+
 **Early release (0.3).** The interface may change. It is tested with a stand-in model and with scripted scenarios on
 Claude Sonnet and Haiku (`bench/scenarios.mjs`); recall has had only a small measurement. See
 [Limitations](#limitations).
 
 Node 22.13 or later.
+
+## First try: no model, no key
+
+```bash
+npm install @buildaharness/memory
+```
+
+```js
+// first.mjs, run with: node first.mjs
+import { createMemory, InMemoryStore } from '@buildaharness/memory'
+
+const memory = createMemory({ store: new InMemoryStore() })
+
+await memory.add('I am vegetarian and I live in Gdansk.', {
+  userId: 'alice',
+  runId: 'monday',
+  facts: [{ claim: 'is vegetarian', limit: true }, { claim: 'lives in Gdansk' }],
+})
+
+const { text } = await memory.buildContext('plan dinner', { filters: { userId: 'alice', runId: 'tuesday' } })
+console.log(text) // a block for your prompt: the diet is in it, the city is not
+```
+
+Here your code states the facts. Give `createMemory` a model, as below, and it works them out from the conversation.
 
 ## Quickstart (Vercel AI SDK with Claude)
 
@@ -216,8 +253,14 @@ newest first. Size has not been measured on Postgres.
 - `endConversation` reads what has not been read. A conversation read in several pieces is then looked at as a whole
   with one more model call, which can only withdraw what turns out to have been a story, a sample or someone else's.
   It looks at the last 200 entries.
-- A [Python client](../../clients/python/README.md) for the server, with
+- The [Python client](https://github.com/3IVIS/buildaharness/tree/main/clients/python) for the server, with
   LangChain middleware, is in the repository, not on PyPI.
 
 Limits: recall gives up after one second and returns nothing (`limits.contextTimeoutMs`);
 `limits.modelCallsPerDay` caps the calls that read conversations.
+
+## Questions, bugs and licence
+
+Open an issue at [github.com/3IVIS/buildaharness/issues](https://github.com/3IVIS/buildaharness/issues), starting the
+title with `memory:`. The source and the measurement scripts named here (`bench/`) are in
+[`packages/memory`](https://github.com/3IVIS/buildaharness/tree/main/packages/memory). Apache-2.0.
