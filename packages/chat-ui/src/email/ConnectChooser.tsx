@@ -16,10 +16,10 @@ interface Props {
 
 /** The routes that are planned but not built yet are listed with a plain reason, so the list shows everything the app will do. */
 const LATER: Array<{ label: string; why: string }> = [
-  { label: 'Gmail', why: 'Signing in with Google is coming. Until then Gmail works with an app password (choose "another mail provider" above), or through Apple Mail.' },
-  { label: 'Outlook or Microsoft 365', why: 'Signing in with Microsoft is coming. Until then, use Apple Mail on this Mac.' },
-  { label: 'Proton Mail', why: 'Needs Proton Bridge running on this computer.' },
-  { label: 'Import a file', why: 'Reading .eml and mbox files.' },
+  { get label() { return t('gmailLabel') }, get why() { return t('gmailWhy') } },
+  { get label() { return t('outlookLabel') }, get why() { return t('outlookWhy') } },
+  { get label() { return t('protonLabel') }, get why() { return t('protonWhy') } },
+  { get label() { return t('importFileLabel') }, get why() { return t('importFileWhy') } },
 ]
 
 function Row({ title, detail, onClick, disabled, badge }: { title: string; detail: string; onClick?: () => void; disabled?: boolean; badge?: string }): React.JSX.Element {
@@ -45,7 +45,7 @@ export function ConnectChooser({ saved, appleMailAvailable, onPick, onOpenSaved,
         <div className="connect-group">
           <h3>{t('yourAccounts')}</h3>
           <ul className="connect-list">
-            {saved.map((a) => <Row key={a.id} title={t('open', { displayName: a.displayName })} detail="Already signed in. Opens straight away." onClick={() => onOpenSaved(a.id)} />)}
+            {saved.map((a) => <Row key={a.id} title={t('open', { displayName: a.displayName })} detail={t('alreadySignedIn')} onClick={() => onOpenSaved(a.id)} />)}
           </ul>
         </div>
       )}
@@ -55,12 +55,12 @@ export function ConnectChooser({ saved, appleMailAvailable, onPick, onOpenSaved,
         <ul className="connect-list">
           <Row
             title={t('mailAlreadyOnThisComputer')}
-            detail={appleMailAvailable ? 'No sign-in. Reads what Mail has already downloaded. Read-only.' : 'Works on a Mac only.'}
+            detail={appleMailAvailable ? t('readsDownloaded') : t('macOnly')}
             disabled={!appleMailAvailable} onClick={() => onPick('apple_mail')}
           />
           <Row
-            title="iCloud, Fastmail, Yahoo or another mail provider"
-            detail="Sign in with an app password made in your account's security settings. Works for most providers, including Gmail."
+            title={t('otherProvider')}
+            detail={t('appPasswordHint')}
             onClick={() => onPick('imap')}
           />
         </ul>
@@ -69,7 +69,7 @@ export function ConnectChooser({ saved, appleMailAvailable, onPick, onOpenSaved,
       <div className="connect-group">
         <h3>{t('coming')}</h3>
         <ul className="connect-list">
-          {LATER.map((l) => <Row key={l.label} title={l.label} detail={l.why} disabled badge="Not yet" />)}
+          {LATER.map((l) => <Row key={l.label} title={l.label} detail={l.why} disabled badge={t('notYet')} />)}
         </ul>
       </div>
 

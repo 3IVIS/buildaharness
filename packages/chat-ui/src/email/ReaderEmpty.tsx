@@ -14,5 +14,5 @@ export function EmptyState({ icon, title, text }: { icon: keyof typeof MAIL_ICON
 
 /** What the reader shows before a message is open. */
 export function ReaderEmpty({ unread = 0 }: { unread?: number }): React.JSX.Element {
-  return <EmptyState icon="mail" title={t('selectAMessageToRead')} text={`${unread > 0 ? `${unread} unread in this folder.` : 'Nothing unread here.'} Ask Aielia on the right to find, summarise or sort mail.`} />
+  return <EmptyState icon="mail" title={t('selectAMessageToRead')} text={`${unread > 0 ? t('unreadHere', { count: unread }) : t('nothingUnread')} ${t('askOnRight')}`} />
 }

@@ -6,17 +6,17 @@ import { RowMenu } from '../shared-ui/RowMenu'
 import { MailIcon } from './mail-ui'
 import { objectId, useKept } from './kept'
 
-const messages = (n: number): string => `${n} message${n === 1 ? '' : 's'}`
+const messageCount = (n: number): string => say('messageCount', { count: n })
 
 /** What was done, in the words of the bar that offers Undo. */
 function doneText(verb: MailboxVerb, n: number, folders: readonly Folder[]): string {
   switch (verb.type) {
-    case 'archive': return `Archived ${messages(n)}.`
-    case 'trash': return `Moved ${messages(n)} to Trash.`
-    case 'junk': return `Moved ${messages(n)} to Junk.`
-    case 'move': return `Moved ${messages(n)} to ${folders.find((f) => f.id === verb.folderId)?.name ?? 'the folder'}.`
-    case 'read': return `Marked ${messages(n)} as ${verb.read ? 'read' : 'unread'}.`
-    case 'snooze': return `Snoozed ${messages(n)} until ${new Date(verb.until).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}. Back then, or when Aielia is next opened.`
+    case 'archive': return say('archivedN', { messages: messageCount(n) })
+    case 'trash': return say('movedTrash', { messages: messageCount(n) })
+    case 'junk': return say('movedJunk', { messages: messageCount(n) })
+    case 'move': return say('movedTo', { messages: messageCount(n), folder: folders.find((f) => f.id === verb.folderId)?.name ?? say('theFolder') })
+    case 'read': return verb.read ? say('markedRead', { messages: messageCount(n) }) : say('markedUnread', { messages: messageCount(n) })
+    case 'snooze': return say('snoozedUntil', { messages: messageCount(n), when: new Date(verb.until).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) })
   }
 }
 
@@ -65,7 +65,7 @@ export function useMailActions(actions: MailboxActions, folders: readonly Folder
     if (!quiet) setProblem(undefined)
     let r: Awaited<ReturnType<MailboxActions['apply']>>
     try { r = await actions.apply(on[0]!.accountId, verb, on.map((m) => m.id)) } catch (e) {
-      if (!quiet) tell(`That could not be done: ${e instanceof Error ? e.message : String(e)}`)
+      if (!quiet) tell(say('couldNotBeDone', { reason: e instanceof Error ? e.message : String(e) }))
       return undefined
     }
     if (r.error && !quiet) tell(r.error)
@@ -96,10 +96,10 @@ export function useMailActions(actions: MailboxActions, folders: readonly Folder
       setGone((g) => new Set([...g].filter((t) => !last.threads.includes(t))))
       const left = new Set(all.conflicts.map((c) => c.messageId))
       setUnread((u) => unreadDelta(u, { ...last.action, entries: last.action.entries.filter((e) => !left.has(e.messageId)) }, -1))
-      if (all.conflicts.length) setProblem(`${messages(all.conflicts.length)} changed since and ${all.conflicts.length === 1 ? 'was' : 'were'} left as ${all.conflicts.length === 1 ? 'it is' : 'they are'}.`)
+      if (all.conflicts.length) setProblem(say('changedLeft', { count: all.conflicts.length }))
     } catch (e) {
       done = false
-      setProblem(`That could not be undone: ${e instanceof Error ? e.message : String(e)}`)
+      setProblem(say('couldNotBeUndone', { reason: e instanceof Error ? e.message : String(e) }))
       // What was not put back can be tried again, unless a newer change has taken the bar.
       setUndo((u) => u ?? was)
     }
@@ -162,21 +162,21 @@ export function MailActionButtons({ can, folders, here, onDo, compact = false, u
   return (
     <span className="mail-actions__icons">
       {has('archive') && button('archive', 'Archive', { type: 'archive' })}
-      {can.trash && has('trash') && button('trash', 'Delete (moves to Trash)', { type: 'trash' })}
+      {can.trash && has('trash') && button('trash', say('deleteToTrash'), { type: 'trash' })}
       {!compact && canSnooze && (
         <RowMenu lazy className="mail-actions__more" label={say('snooze')} title={say('snooze')} summary={<MailIcon name="snooze" />}>
           <span className="mail-actions__heading">{say('snoozeUntil')}</span>
           {snoozeItems()}
         </RowMenu>
       )}
-      {!compact && unread !== true && button('unread', 'Mark unread', { type: 'read', read: false })}
+      {!compact && unread !== true && button('unread', say('markUnread'), { type: 'read', read: false })}
       {(compact || unread !== false || has('junk') || targets.length > 0) && (
         <RowMenu lazy className="mail-actions__more" label={say('moreActions')} title={say('more2')} summary={<MailIcon name="more" />}>
           {extra.map((x) => <button key={x.label} type="button" onClick={x.run}>{x.label}</button>)}
-          {compact && unread !== true && item('Mark unread', { type: 'read', read: false })}
-          {unread !== false && item('Mark read', { type: 'read', read: true })}
-          {has('junk') && item('Move to Junk', { type: 'junk' })}
-          {targets.map((f) => item(`Move to ${f.name}`, { type: 'move', folderId: f.id }, f.id))}
+          {compact && unread !== true && item(say('markUnread'), { type: 'read', read: false })}
+          {unread !== false && item(say('markRead'), { type: 'read', read: true })}
+          {has('junk') && item(say('moveToJunk'), { type: 'junk' })}
+          {targets.map((f) => item(say('moveToNamed', { name: f.name }), { type: 'move', folderId: f.id }, f.id))}
           {compact && canSnooze && (
             <>
               <span className="mail-actions__heading">{say('snoozeUntil')}</span>

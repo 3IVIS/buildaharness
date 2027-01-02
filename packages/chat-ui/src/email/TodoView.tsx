@@ -61,7 +61,7 @@ export function TodoView({ items, folder = 'smart:todo', onOpenThread, onMove, o
       )}
       {items.length > 0 && (
         <ExportMenu className="email-todo__save" text={t('saveTheList')} choices={TEXT_CHOICES}
-          onExport={(format) => void exportText(format, todoDocument(groups), { title: 'To do', generator: 'Aielia Email' })} />
+          onExport={(format) => void exportText(format, todoDocument(groups), { title: t('toDoHeading'), generator: t('aieliaEmail') })} />
       )}
       {items.length === 0 && <p className="email-todo__empty">{t('nothingOnTheListYet')}</p>}
       {items.length > 0 && groups.map((g) => (

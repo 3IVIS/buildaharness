@@ -36,7 +36,7 @@ export function FilingReview({ view, onOpen, mover }: { view: FilingView; onOpen
   const newNames = useMemo(() => view.groups.filter((g) => g.isNew).map((g) => g.folder), [view])
   if (view.note) return <p role="status" className="wb__note">{view.note}</p>
   const unreviewed = filingUnreviewedNote(view)
-  const left = view.needAction === 0 ? '' : view.needAction === 1 ? '1 needs you and is left alone.' : `${view.needAction} need you and are left alone.`
+  const left = view.needAction === 0 ? '' : t('needYou', { count: view.needAction })
   // Nothing to file: no list, so no "Select all" and no "Review 0 moves".
   if (view.informative === 0) return <p role="status" className="wb__note">{view.failedCalls > 0 ? t('someMailCouldNotBe') : ''}{t('noInformativeMailToFile', { windowDays: view.windowDays, left, unreviewed })}</p>
   const picked = plannedCount(plan)
@@ -46,7 +46,7 @@ export function FilingReview({ view, onOpen, mover }: { view: FilingView; onOpen
   if (report) {
     return (
       <div className="fr">
-        <p className="wb__lead">{report.total === 0 ? t('nothingWasMoved') : `Moved ${report.total} ${report.total === 1 ? 'message' : 'messages'}:`}</p>
+        <p className="wb__lead">{report.total === 0 ? t('nothingWasMoved') : t('movedColon', { count: report.total })}</p>
         {report.moved.length > 0 && <ul className="wb__list">{report.moved.map((m) => <li key={m.folder}>{m.messages} → {m.folder}</li>)}</ul>}
         {report.error && <p className="wb__note" role="alert">{report.total === 0 ? report.error : t('theRestWereNotMoved', { error: report.error.replace(' Nothing was sent to the mail server.', '') })}</p>}
         {undone && <p className="wb__note" role="status">{t('putBackInTheInbox', { restored: undone.restored })}{undone.left > 0 ? t('leftAsTheyAreChanged', { count: undone.left }) : ''}{undone.error ? ` ${undone.error}` : ''}</p>}
@@ -123,7 +123,7 @@ export function FilingReview({ view, onOpen, mover }: { view: FilingView; onOpen
           {failed && <p className="wb__note" role="alert">{failed}</p>}
           <div className="fr__foot">
             <button type="button" className="wb__link" disabled={working} onClick={() => setReviewing(false)}>{t('backToTheList')}</button>
-            {mover && <button type="button" className="fr__primary" disabled={working || picked === 0} onClick={() => void act(async () => setReport(await mover.move(plan)))}>{working ? t('moving') : `Move ${picked} ${picked === 1 ? 'email' : 'emails'}`}</button>}
+            {mover && <button type="button" className="fr__primary" disabled={working || picked === 0} onClick={() => void act(async () => setReport(await mover.move(plan)))}>{working ? t('moving') : t('moveEmails', { count: picked })}</button>}
           </div>
         </div>
       )}
@@ -136,7 +136,7 @@ function GroupHeader({ label, ticked, total, movable, folded, onFold, onToggle }
   useEffect(() => { if (box.current) box.current.indeterminate = ticked > 0 && ticked < total }, [ticked, total])
   return (
     <div className="fr__head">
-      <button type="button" className="fr__fold" aria-expanded={!folded} aria-label={`${folded ? 'Show' : 'Hide'} ${label}`} title={folded ? t('show') : t('hide')} onClick={onFold}>{folded ? '▸' : '▾'}</button>
+      <button type="button" className="fr__fold" aria-expanded={!folded} aria-label={folded ? t('showNamed', { name: label }) : t('hideNamed', { name: label })} title={folded ? t('show') : t('hide')} onClick={onFold}>{folded ? '▸' : '▾'}</button>
       <input ref={box} type="checkbox" aria-label={t('allOf', { label })} checked={ticked === total && total > 0} disabled={!movable} onChange={(e) => onToggle(e.target.checked)} />
       <button type="button" className="fr__name" onClick={onFold}><strong>{label}</strong> <span className="wb__muted">{t('of', { ticked, total })}</span></button>
     </div>

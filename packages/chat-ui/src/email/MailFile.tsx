@@ -28,8 +28,8 @@ export function useMailFile(): { button: React.JSX.Element; sheet: React.JSX.Ele
     setFile({ name: chosen.name, messages, dropped })
   }
   const picker = useFilePicker({
-    accept: '.eml,.mbox,message/rfc822,application/mbox', label: 'Choose a mail file', onFile: (chosen) => void read(chosen).catch(() => { setProblem(t('theFileCouldNotBe')); setFile({ name: chosen.name, messages: [], dropped: 0 }) }),
-    limit: { bytes: MAX_BYTES, message: 'That file is too large to open (over 50 MB).', onError: (message) => { setProblem(message); setFile({ name: '', messages: [], dropped: 0 }) } },
+    accept: '.eml,.mbox,message/rfc822,application/mbox', label: t('chooseMailFile'), onFile: (chosen) => void read(chosen).catch(() => { setProblem(t('theFileCouldNotBe')); setFile({ name: chosen.name, messages: [], dropped: 0 }) }),
+    limit: { bytes: MAX_BYTES, message: t('mailFileTooLarge'), onError: (message) => { setProblem(message); setFile({ name: '', messages: [], dropped: 0 }) } },
   })
   const open = file?.messages.find((m) => m.id === openId)
   const button = (
@@ -39,14 +39,14 @@ export function useMailFile(): { button: React.JSX.Element; sheet: React.JSX.Ele
     </>
   )
   const sheet = file ? (
-    <SettingsSheet label={t('mailFile')} closeLabel="Close the mail file" onClose={() => { setFile(undefined); setProblem(undefined) }}>
+    <SettingsSheet label={t('mailFile')} closeLabel={t('closeMailFile')} onClose={() => { setFile(undefined); setProblem(undefined) }}>
       <div className="mail-file">
         <h2>{file.name || t('mailFile')}</h2>
         {problem ? <p role="alert">{problem}</p> : <p className="write__muted">{t('readFromTheFileOnly')}{file.dropped > 0 ? t('moreMessagesInTheFile', { dropped: file.dropped }) : ''}</p>}
         {open ? (
           <>
             {file.messages.length > 1 && <button type="button" className="write__link" onClick={() => setOpenId(undefined)}>{t('allMessages')}</button>}
-            <ExportMenu choices={TEXT_CHOICES} text={t('saveThisMessage')} onExport={(format) => { const doc = mailDocument([open]); void exportText(format, doc.markdown, { title: doc.title, generator: 'Aielia Email' }).catch(() => setProblem(t('theMessageCouldNotBe'))) }} />
+            <ExportMenu choices={TEXT_CHOICES} text={t('saveThisMessage')} onExport={(format) => { const doc = mailDocument([open]); void exportText(format, doc.markdown, { title: doc.title, generator: t('aieliaEmail') }).catch(() => setProblem(t('theMessageCouldNotBe'))) }} />
             <MailReader key={open.id} message={open} />
           </>
         ) : (

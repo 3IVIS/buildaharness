@@ -66,7 +66,7 @@ export function RulesResult({ view, keeper }: { view: RulesView; keeper?: RuleKe
   const open = view.proposals.filter((p) => !used.has(p.rule.id))
   return (
     <div>
-      <p className="wb__lead">{view.sampled === 0 ? t('thereIsNoFiledMail') : `Looked at ${view.sampled} filed ${view.sampled === 1 ? 'message' : 'messages'}. ${view.proposals.length} ${view.proposals.length === 1 ? 'rule' : 'rules'} proposed.`}</p>
+      <p className="wb__lead">{view.sampled === 0 ? t('thereIsNoFiledMail') : `${t('lookedAtFiled', { count: view.sampled })} ${t('rulesProposed', { count: view.proposals.length })}`}</p>
       <ul className="wb__list">
         {open.map((p) => (
           <li key={p.rule.id}>{p.text}
@@ -95,8 +95,8 @@ export function DraftResult({ subject, draft, refused }: { subject: string; draf
       <pre className="wb__draft">{draft.body}</pre>
       {draft.gaps.length > 0 && <p className="wb__muted">{t('toFillInBeforeIt', { questions: draft.gaps.map((g) => g.question).join('; ') })}</p>}
       <p className="wb__muted">{draft.facts.state === 'checked'
-        ? `Facts checked against the thread: ${draft.flags.length ? `${draft.flags.length} not backed by it, marked in the text.` : 'nothing unbacked found.'}`
-        : draft.facts.state === 'skipped' ? `Facts not checked: ${draft.facts.reason ?? ''}` : `Facts could NOT be checked: ${draft.facts.reason ?? ''}`}</p>
+        ? draft.flags.length ? t('factsUnbacked', { count: draft.flags.length }) : t('factsBacked')
+        : draft.facts.state === 'skipped' ? t('factsNotChecked', { reason: draft.facts.reason ?? '' }) : t('factsCouldNot', { reason: draft.facts.reason ?? '' })}</p>
       <p className="wb__muted">{t('shownHereOnlyItIs')}</p>
     </div>
   )
