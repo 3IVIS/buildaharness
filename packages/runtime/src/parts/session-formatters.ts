@@ -1,10 +1,36 @@
 // Session-level text for the CLI and the chat app (/status, /memory, /search, /goals, /undo-action, /export, /cost, /doctor): one pure formatter per view, over
 // structural input types (only the fields each one reads), so an app's own records go in as they are. Nothing here reads state or the screen.
+import { messages } from '../i18n'
 import { certaintyLabel, factStatusLabel } from './fact-memory-core'
 import { searchSnippet, timestampedFileName } from './view-text'
 import type { GoalGraphView, GoalThreadView, GoalThreadVisibility } from './goal-tree'
 import type { DoctorCheck } from './doctor'
 import type { ChatMessage, TokenUsage } from '../llm-client'
+
+const english = {
+  certainty: '{level} certainty',
+  established: 'established {date}',
+  project: 'project: {name}',
+  pending: 'Pending confirmation:',
+  none: 'None',
+  flagged: 'flagged: reads like an instruction — review before confirming',
+  rejectedBefore: 'previously rejected — restated',
+  byReviewerUnchecked: 'proposed by the memory reviewer, not independently checked',
+  byReviewer: 'proposed by the memory reviewer',
+  retire: 'Retire: {fact}',
+  youSaid: 'you said: "{words}"',
+  confirmHint: 'Use /memory confirm <n|category> or /memory reject <n|category>.',
+  facts: 'Facts I know:',
+  forgetHint: 'Use /memory forget <n> to remove one.',
+  noneYet: 'None yet',
+  reminders: 'Reminders:',
+  done: 'done',
+  weights: 'Strategy weights:',
+  decompositions: 'Learned decompositions (most recent, up to 20):',
+  recoveries: 'Recovery sequences (most recent, up to 20):',
+  success: '{percent}% success',
+}
+const t = messages('runtime.memory-summary', english)
 
 /** The fact fields the memory views read (an app's `UserFact` satisfies it). */
 export interface FactView {
@@ -134,9 +160,9 @@ const categoryLabel = (c: string): string => CATEGORY_LABELS[c] ?? c
 function formatFactLine(f: FactView, pending: PendingFactView[] = []): string {
   const chips: string[] = []
   if (f.category) chips.push(categoryLabel(f.category).toLowerCase())
-  chips.push(`${certaintyLabel(f as { confidence?: string })} certainty`)
-  chips.push(`established ${f.extractedAt.slice(0, 10)}`)
-  if (f.project) chips.push(`project: ${f.project}`)
+  chips.push(t('certainty', { level: certaintyLabel(f as { confidence?: string }) }))
+  chips.push(t('established', { date: f.extractedAt.slice(0, 10) }))
+  if (f.project) chips.push(t('project', { name: f.project }))
   // A guess held for this conversation is not saved: say so, so "Facts I know" never reads as a stored fact the assistant denied saving.
   const status = factStatusLabel(f, pending)
   if (status) chips.push(status)
@@ -151,9 +177,9 @@ function formatFactLine(f: FactView, pending: PendingFactView[] = []): string {
  * `/memory reject <n>` take that same 1-based number, not a per-category one.
  */
 function formatPendingConfirmation(pending: PendingFactView[]): string {
-  const lines = ['\nPending confirmation:']
+  const lines = [`\n${t('pending')}`]
   if (pending.length === 0) {
-    lines.push('  None')
+    lines.push(`  ${t('none')}`)
     return lines.join('\n')
   }
   const byCategory = new Map<string, { fact: PendingFactView; n: number }[]>()
@@ -165,14 +191,14 @@ function formatPendingConfirmation(pending: PendingFactView[]): string {
   for (const [category, entries] of byCategory) {
     lines.push(`  ${categoryLabel(category)}:`)
     for (const { fact, n } of entries) {
-      const suffix = fact.flagged ? ' (flagged: reads like an instruction — review before confirming)' : fact.previouslyRejected ? ' (previously rejected — restated)' : ''
-      const reviewerNote = fact.stagedBy === 'reviewer' ? ` (proposed by the memory reviewer${fact.verification === 'not_checked' ? ', not independently checked' : ''})` : ''
-      const head = fact.proposedOp === 'retire' ? `Retire: ${fact.text}` : fact.text
+      const suffix = fact.flagged ? ` (${t('flagged')})` : fact.previouslyRejected ? ` (${t('rejectedBefore')})` : ''
+      const reviewerNote = fact.stagedBy === 'reviewer' ? ` (${fact.verification === 'not_checked' ? t('byReviewerUnchecked') : t('byReviewer')})` : ''
+      const head = fact.proposedOp === 'retire' ? t('retire', { fact: fact.text }) : fact.text
       lines.push(`    ${n}. ${head}${suffix}${reviewerNote}`)
-      if (fact.stagedBy === 'reviewer' && fact.evidence) lines.push(`       you said: "${fact.evidence}"`)
+      if (fact.stagedBy === 'reviewer' && fact.evidence) lines.push(`       ${t('youSaid', { words: fact.evidence })}`)
     }
   }
-  lines.push('  Use /memory confirm <n|category> or /memory reject <n|category>.')
+  lines.push(`  ${t('confirmHint')}`)
   return lines.join('\n')
 }
 
@@ -189,46 +215,46 @@ export function formatMemoryPendingOutcome(action: 'confirmed' | 'rejected' | 'f
 export function formatMemorySummary(summary: MemorySummaryView): string {
   const sections: string[] = []
 
-  sections.push('Facts I know:')
+  sections.push(t('facts'))
   sections.push(
     summary.facts.length > 0
-      ? [...summary.facts.map((f, i) => `  ${i + 1}. ${formatFactLine(f, summary.pending)}`), '  Use /memory forget <n> to remove one.'].join('\n')
-      : '  None yet',
+      ? [...summary.facts.map((f, i) => `  ${i + 1}. ${formatFactLine(f, summary.pending)}`), `  ${t('forgetHint')}`].join('\n')
+      : `  ${t('noneYet')}`,
   )
 
-  sections.push('\nReminders:')
+  sections.push(`\n${t('reminders')}`)
   sections.push(
     summary.reminders.length > 0
-      ? summary.reminders.map((r) => `  - ${r.rawText}${r.done ? ' (done)' : ''}`).join('\n')
-      : '  None yet',
+      ? summary.reminders.map((r) => `  - ${r.rawText}${r.done ? ` (${t('done')})` : ''}`).join('\n')
+      : `  ${t('noneYet')}`,
   )
 
   sections.push(formatPendingConfirmation(summary.pending))
 
   const strategyWeightEntries = Object.entries(summary.experience.strategyWeights)
-  sections.push('\nStrategy weights:')
+  sections.push(`\n${t('weights')}`)
   sections.push(
     strategyWeightEntries.length > 0
       ? strategyWeightEntries.map(([key, weight]) => `  - ${key}: ${weight.toFixed(3)}`).join('\n')
-      : '  None yet',
+      : `  ${t('noneYet')}`,
   )
 
-  sections.push('\nLearned decompositions (most recent, up to 20):')
+  sections.push(`\n${t('decompositions')}`)
   sections.push(
     summary.experience.decompositions.length > 0
       ? summary.experience.decompositions
-          .map((d) => `  - ${d.task_type}: ${d.decomposition.join(' → ')} (${(d.success_rate * 100).toFixed(0)}% success)`)
+          .map((d) => `  - ${d.task_type}: ${d.decomposition.join(' → ')} (${t('success', { percent: (d.success_rate * 100).toFixed(0) })})`)
           .join('\n')
-      : '  None yet',
+      : `  ${t('noneYet')}`,
   )
 
-  sections.push('\nRecovery sequences (most recent, up to 20):')
+  sections.push(`\n${t('recoveries')}`)
   sections.push(
     summary.experience.recoverySequences.length > 0
       ? summary.experience.recoverySequences
-          .map((r) => `  - ${r.failure_class}: ${r.strategy_sequence.join(' → ')} (${(r.success_rate * 100).toFixed(0)}% success)`)
+          .map((r) => `  - ${r.failure_class}: ${r.strategy_sequence.join(' → ')} (${t('success', { percent: (r.success_rate * 100).toFixed(0) })})`)
           .join('\n')
-      : '  None yet',
+      : `  ${t('noneYet')}`,
   )
 
   return sections.join('\n')

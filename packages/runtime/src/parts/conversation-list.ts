@@ -1,6 +1,14 @@
 // The saved conversations of a chat app: which there are, what each is called and when it was last used. The messages themselves stay where the
 // session store keeps them, under each conversation's id; this is only the list, kept in the same memory store, so it goes when that store goes.
+import { messages } from '../i18n'
 import type { MemoryAdapter } from '../memory/adapter'
+
+const english = {
+  today: 'Today',
+  yesterday: 'Yesterday',
+  earlier: 'Earlier',
+}
+const t = messages('runtime.chat-days', english)
 
 export interface Conversation {
   id: string
@@ -23,14 +31,14 @@ export function conversationTitle(text: string): string {
   return `${space > CONVERSATION_TITLE_MAX / 2 ? cut.slice(0, space) : cut}…`
 }
 
-export type ConversationGroup = { label: 'Today' | 'Yesterday' | 'Earlier'; items: Conversation[] }
+export type ConversationGroup = { label: string; items: Conversation[] }
 
 /** The list by day of last use, in the reader's local time; empty days are left out. `items` are expected newest first. */
 export function groupConversationsByDay(items: readonly Conversation[], now: Date): ConversationGroup[] {
   const day = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
   const today = day(now)
   const yesterday = day(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
-  const groups: ConversationGroup[] = [{ label: 'Today', items: [] }, { label: 'Yesterday', items: [] }, { label: 'Earlier', items: [] }]
+  const groups: ConversationGroup[] = [{ label: t('today'), items: [] }, { label: t('yesterday'), items: [] }, { label: t('earlier'), items: [] }]
   for (const item of items) {
     const at = day(new Date(item.updatedAt))
     groups[at >= today ? 0 : at >= yesterday ? 1 : 2]!.items.push(item)

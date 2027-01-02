@@ -1,8 +1,21 @@
 // The settings screen's view model: which connection options exist and how they read, whether a field is pinned by the environment, the patch a save sends
 // (only what changed), a layer choice stored only when it differs from the layer's default, the usage table and the health list rows, and the "n of m on" state
 // of a group of layers. Pure; the screen draws what these return.
+import { messages } from '../i18n'
 import { ANTHROPIC_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL, OPENROUTER_DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL } from '../model-defaults'
 import type { TokenUsage } from '../llm-client'
+
+const english = {
+  tokensInOut: '{input} in / {output} out tokens',
+  noUsage: 'No usage yet this session.',
+  lastTurn: 'Last turn',
+  thisSession: 'This session',
+  claudeCost: 'Cost is real usage from your Claude Code session — may read $0 on a Pro/Max subscription.',
+  estimatedCost: 'Cost is an approximate estimate from a static pricing table, not real billing data.',
+  tokens: 'Tokens',
+  cost: 'Cost',
+}
+const t = messages('runtime.usage', english)
 
 /** The model backends a user can be connected through. */
 export type LlmBackendId = 'proxy' | 'claude-cli' | 'anthropic' | 'openai' | 'openrouter' | 'deepseek' | 'local'
@@ -80,22 +93,22 @@ export interface UsageTableRow {
 
 export type UsageTableView = { empty: true; text: string } | { empty: false; headers: [string, string, string]; rows: UsageTableRow[]; footnote?: string }
 
-const usageTokens = (u: TokenUsage): string => `${u.inputTokens.toLocaleString()} in / ${u.outputTokens.toLocaleString()} out tokens`
+const usageTokens = (u: TokenUsage): string => t('tokensInOut', { input: u.inputTokens, output: u.outputTokens })
 const usageCost = (u: TokenUsage): string => (u.costUsd !== undefined ? `~$${u.costUsd.toFixed(4)}` : '—')
 
 /** Usage as a small table (tokens and estimated cost per row); the empty-state wording matches the `/cost` text so Settings and `/cost` never disagree. */
 export function usageTableView(lastTurn: TokenUsage | undefined, session: TokenUsage, backend: string): UsageTableView {
-  if (!lastTurn && session.inputTokens === 0 && session.outputTokens === 0) return { empty: true, text: 'No usage yet this session.' }
+  if (!lastTurn && session.inputTokens === 0 && session.outputTokens === 0) return { empty: true, text: t('noUsage') }
   const rows: UsageTableRow[] = []
-  if (lastTurn) rows.push({ label: 'Last turn', tokens: usageTokens(lastTurn), cost: usageCost(lastTurn) })
-  rows.push({ label: 'This session', tokens: usageTokens(session), cost: usageCost(session) })
+  if (lastTurn) rows.push({ label: t('lastTurn'), tokens: usageTokens(lastTurn), cost: usageCost(lastTurn) })
+  rows.push({ label: t('thisSession'), tokens: usageTokens(session), cost: usageCost(session) })
   const footnote =
     backend === 'claude-cli'
-      ? 'Cost is real usage from your Claude Code session — may read $0 on a Pro/Max subscription.'
+      ? t('claudeCost')
       : session.costUsd !== undefined
-        ? 'Cost is an approximate estimate from a static pricing table, not real billing data.'
+        ? t('estimatedCost')
         : undefined
-  return { empty: false, headers: ['', 'Tokens', 'Cost'], rows, ...(footnote ? { footnote } : {}) }
+  return { empty: false, headers: ['', t('tokens'), t('cost')], rows, ...(footnote ? { footnote } : {}) }
 }
 
 export interface HealthRowView {
