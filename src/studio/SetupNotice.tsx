@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { currentApp, sharedController } from './current-app'
 import { shippedTemplates } from './templates'
-import type { RunTemplate } from './run-controller'
+import type { RunTemplate } from '../app-screen/run-controller'
 
 export function SetupNotice({ templates }: { templates?: readonly RunTemplate[] } = {}) {
   const id = useSyncExternalStore(currentApp.subscribe, currentApp.get)

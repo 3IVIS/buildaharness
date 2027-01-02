@@ -1,6 +1,6 @@
 // The ready-made apps as cards: a name, one line of what the app does, and an Open button. Used on the start screen and at the top of the
 // ready-made apps view, so a person picks an app by what it does, not from a row of links.
-import type { RunTemplate } from './run-controller'
+import type { RunTemplate } from '../app-screen/run-controller'
 
 /** Brings the app's own heading into view and moves the cursor there, so a click on a card visibly does something. */
 export function showApp(): void {

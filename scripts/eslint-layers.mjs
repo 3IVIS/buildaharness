@@ -89,9 +89,11 @@ export const LAYERS = {
   // The Studio shell (platform plan section 6): runs a template in the tab on the browser ports of the runtime. It reads the design
   // format (spec), the libraries it runs (harness, runtime), the part descriptions and capabilities (nodes) and the project (project).
   // The canvas app imports it; it imports nothing of the canvas.
-  'src/studio': { name: null, mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/project', 'packages/app-generator'] },
+  // The screen an app is used through, and its run logic. It knows no Studio: the Studio and the shared-app page import it.
+  'src/app-screen': { name: null, mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/project', 'packages/app-generator'] },
+  'src/studio': { name: null, mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/project', 'packages/app-generator', 'src/app-screen'] },
   // The canvas app at the repository root.
-  src: { name: null, mayImport: ['spec', 'packages/nodes', 'src/studio'] },
+  src: { name: null, mayImport: ['spec', 'packages/nodes', 'src/studio', 'src/app-screen'] },
 }
 
 const SCOPE = '@buildaharness/'

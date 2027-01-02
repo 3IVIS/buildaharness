@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { describe, expect, it } from 'vitest'
 import { createMemorySettingsStore } from '@buildaharness/runtime'
 import { openIdbFsBackend } from '@buildaharness/runtime/browser'
-import { createRunController } from './run-controller'
+import { createRunController } from '../app-screen/run-controller'
 import { toy } from './run-fixture'
 
 const file = (name: string, text: string) => ({ name, size: text.length, text: async () => text })

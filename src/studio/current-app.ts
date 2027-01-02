@@ -3,7 +3,7 @@
  * notice above the canvas ("not set up yet: model key, documents") both read the same controller, so what a person sets up in the popup
  * is what the notice reflects. A design opened from a file, or described in words, is not a ready-made app: nothing is set up for it here.
  */
-import { createRunController, type RunController, type RunTemplate } from './run-controller'
+import { createRunController, type RunController, type RunTemplate } from '../app-screen/run-controller'
 import { studioKey } from './session-key'
 
 let current: string | undefined
