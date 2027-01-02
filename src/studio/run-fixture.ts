@@ -5,7 +5,7 @@ import { createApprovals, memoryStore, type ActionKind } from '@buildaharness/ru
 import { createAppSession, type ActionSpec } from '@buildaharness/runtime/app'
 import type { FsBackend } from '@buildaharness/runtime'
 import type { AppManifest } from '@buildaharness/project'
-import type { RunTemplate } from './run-controller'
+import type { RunTemplate } from '../app-screen/run-controller'
 
 // A small app of the same shape a generated browser entry gives: documents in /docs, an action that counts them, and an action that
 // stages the removal of one, which the person approves or declines.

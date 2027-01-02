@@ -1,0 +1,35 @@
+.app-screen { max-width: 680px; margin: 0 auto; padding: 24px 16px 64px; font: 16px/1.55 system-ui, sans-serif; color: #1a1d24; overflow-wrap: anywhere; }
+body { margin: 0; background: #f4f6fb; }
+.app-screen h1 { margin: 0; font-size: 28px; line-height: 1.2; }
+.app-screen h2 { margin: 0 0 10px; font-size: 18px; display: flex; align-items: center; gap: 10px; }
+.app-screen h3 { font-size: 15px; margin: 12px 0 4px; }
+.app-sub { color: #4a5060; margin: 6px 0 20px; }
+.app-card { background: #fff; border: 1px solid #dde1ea; border-radius: 12px; padding: 18px; margin: 0 0 14px; }
+.app-card ul { padding-left: 20px; margin: 8px 0; }
+.app-warning { background: #fff8e6; border-color: #e8cf85; }
+.app-approve { border: 2px solid #223a8f; }
+.app-screen button, .app-screen input { font: inherit; }
+.app-screen button { min-height: 44px; padding: 6px 16px; border-radius: 8px; border: 1px solid #b9c0d0; background: #fff; cursor: pointer; }
+.app-screen button:disabled { opacity: 0.5; cursor: default; }
+.app-screen button.app-main { background: #223a8f; border-color: #223a8f; color: #fff; font-weight: 600; }
+.app-screen button.app-quiet { border: 0; background: none; color: #223a8f; text-decoration: underline; padding: 6px 12px 6px 0; }
+.app-screen input[type="password"], .app-screen input[type="number"] { min-height: 40px; padding: 4px 10px; border: 1px solid #b9c0d0; border-radius: 8px; max-width: 100%; box-sizing: border-box; }
+.app-screen input[type="number"] { width: 7em; }
+.app-screen input[type="file"] { display: block; max-width: 100%; margin-top: 8px; }
+.app-screen summary { cursor: pointer; min-height: 32px; }
+.app-screen form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 8px; }
+.app-screen form input { display: block; width: 260px; }
+.app-choice, .app-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.app-drop { border: 2px dashed #b9c0d0; border-radius: 10px; padding: 14px; }
+.app-note { color: #5a6072; font-size: 14px; }
+.app-good { color: #046c4e; font-weight: 600; }
+.app-bad { color: #a61b1b; }
+.app-pre { white-space: pre-wrap; font-size: 14px; }
+.app-step { display: inline-flex; flex: none; width: 28px; height: 28px; border-radius: 50%; align-items: center; justify-content: center; background: #e3e8f6; font-size: 14px; }
+.app-step--done { background: #046c4e; color: #fff; }
+.app-answers { list-style: none; padding: 0 !important; }
+.app-answers li { border-top: 1px solid #eceef4; padding: 10px 0; }
+.app-answers dl { margin: 4px 0 0; }
+.app-answers dl div { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.app-answers dt { color: #5a6072; min-width: 9em; }
+.app-answers dd { margin: 0; }

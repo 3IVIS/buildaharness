@@ -3,7 +3,7 @@
 // it can run) and is handed on to the installed runtime. Nothing is compiled in the page.
 import { appManifest, readProject, unpackProject, type AppManifest, type ProjectSettingsType } from '@buildaharness/project'
 import partsFile from '@buildaharness/nodes/parts.json'
-import type { RunTemplate } from './run-controller'
+import type { RunTemplate } from '../app-screen/run-controller'
 
 export type OpenResult =
   | { kind: 'template'; template: RunTemplate; settings: ProjectSettingsType; name: string }

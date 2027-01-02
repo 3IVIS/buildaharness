@@ -3,7 +3,7 @@
 // not what this does.)
 import { readProject, unpackProject } from '@buildaharness/project'
 import partsFile from '@buildaharness/nodes/parts.json'
-import type { CaseResult } from './run-controller'
+import type { CaseResult } from '../app-screen/run-controller'
 
 export interface KeptDesign {
   name: string

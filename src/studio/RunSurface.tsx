@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { plainSummary, whatCouldGoWrong } from '@buildaharness/project'
 import partsCatalogue from '@buildaharness/nodes/parts.json'
-import { type CaseResult, type RunController, type RunTemplate } from './run-controller'
+import { type CaseResult, type RunController, type RunTemplate } from '../app-screen/run-controller'
 import { handOffDesign } from './handoff'
 import { openProject } from './project-open'
 import { shippedTemplates } from './templates'

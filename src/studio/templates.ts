@@ -1,7 +1,7 @@
 // The templates the Studio ships: the manifest of each and its generated browser app, bundled by this build (scripts/build-templates.mjs
 // writes them to ./templates-generated before the build). Where none were generated the list is empty and the Run panel says so.
 import type { AppManifest } from '@buildaharness/project'
-import { actionFunctionName, type BrowserAppFactory, type RunTemplate } from './run-controller'
+import { actionFunctionName, type BrowserAppFactory, type RunTemplate } from '../app-screen/run-controller'
 
 const manifests = import.meta.glob('./templates-generated/*/manifest.json', { eager: true, import: 'default' }) as Record<string, AppManifest & { title?: string; blurb?: string }>
 const browsers = import.meta.glob('./templates-generated/*/src/browser.ts') as Record<string, () => Promise<BrowserAppFactory>>

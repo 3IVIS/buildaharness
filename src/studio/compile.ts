@@ -5,7 +5,7 @@
 // person wrote, and it is not run in the tab until the review of that case is done.
 import partsFile from '@buildaharness/nodes/parts.json'
 import type { Observed } from '@buildaharness/runtime/testkit'
-import type { CaseResult } from './run-controller'
+import type { CaseResult } from '../app-screen/run-controller'
 import { runCasesInWorker } from './sandbox'
 
 export type CompileOutcome = { ok: true; results: CaseResult[]; ms: Record<string, number>; /** Files the design leaves for a person to write; here they are stand-ins, so a case that needs them can fail for that reason. */ yours?: string[] } | { ok: false; message: string }
