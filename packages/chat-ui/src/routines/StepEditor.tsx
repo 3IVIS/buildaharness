@@ -1,3 +1,4 @@
+import { t as say } from '../messages/routines'
 import { useEffect, useRef } from 'react'
 import { useDraft, KEEP_DRAFT } from '../shared-ui/drafts'
 import { ROUTINE_STEP_LABELS, type RoutineStep, type StepCard, type StepRefChoice } from '@buildaharness/aielia'
@@ -69,7 +70,7 @@ export function StepEditor({ draftKey, step, card, last, onSave, onMove, onClose
       <label>{label}
         <select value={current} onChange={(e) => put(key, e.target.value)}>
           <option value="">{none}</option>
-          {current && !choices.some((c) => c.id === current) && <option value={current}>A step that cannot be used here</option>}
+          {current && !choices.some((c) => c.id === current) && <option value={current}>{say('aStepThatCannotBe')}</option>}
           {choices.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
         </select>
       </label>
@@ -79,8 +80,8 @@ export function StepEditor({ draftKey, step, card, last, onSave, onMove, onClose
     const chosen = value('inputs') as string[]
     return (
       <fieldset>
-        <legend>Uses the output of</legend>
-        {card.choices.output.length === 0 && <span className="write__muted">No earlier step has an output.</span>}
+        <legend>{say('usesTheOutputOf')}</legend>
+        {card.choices.output.length === 0 && <span className="write__muted">{say('noEarlierStepHasAn')}</span>}
         {card.choices.output.map((c) => (
           <label key={c.id} className="routine-check">
             <input type="checkbox" checked={chosen.includes(c.id)} onChange={(e) => put('inputs', e.target.checked ? [...chosen, c.id] : chosen.filter((i) => i !== c.id))} />
@@ -93,42 +94,42 @@ export function StepEditor({ draftKey, step, card, last, onSave, onMove, onClose
 
   function fields(): React.ReactNode {
     switch (step.type) {
-      case 'fetch_page': return input('url', 'Page address', 'url')
-      case 'changed_since_last': return <>{pick('input', 'Compares the output of', card.choices.text, 'Choose a step')}{input('about', 'Watch only the part about (optional; a model reads it when the text differs)')}</>
-      case 'web_search': return <>{input('query', 'Search for')}{input('maxResults', 'Results, at most (1 to 20)', 'number')}</>
-      case 'read_mail': return <>{input('folder', 'Folder')}{input('from', 'Only from')}{input('sinceHours', 'Only the last hours', 'number')}</>
+      case 'fetch_page': return input('url', say('pageAddress'), 'url')
+      case 'changed_since_last': return <>{pick('input', say('comparesOutput'), card.choices.text, say('chooseStep'))}{input('about', say('watchAbout'))}</>
+      case 'web_search': return <>{input('query', say('searchFor'))}{input('maxResults', say('maxResults'), 'number')}</>
+      case 'read_mail': return <>{input('folder', say('folder'))}{input('from', say('onlyFrom'))}{input('sinceHours', say('lastHours'), 'number')}</>
       case 'ask_model': return (
         <>
-          <label>Task
+          <label>{say('task')}
             <select value={text(value('task'))} onChange={(e) => put('task', e.target.value)}>
-              <option value="summarise">Summarise</option>
-              <option value="extract">Extract</option>
-              <option value="judge">Answer yes or no</option>
+              <option value="summarise">{say('summarise')}</option>
+              <option value="extract">{say('extract')}</option>
+              <option value="judge">{say('answerYesOrNo')}</option>
             </select>
           </label>
-          {area('instructions', 'Instructions')}
-          {value('task') === 'extract' && input('fields', 'What to extract, separated by commas')}
+          {area('instructions', say('instructions'))}
+          {value('task') === 'extract' && input('fields', say('whatExtract'))}
           {inputs()}
         </>
       )
-      case 'write_email': return <>{area('instructions', 'What the email should say')}{inputs()}</>
-      case 'send_email': return <>{pick('draft', 'Draft to send', card.choices.draft, 'Choose a draft')}{input('to', 'To (addresses separated by commas)')}</>
-      case 'notify': return <>{area('message', 'Message')}{inputs()}</>
-      case 'save_note': return <>{input('noteTitle', 'Note title')}{inputs()}</>
+      case 'write_email': return <>{area('instructions', say('emailShouldSay'))}{inputs()}</>
+      case 'send_email': return <>{pick('draft', say('draftToSend'), card.choices.draft, say('chooseDraft'))}{input('to', say('toAddresses'))}</>
+      case 'notify': return <>{area('message', say('message'))}{inputs()}</>
+      case 'save_note': return <>{input('noteTitle', say('noteTitle'))}{inputs()}</>
     }
   }
 
   return (
-    <form ref={form} className="write__form" aria-label={`Edit step ${card.number}`} noValidate onSubmit={save} onKeyDown={(e) => { if (e.key === 'Escape') cancel() }}>
-      {input('title', `Title (empty: ${ROUTINE_STEP_LABELS[step.type]})`)}
+    <form ref={form} className="write__form" aria-label={say('editStep', { number: card.number })} noValidate onSubmit={save} onKeyDown={(e) => { if (e.key === 'Escape') cancel() }}>
+      {input('title', say('titleEmpty', { name: ROUTINE_STEP_LABELS[step.type] }))}
       {fields()}
-      {pick('onlyIf', 'Only if', card.choices.yesNo, 'Always run')}
-      {changed && <p className="write__muted" role="status">This step changed after you started editing. Saving puts what you typed over it; Cancel shows the saved one.</p>}
-      <button type="submit" className="plan-primary">Save step</button>
+      {pick('onlyIf', say('onlyIf'), card.choices.yesNo, say('alwaysRun'))}
+      {changed && <p className="write__muted" role="status">{say('thisStepChangedAfterYou')}</p>}
+      <button type="submit" className="plan-primary">{say('saveStep')}</button>
       <div className="routine-actions">
-        <button type="button" className="write__link" disabled={card.number === 1} onClick={() => onMove(card.number - 2)}>Move up</button>
-        <button type="button" className="write__link" disabled={card.number === last} onClick={() => onMove(card.number)}>Move down</button>
-        <button type="button" className="write__link" onClick={cancel}>Cancel</button>
+        <button type="button" className="write__link" disabled={card.number === 1} onClick={() => onMove(card.number - 2)}>{say('moveUp')}</button>
+        <button type="button" className="write__link" disabled={card.number === last} onClick={() => onMove(card.number)}>{say('moveDown')}</button>
+        <button type="button" className="write__link" onClick={cancel}>{say('cancel')}</button>
       </div>
     </form>
   )

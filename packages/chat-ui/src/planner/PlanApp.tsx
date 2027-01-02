@@ -1,3 +1,4 @@
+import { t } from '../messages/plan'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { safeStorage } from '../shared-ui/safe-storage'
 import { noteUnsaved, useSaveBeforeLeaving } from './leave-save'
@@ -46,8 +47,8 @@ const SETTINGS_ICON = 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6'
 const TASK_ICON = 'M6 4h12v16H6zM9 12l2 2 4-4'
 const CHAT_ICON = 'M4 5h16v11H9l-5 4V5z'
 
-const VIEWS = [['outline', 'Outline'], ['timeline', 'Timeline'], ['graph', 'Graph']] as const
-const nameOf = (title: string): string => title.trim() || 'Untitled plan'
+const views = () => [['outline', t('viewOutline')], ['timeline', t('viewTimeline')], ['graph', t('viewGraph')]] as const
+const nameOf = (title: string): string => title.trim() || t('untitledPlan')
 
 export interface PlanAppProps {
   services: PlanServices
@@ -240,11 +241,11 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   const importFile = (text: string, format: 'markdown' | 'json', target: ImportTarget): void => void run(async () => {
     if (target === 'open' && plan) {
       const done = await plans.importInto(plan.id, text, format)
-      if (!done.ok) throw new Error(`Nothing was imported: ${done.reasons.map((r) => r.reason).join('; ')}`)
+      if (!done.ok) throw new Error(t('nothingWasImported', { reasons: done.reasons.map((r) => r.reason).join('; ') }))
       await show(plan.id)
     } else {
       const done = await plans.importNew(text, format)
-      if (!done.ok) throw new Error(`Nothing was imported: ${done.line === undefined ? done.reason : `line ${done.line}: ${done.reason}`}`)
+      if (!done.ok) throw new Error(t('notImported', { reason: done.line === undefined ? done.reason : t('atLine', { line: String(done.line), reason: done.reason }) }))
       await show(done.plan.id)
     }
   }).then((failed) => { if (failed !== undefined && phone) setGoTo({ tab: 'main' }) })
@@ -254,18 +255,18 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
     onDeleted?.()
   })
   const toolbar = (
-    <div className="plan-toolbar" role="toolbar" aria-label="Plan with Aielia">
-      <button type="button" className="plan-chip" disabled={chat.busy || !plan} onClick={() => void plannerChat.review()}>Review the plan</button>
-      <button type="button" className="plan-chip" disabled={chat.busy || !selected} onClick={() => void plannerChat.breakDown(selected!)}>Break down the selected task</button>
+    <div className="plan-toolbar" role="toolbar" aria-label={t('planWithAielia')}>
+      <button type="button" className="plan-chip" disabled={chat.busy || !plan} onClick={() => void plannerChat.review()}>{t('reviewThePlan')}</button>
+      <button type="button" className="plan-chip" disabled={chat.busy || !selected} onClick={() => void plannerChat.breakDown(selected!)}>{t('breakDownTheSelectedTask')}</button>
       <button type="button" className="plan-chip" disabled={chat.busy} onClick={() => {
-        if (!chat.input.trim()) chat.onInput('Draft a plan for ')
+        if (!chat.input.trim()) chat.onInput(`${t('draftPlanFor')} `)
         // On to the box, after the words already there.
         setTimeout(() => {
           const box = document.querySelector<HTMLTextAreaElement>('.write__compose textarea')
           box?.focus()
           box?.setSelectionRange(box.value.length, box.value.length)
         }, 0)
-      }}>Draft a plan</button>
+      }}>{t('draftAPlan')}</button>
     </div>
   )
 
@@ -315,7 +316,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
   const only = plan ? filterPlanTasks(plan, workplanView(plan, localDay()), filtering) : undefined
   const against = plan && comparing?.plan === plan.id ? comparing.version : undefined
   const comparison = plan && against ? comparePlans(plan, against.plan, localDay()) : undefined
-  const slip = comparison && (comparison.endSlip === 0 ? 'ends on the same day' : `ends ${Math.abs(comparison.endSlip)} working day${Math.abs(comparison.endSlip) === 1 ? '' : 's'} ${comparison.endSlip > 0 ? 'later' : 'earlier'}`)
+  const slip = comparison && (comparison.endSlip === 0 ? t('endsSameDay') : comparison.endSlip > 0 ? t('endsLater', { count: comparison.endSlip }) : t('endsEarlier', { count: -comparison.endSlip }))
 
   const closeDetails = (): void => {
     setChosen(undefined)
@@ -348,8 +349,8 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       notice={notice}
       appSwitch={appSwitch}
       store={safeStorage}
-      tabs={[...(phone ? [{ id: 'task', label: 'Task', icon: TASK_ICON }] : []), { id: 'plans', label: 'Plans', icon: PLANS_ICON }, { id: 'ready', label: 'Today', icon: READY_ICON }, { id: 'decisions', label: 'Decisions', icon: DECISIONS_ICON }, { id: 'issues', label: 'Issues', icon: ISSUES_ICON }, { id: 'history', label: 'History', icon: HISTORY_ICON }, { id: 'settings', label: 'Settings', icon: SETTINGS_ICON }]}
-      mainTab={{ label: 'Plan', icon: PLANS_ICON }}
+      tabs={[...(phone ? [{ id: 'task', label: t('tabTask'), icon: TASK_ICON }] : []), { id: 'plans', label: t('tabPlans'), icon: PLANS_ICON }, { id: 'ready', label: t('tabToday'), icon: READY_ICON }, { id: 'decisions', label: t('decisions'), icon: DECISIONS_ICON }, { id: 'issues', label: t('issues'), icon: ISSUES_ICON }, { id: 'history', label: t('history'), icon: HISTORY_ICON }, { id: 'settings', label: t('settings'), icon: SETTINGS_ICON }]}
+      mainTab={{ label: t('tabPlan'), icon: PLANS_ICON }}
       chatIcon={CHAT_ICON}
       phoneBar={['task']}
       goTo={goTo}
@@ -359,13 +360,13 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
       } }}
       spend={<SpendBadge usd={conn.spentUsd()} tokens={usage.inputTokens + usage.outputTokens} byType={conn.spendByType()} hostName={services.hostName} />}
       panel={(tab) => <>{phone && error && <p role="alert">{error}</p>}{tab === 'task'
-        ? (details || <p className="write__muted">Choose a task in the plan to see its details.</p>)
+        ? (details || <p className="write__muted">{t('chooseATaskInThe')}</p>)
         : tab === 'plans'
         ? <><PlanList plans={list ?? []} openId={plan?.id} onOpen={(id) => run(() => show(id))} onNew={create} onDelete={(id) => run(async () => { await plans.remove(id); dropDrafts(`plan:${id}:`); plannerChat.forget(id); await settings.setSetting(`collapsed:${id}`, undefined); await show(plan?.id) })} /><PlanFiles plan={plan} onImport={importFile} onError={fileError} /></>
-        : tab === 'ready' ? (plan ? <TodayPanel plan={plan} onShow={showTask} edit={edit} /> : <p className="write__muted">No plan is open.</p>)
-        : tab === 'decisions' ? (plan ? <DecisionsPanel plan={plan} onOp={recordOp} /> : <p className="write__muted">No plan is open.</p>)
-        : tab === 'issues' ? (plan ? <><h3>Issues</h3><IssuesPanel plan={plan} onShow={showTask} /><ReviewIssues plan={plan} busy={chat.busy} onShow={showTask} onFix={(id) => void plannerChat.fix(id)} onOp={recordOp} /></> : <p className="write__muted">No plan is open.</p>)
-        : tab === 'history' ? (plan ? <HistoryPanel key={plan.id} plan={plan} plans={plans} run={run} comparing={against?.at} onCompare={(version) => { setComparing(version && { plan: plan.id, version }); if (version && view === 'graph') setView('outline'); if (version && phone) setGoTo({ tab: 'main' }) }} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} /> : <p className="write__muted">No plan is open.</p>)
+        : tab === 'ready' ? (plan ? <TodayPanel plan={plan} onShow={showTask} edit={edit} /> : <p className="write__muted">{t('noPlanIsOpen')}</p>)
+        : tab === 'decisions' ? (plan ? <DecisionsPanel plan={plan} onOp={recordOp} /> : <p className="write__muted">{t('noPlanIsOpen')}</p>)
+        : tab === 'issues' ? (plan ? <><h3>{t('issues')}</h3><IssuesPanel plan={plan} onShow={showTask} /><ReviewIssues plan={plan} busy={chat.busy} onShow={showTask} onFix={(id) => void plannerChat.fix(id)} onOp={recordOp} /></> : <p className="write__muted">{t('noPlanIsOpen')}</p>)
+        : tab === 'history' ? (plan ? <HistoryPanel key={plan.id} plan={plan} plans={plans} run={run} comparing={against?.at} onCompare={(version) => { setComparing(version && { plan: plan.id, version }); if (version && view === 'graph') setView('outline'); if (version && phone) setGoTo({ tab: 'main' }) }} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} /> : <p className="write__muted">{t('noPlanIsOpen')}</p>)
         : (
           <>
             {plan && <CalendarSettings key={plan.id} plan={plan} edit={edit} />}
@@ -380,42 +381,42 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
         {error && <p role="alert">{error}</p>}
         {plannerChat.notKept && <p role="alert">{plannerChat.notKept}</p>}
         {offered && list && (
-          <div className="plan-offer" role="region" aria-label="Task from another app">
-            <p>Add to {plan ? `“${nameOf(plan.title)}”` : 'a new plan'}? <strong>{offered.title}</strong></p>
-            {offered.notes && <p className="write__muted plan-offer__notes" tabIndex={0} aria-label="Notes">{offered.notes}</p>}
-            <button type="button" className="plan-primary" onClick={addOffered}>Add task</button>{' '}
-            <button type="button" className="write__link" onClick={dismissOffer}>Dismiss</button>
+          <div className="plan-offer" role="region" aria-label={t('taskFromAnotherApp')}>
+            <p>{t('addTo')}{' '}{plan ? `“${nameOf(plan.title)}”` : 'a new plan'}? <strong>{offered.title}</strong></p>
+            {offered.notes && <p className="write__muted plan-offer__notes" tabIndex={0} aria-label={t('notes')}>{offered.notes}</p>}
+            <button type="button" className="plan-primary" onClick={addOffered}>{t('addTask')}</button>{' '}
+            <button type="button" className="write__link" onClick={dismissOffer}>{t('dismiss')}</button>
           </div>
         )}
-        {!list ? <p className="write__muted">Opening your plans…</p> : !plan ? (
+        {!list ? <p className="write__muted">{t('openingYourPlans')}</p> : !plan ? (
           <div className="plan-empty">
-            <h2>No plan yet</h2>
-            <p className="write__muted">A plan is a tree of tasks with the dependencies between them. It is kept on this device.</p>
-            <StartPlan busy={chat.busy} onDescribe={describe} other={<button type="button" className="write__link" onClick={create}>New plan</button>} />
+            <h2>{t('noPlanYet')}</h2>
+            <p className="write__muted">{t('aPlanIsATree')}</p>
+            <StartPlan busy={chat.busy} onDescribe={describe} other={<button type="button" className="write__link" onClick={create}>{t('newPlan')}</button>} />
           </div>
         ) : (
           <>
-            <h2 className="plan-title"><EditableText key={plan.id} draftKey={`plan:${plan.id}:title`} value={plan.title} onSave={rename} label="Plan title" placeholder="Untitled plan" allowEmpty /></h2>
+            <h2 className="plan-title"><EditableText key={plan.id} draftKey={`plan:${plan.id}:title`} value={plan.title} onSave={rename} label={t('planTitle')} placeholder={t('untitledPlan')} allowEmpty /></h2>
             <p className="write__muted plan-headline">
               {headline(plan)}
-              {!proposal && movable && <>{' '}<span className="plan-headline__move">· <button type="button" className="write__link plan-overdue" title="Move unfinished work to today" disabled={chat.busy} onClick={() => void plannerChat.moveToToday()}>Move to today</button></span></>}
+              {!proposal && movable && <>{' '}<span className="plan-headline__move">· <button type="button" className="write__link plan-overdue" title={t('moveUnfinishedWorkToToday')} disabled={chat.busy} onClick={() => void plannerChat.moveToToday()}>{t('moveToToday')}</button></span></>}
             </p>
             {plan.tasks.length === 0 && !proposal ? (
               <div className="plan-empty">
                 <EmptyPlanUndo plan={plan} plans={plans} onPlan={(next) => setPlan((open) => (open?.id === next.id ? next : open))} />
-                <StartPlan busy={chat.busy} onDescribe={describe} other={<button type="button" className="write__link" onClick={addFirst}>or add the first task</button>} />
+                <StartPlan busy={chat.busy} onDescribe={describe} other={<button type="button" className="write__link" onClick={addFirst}>{t('orAddTheFirstTask')}</button>} />
               </div>
             ) : (
               <>
             <div className="plan-bar">
-              <ViewTabs label="View" views={VIEWS} value={view} onPick={(v) => { setReveal(undefined); setView(v) }} />
+              <ViewTabs label={t('view')} views={views()} value={view} onPick={(v) => { setReveal(undefined); setView(v) }} />
               {view !== 'graph' && <FilterBar plan={plan} filter={filtering} onFilter={setFiltering} />}
               <div className="plan-bar__view" ref={setBarSlot} />
             </div>
             {comparison && against && view !== 'graph' && (
               <p className="plan-compare">
-                Compared with {nameOfVersion(against)}: {slip}{comparison.added ? ` · ${comparison.added} added` : ''}{comparison.removed ? ` · ${comparison.removed} removed` : ''}{' '}
-                <button type="button" className="write__link" onClick={() => { setComparing(undefined); keepFocus(viewButton) }}>Stop comparing</button>
+                {t('comparedWith')}{' '}{nameOfVersion(against)}: {slip}{comparison.added ? t('added', { added: comparison.added }) : ''}{comparison.removed ? t('removed', { removed: comparison.removed }) : ''}{' '}
+                <button type="button" className="write__link" onClick={() => { setComparing(undefined); keepFocus(viewButton) }}>{t('stopComparing')}</button>
               </p>
             )}
             {proposal && <ProposalPanel proposal={proposal} busy={chat.busy} onAccept={(ops) => void plannerChat.accept(ops).then(() => keepFocus(viewButton))} onReject={() => { plannerChat.dismissProposal(); keepFocus(viewButton) }} />}
@@ -431,7 +432,7 @@ function PlanScreen({ services, appSwitch, connection, onDeleted, notice }: Plan
           </>
         )}
       </div>
-          {!phone && details && <aside className="plan-dock" aria-label="Task details">{details}</aside>}
+          {!phone && details && <aside className="plan-dock" aria-label={t('taskDetails')}>{details}</aside>}
         </div>
       </div>
     </AppShell>
@@ -451,7 +452,7 @@ function EmptyPlanUndo({ plan, plans, onPlan }: { plan: Workplan; plans: PlanSto
   useUndoKeys(step)
   return (
     <>
-      {changed && <div role="toolbar" aria-label="Plan changes"><UndoRedo onUndo={() => step('undo')} onRedo={() => step('redo')} /></div>}
+      {changed && <div role="toolbar" aria-label={t('planChanges')}><UndoRedo onUndo={() => step('undo')} onRedo={() => step('redo')} /></div>}
       <p className="write__muted" role="status">{said}</p>
     </>
   )
@@ -462,16 +463,16 @@ function PlanList({ plans, openId, onOpen, onNew, onDelete }: { plans: PlanRef[]
   const dialogs = useDialogs()
   const add = useRef<HTMLButtonElement>(null)
   async function remove(r: PlanRef): Promise<void> {
-    if (await dialogs.confirm(`Delete "${nameOf(r.title)}" with its history and versions? This cannot be undone.`, { yes: 'Delete', danger: true })) void onDelete(r.id).then(() => keepFocus(() => add.current))
+    if (await dialogs.confirm(t('deleteWithItsHistoryAnd', { name: nameOf(r.title) }), { yes: t('delete'), danger: true })) void onDelete(r.id).then(() => keepFocus(() => add.current))
   }
   return (
     <>
-      <button ref={add} type="button" className="plan-primary" onClick={onNew}>New plan</button>
-      <ul className="write__rows" aria-label="Plans">
+      <button ref={add} type="button" className="plan-primary" onClick={onNew}>{t('newPlan')}</button>
+      <ul className="write__rows" aria-label={t('plans')}>
         {plans.map((r) => (
           <li key={r.id} className="plan-row">
             <button type="button" className="write__link plan-row__name" aria-current={r.id === openId ? 'true' : undefined} onClick={() => onOpen(r.id)}>{nameOf(r.title)}</button>
-            <IconButton label={`Delete ${nameOf(r.title)}`} icon="close" onClick={() => void remove(r)} />
+            <IconButton label={t('delete2', { name: nameOf(r.title) })} icon="close" onClick={() => void remove(r)} />
           </li>
         ))}
       </ul>

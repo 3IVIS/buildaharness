@@ -1,3 +1,4 @@
+import { t } from '../messages/plan'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import dagre from '@dagrejs/dagre'
 import { planChain, workplanView, type PlanStoreService, type Workplan, type WorkplanLink, type WorkplanTask } from '@buildaharness/aielia'
@@ -34,7 +35,7 @@ export interface GraphProps {
   barSlot?: HTMLElement | null
 }
 
-const nameOf = (t: WorkplanTask | undefined): string => t?.title.trim() || 'Untitled task'
+const nameOf = (task: WorkplanTask | undefined): string => task?.title.trim() || t('untitledTask')
 /** Taller than the shared default, so a task's name has two lines. */
 const SIZES = { boxHeight: 48 }
 /** A finger's targets are taller, so a group's name needs more room above its tasks. */
@@ -119,7 +120,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
   function link(from: string, to: string): void {
     const why = refusal(plan, view, from, to)
     if (why !== undefined) {
-      setSaid(`${name(to)} cannot depend on ${name(from)}: ${why}.`)
+      setSaid(t('cannotDependOn', { name: name(to), other: name(from), why }))
       return
     }
     setSaid('')
@@ -219,7 +220,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
     if (selected !== undefined) scroller.current?.querySelector(`[data-box="${CSS.escape(selected)}"]`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [selected, closed])
 
-  if (!some) return <p className="write__muted">Add tasks in the outline to see them as a graph.</p>
+  if (!some) return <p className="write__muted">{t('addTasksInTheOutline')}</p>
 
   const source = connect && layout.boxes.find((b) => b.id === connect.from)
 
@@ -231,18 +232,18 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
     }}>
       {inBar(barSlot, (
         <div className="graph__bar">
-          <div role="group" aria-label="Zoom">
-            <button type="button" className="plan-switch__one" aria-label="Zoom out" disabled={scale <= MIN_SCALE} onClick={() => setScale(clamp(scale / 1.25))}>−</button>
-            <button type="button" className="plan-switch__one" aria-label="Actual size" onClick={() => setScale(1)}>{Math.round(scale * 100)}%</button>
-            <button type="button" className="plan-switch__one" aria-label="Zoom in" disabled={scale >= MAX_SCALE} onClick={() => setScale(clamp(scale * 1.25))}>+</button>
-            <button type="button" className="plan-switch__one" onClick={() => fit()}>Fit</button>
+          <div role="group" aria-label={t('zoom')}>
+            <button type="button" className="plan-switch__one" aria-label={t('zoomOut')} disabled={scale <= MIN_SCALE} onClick={() => setScale(clamp(scale / 1.25))}>−</button>
+            <button type="button" className="plan-switch__one" aria-label={t('actualSize')} onClick={() => setScale(1)}>{Math.round(scale * 100)}%</button>
+            <button type="button" className="plan-switch__one" aria-label={t('zoomIn')} disabled={scale >= MAX_SCALE} onClick={() => setScale(clamp(scale * 1.25))}>+</button>
+            <button type="button" className="plan-switch__one" onClick={() => fit()}>{t('fit')}</button>
           </div>
-          {!readOnly && <Hint text="Drag a box onto another to make it depend on the first, or add it in the task's details. Pick an arrow to edit it. Drag the background to move around." />}
+          {!readOnly && <Hint text={t('dragABoxOntoAnother')} />}
         </div>
       ))}
-      {!view.schedule.ok && <p className="write__muted">The dates cannot be worked out, so the critical path is not marked.</p>}
+      {!view.schedule.ok && <p className="write__muted">{t('theDatesCannotBeWorked')}</p>}
       <p className="graph__said" role="status">{said}</p>
-      <div ref={scroller} className="graph__scroll" tabIndex={0} role="region" aria-label="Dependency graph" onPointerDown={startPan}>
+      <div ref={scroller} className="graph__scroll" tabIndex={0} role="region" aria-label={t('dependencyGraph')} onPointerDown={startPan}>
         <div style={{ width: layout.width * scale, height: layout.height * scale }}>
           <div ref={canvas} className="graph__canvas" style={{ width: layout.width, height: layout.height, transform: `scale(${scale})` }}>
             <svg width={layout.width} height={layout.height}>
@@ -260,7 +261,7 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
                     role="button"
                     tabIndex={0}
                     aria-pressed={keyOf(a) === picked}
-                    aria-label={`${name(a.to)} depends on ${name(a.from)}${a.links.length > 1 ? `, ${a.links.length} dependencies` : ''}${critical(a) ? ', on the critical path' : ''}`}
+                    aria-label={[t('edgeDepends', { task: name(a.to), other: name(a.from) }), ...(a.links.length > 1 ? [t('dependencyCount', { count: a.links.length })] : []), ...(critical(a) ? [t('onCritical')] : [])].join(', ')}
                     onClick={pick}
                     onKeyDown={(e) => {
                       if (e.key !== 'Enter' && e.key !== ' ') return
@@ -278,11 +279,11 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
             {layout.boxes.map((box) => {
               const s = tasks[box.id]
               const marks = [box.kind, chain.has(box.id) && !s?.finished && 'critical', s?.lateBy !== undefined && 'late', s?.noEstimate && 'rough', s?.finished && 'done', selected === box.id && 'selected'].filter(Boolean)
-              const words = [name(box.id), s?.duration === 0 ? 'milestone' : '', chain.has(box.id) && !s?.finished ? 'sets the end date' : '', s?.lateBy !== undefined ? `late by ${s.lateBy}` : '', s?.finished ? 'done' : ''].filter(Boolean).join(', ')
+              const words = [name(box.id), s?.duration === 0 ? t('milestone') : '', chain.has(box.id) && !s?.finished ? t('setsEndDate') : '', s?.lateBy !== undefined ? t('lateBy', { days: s.lateBy }) : '', s?.finished ? t('finished') : ''].filter(Boolean).join(', ')
               return (
                 <div key={box.id} data-box={box.id} className={['graph__box', ...marks.map((m) => `graph__box--${m}`)].join(' ')} style={{ left: box.x, top: box.y, width: box.width, height: box.height }}>
                   {box.kind !== 'task' && (
-                    <button type="button" className="graph__toggle" aria-label={`${box.kind === 'closed' ? 'Open' : 'Close'} ${nameOf(byId.get(box.id))}`} aria-expanded={box.kind === 'frame'} onClick={() => toggle(box.id)}>{box.kind === 'closed' ? '▸' : '▾'}</button>
+                    <button type="button" className="graph__toggle" aria-label={box.kind === 'closed' ? t('openNamed', { name: nameOf(byId.get(box.id)) }) : t('closeNamed', { name: nameOf(byId.get(box.id)) })} aria-expanded={box.kind === 'frame'} onClick={() => toggle(box.id)}>{box.kind === 'closed' ? '▸' : '▾'}</button>
                   )}
                   <button type="button" className="graph__name" aria-label={words} title={words} onPointerDown={(e) => startConnect(e, box.id)} onClick={() => onSelect?.(box.id)}><span className="graph__label">{name(box.id)}</span></button>
                 </div>
@@ -292,11 +293,11 @@ export function Graph({ plan, plans, onPlan, settings, edit, today = localDay(),
         </div>
       </div>
       {chosen && (
-        <section ref={editor} className="graph__link" aria-label="Dependency">
+        <section ref={editor} className="graph__link" aria-label={t('dependency')}>
           <ul>
             {chosen.links.map((l) => <li key={l.id}>{readOnly ? `${name(l.from)} → ${name(l.to)}` : <LinkFields planId={plan.id} link={l.link} other={`${name(l.from)} → ${name(l.to)}`} edit={edit} onRemove={() => scroller.current?.focus()} />}</li>)}
           </ul>
-          <button type="button" className="write__link" onClick={unpick}>Close</button>
+          <button type="button" className="write__link" onClick={unpick}>{t('close')}</button>
         </section>
       )}
     </div>

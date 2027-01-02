@@ -1,3 +1,4 @@
+import { t as say } from '../messages/plan'
 import { useEffect, useRef, useState } from 'react'
 import { planChain, workplanView, type PlanComparison, type PlanStoreService, type Workplan, type WorkplanOperation, type WorkplanTask } from '@buildaharness/aielia'
 import { outlineRows, projectDays, timelineDrag, timelineLayout, TIMELINE_DAY_WIDTH, type SpendStore, type TimelineBar, type TimelineZoom } from '@buildaharness/runtime'
@@ -13,7 +14,11 @@ import { PAGE_WIDTH, usePrinting } from './usePrinting'
 import { stepPlan, useUndoKeys } from './useUndoKeys'
 
 const ZOOMS: TimelineZoom[] = ['day', 'week', 'month']
-const ZOOM_WORDS: Record<TimelineZoom, string> = { day: 'Days', week: 'Weeks', month: 'Months' }
+const ZOOM_WORDS: Record<TimelineZoom, string> = {
+  get day() { return say('days') },
+  get week() { return say('weeks') },
+  get month() { return say('months') },
+}
 
 type Mode = 'move' | 'resize'
 interface Drag { id: string; mode: Mode; from: number; dx: number }
@@ -46,8 +51,8 @@ export interface TimelineProps {
   barSlot?: HTMLElement | null
 }
 
-const nameOf = (t: WorkplanTask): string => t.title.trim() || 'Untitled task'
-const days = (n: number): string => `${n} working day${n === 1 ? '' : 's'}`
+const nameOf = (t: WorkplanTask): string => t.title.trim() || say('untitledTask')
+const days = (n: number): string => say('nWorkingDays', { count: n })
 
 /** The plan as bars over working days, rows in the outline's order. Dragging sets "Not before" or the duration. No model is called. */
 export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay(), selected, onSelect, only, compare, barSlot }: TimelineProps): React.JSX.Element {
@@ -128,7 +133,7 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
     const starts = after.ok ? after.tasks[id]?.startDay : undefined
     const op: WorkplanOperation = { op: 'update_task', id, notBefore }
     void edit('move task', [op]).then((done) => {
-      if (done && starts !== undefined && starts > wanted.startDay) setSaid(`"${nameOf(t)}" cannot start that early: what it depends on holds it.`)
+      if (done && starts !== undefined && starts > wanted.startDay) setSaid(say('cannotStartThatEarlyWhat', { name: nameOf(t) }))
     })
   }
   const applyNow = useRef(apply)
@@ -194,10 +199,10 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
   }
   function link(from: string, to: string): void {
     const why = refusal(plan, view, from, to)
-    const names = `"${nameOf(byId.get(from)!)}" and "${nameOf(byId.get(to)!)}"`
-    if (why !== undefined) return setSaid(`${names} were not linked: it ${why}.`)
+    const names = say('bothNamed', { first: nameOf(byId.get(from)!), second: nameOf(byId.get(to)!) })
+    if (why !== undefined) return setSaid(say('wereNotLinkedIt', { names, why }))
     setSaid('')
-    void edit('add dependency', [{ op: 'add_link', from, to }]).then((done) => { if (done) setSaid(`Linked: "${nameOf(byId.get(to)!)}" now waits for "${nameOf(byId.get(from)!)}".`) })
+    void edit('add dependency', [{ op: 'add_link', from, to }]).then((done) => { if (done) setSaid(say('linkedNowWaitsFor', { name: nameOf(byId.get(to)!), other: nameOf(byId.get(from)!) })) })
   }
   const linkNow = useRef({ pointed, link })
   linkNow.current = { pointed, link }
@@ -286,7 +291,7 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
 
   const nameRow = ({ item, hasChildren, closed: shut }: (typeof rows)[number]): React.ReactNode => (
     <>
-      {hasChildren ? <button type="button" className="outline__twist" aria-expanded={!shut} aria-label={`${shut ? 'Open' : 'Close'} ${nameOf(item)}`} onClick={() => toggle(item.id)}>{shut ? '▸' : '▾'}</button> : <span className="outline__twist" />}
+      {hasChildren ? <button type="button" className="outline__twist" aria-expanded={!shut} aria-label={shut ? say('openNamed', { name: nameOf(item) }) : say('closeNamed', { name: nameOf(item) })} onClick={() => toggle(item.id)}>{shut ? '▸' : '▾'}</button> : <span className="outline__twist" />}
       <span className="outline__number">{view.numbers[item.id]}</span>
       <button type="button" className="timeline__title" data-task={item.id} title={nameOf(item)} onClick={() => onSelect?.(item.id)}>{nameOf(item)}</button>
     </>
@@ -300,12 +305,12 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
     return [
       `${view.numbers[bar.id]} ${nameOf(byId.get(bar.id)!)}: ${when}`,
       bar.kind === 'milestone' ? 'milestone' : days(s.duration),
-      s.finished ? 'done' : s.critical ? 'critical' : `${days(s.slack)} of slack`,
-      ...(s.overdueBy === undefined ? [] : [`overdue by ${days(s.overdueBy)}`]),
-      ...(s.lateBy === undefined ? [] : [`late by ${days(s.lateBy)}`]),
-      ...(s.noEstimate ? ['no estimate'] : []),
-      ...(chain.has(bar.id) && !s.finished ? ['sets the end date'] : []),
-      ...(compare?.tasks[bar.id]?.slipped ? [`${days(Math.abs(compare.tasks[bar.id]!.slipped))} ${compare.tasks[bar.id]!.slipped > 0 ? 'later' : 'earlier'} than in the compared version`] : []),
+      s.finished ? say('finished') : s.critical ? say('critical') : say('slack', { days: days(s.slack) }),
+      ...(s.overdueBy === undefined ? [] : [say('overdueBy', { days: days(s.overdueBy) })]),
+      ...(s.lateBy === undefined ? [] : [say('lateBy', { days: days(s.lateBy) })]),
+      ...(s.noEstimate ? [say('noEstimate')] : []),
+      ...(chain.has(bar.id) && !s.finished ? [say('setsEndDate')] : []),
+      ...(compare?.tasks[bar.id]?.slipped ? [compare.tasks[bar.id]!.slipped > 0 ? say('laterThanCompared', { days: days(compare.tasks[bar.id]!.slipped) }) : say('earlierThanCompared', { days: days(-compare.tasks[bar.id]!.slipped) })] : []),
     ].join(', ')
   }
 
@@ -343,7 +348,7 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
           }}
         />
         {may.resize && <span className="timeline__grip" data-testid={`grip-${bar.id}`} style={{ left: left + width - 4, top: top + BAR }} onPointerDown={(e) => start(e, bar.id, 'resize')} />}
-        {layout!.bars.length > 1 && <span className={`timeline__link${selected === bar.id ? ' timeline__link--on' : ''}`} data-testid={`link-${bar.id}`} title="Drag onto another bar to link them" style={{ left: after, top: top + BAR + (milestone ? 2 : 3) }} onPointerDown={(e) => startLink(e, bar.id)} />}
+        {layout!.bars.length > 1 && <span className={`timeline__link${selected === bar.id ? ' timeline__link--on' : ''}`} data-testid={`link-${bar.id}`} title={say('dragOntoAnotherBarTo')} style={{ left: after, top: top + BAR + (milestone ? 2 : 3) }} onPointerDown={(e) => startLink(e, bar.id)} />}
       </div>
     )
   }
@@ -398,19 +403,19 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
     <div className="timeline">
       {inBar(barSlot, (
         <div className="timeline__bar">
-          <div role="group" aria-label="Zoom">
+          <div role="group" aria-label={say('zoom')}>
             {ZOOMS.map((z) => <button key={z} type="button" className="plan-switch__one" aria-pressed={fit === undefined && zoom === z} onClick={() => { setFit(undefined); setZoom(z) }}>{ZOOM_WORDS[z]}</button>)}
-            <button type="button" className="plan-switch__one" aria-pressed={fit !== undefined} title="Show the whole plan" onClick={() => setFit(scroller.current?.clientWidth || 600)}>Fit</button>
+            <button type="button" className="plan-switch__one" aria-pressed={fit !== undefined} title={say('showTheWholePlan')} onClick={() => setFit(scroller.current?.clientWidth || 600)}>{say('fit')}</button>
           </div>
           <UndoRedo onUndo={() => step('undo')} onRedo={() => step('redo')} />
-          <Hint text={`${cal ? 'Drag a bar to set "Not before", or its end to set the duration.' : 'Set a project start in Settings to see dates and move bars. Drag the end of a bar to set the duration.'} Drag the dot after a bar onto another bar to make that one wait for it. On a bar, ← and → move it and Shift with them changes the duration.`} />
+          <Hint text={`${cal ? say('dragWithDates') : say('dragWithoutDates')} ${say('dragDot')}`} />
         </div>
       ))}
       <p className="write__muted outline__said" role="status">{said}</p>
-      {!layout ? <p role="alert">The timeline cannot be worked out. Check the dates in Settings and on the tasks.</p> : !rows.length ? <p className="write__muted">{only ? 'No task matches.' : 'No tasks yet. Add them in the outline.'}</p> : printing ? paper() : (
+      {!layout ? <p role="alert">{say('theTimelineCannotBeWorked')}</p> : !rows.length ? <p className="write__muted">{only ? say('noTaskMatches') : say('noTasksYetAddThem')}</p> : printing ? paper() : (
         <div className="timeline__body">
           {!phone && (
-            <ul className="timeline__names" aria-label="Tasks" style={{ paddingTop: axis }}>
+            <ul className="timeline__names" aria-label={say('tasks')} style={{ paddingTop: axis }}>
               {rows.map((row) => (
                 <li key={row.item.id} className={`timeline__name${selected === row.item.id ? ' timeline__name--selected' : ''}`} style={{ height: ROW, '--depth': row.depth } as React.CSSProperties}>{nameRow(row)}</li>
               ))}
@@ -429,7 +434,7 @@ export function Timeline({ plan, plans, settings, onPlan, edit, today = localDay
                   {linking && layout.bars.filter((b) => b.id === linking.from).map((b) => <line key={b.id} className="timeline__linking" x1={b.x + b.width} y1={b.row * ROW + BAR + 8} x2={linking.x} y2={linking.y} markerEnd="url(#timeline-head)" />)}
                 </svg>
                 {phone && (
-                  <ul className="timeline__over" aria-label="Tasks">
+                  <ul className="timeline__over" aria-label={say('tasks')}>
                     {rows.map((row, i) => (
                       <li key={row.item.id} style={{ top: i * ROW }}>
                         <span className={`timeline__name${selected === row.item.id ? ' timeline__name--selected' : ''}`} style={{ '--depth': row.depth } as React.CSSProperties}>{nameRow(row)}</span>

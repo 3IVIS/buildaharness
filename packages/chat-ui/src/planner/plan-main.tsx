@@ -1,3 +1,4 @@
+import { t } from '../messages/plan'
 import { StrictMode, useEffect, useState } from 'react'
 import { safeStorage, startFailure } from '../shared-ui/safe-storage'
 import { returnToConnection } from '../shared-ui/connection-return'
@@ -49,11 +50,11 @@ function Root(): React.JSX.Element {
   }, [connection, generation])
   const rebuild = (): void => { setOpened(undefined); setGeneration((n) => n + 1) }
 
-  if (error) return <p role="alert">Could not start: {error}</p>
-  if (!opened) return <p>Opening your plans…</p>
+  if (error) return <p role="alert">{t('couldNotStart', { error })}</p>
+  if (!opened) return <p>{t('openingYourPlans')}</p>
   const note = opened.sample ? (
     <SampleNote long="Changes here are not kept. Add your AI key in Settings to use Aielia on your own plans." short="Not kept."
-      action={<button type="button" className="write__sample-add" onClick={() => { safeStorage.setItem(OWN_KEY, '1'); rebuild() }}>Start my own plan</button>} />
+      action={<button type="button" className="write__sample-add" onClick={() => { safeStorage.setItem(OWN_KEY, '1'); rebuild() }}>{t('startMyOwnPlan')}</button>} />
   ) : undefined
   return (
       <PlanApp
