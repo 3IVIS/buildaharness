@@ -1,4 +1,5 @@
 import type { NextStepSuggestion } from '@buildaharness/aielia'
+import { t } from '../messages/next-steps'
 
 interface Props {
   steps: NextStepSuggestion[]
@@ -14,8 +15,8 @@ interface Props {
 export function NextStepChips({ steps, onPick }: Props): React.JSX.Element | null {
   if (steps.length === 0) return null
   return (
-    <div className="next-steps" role="group" aria-label="Suggested next steps">
-      <span className="next-steps__label">Next steps — pick one to edit, or just type your own</span>
+    <div className="next-steps" role="group" aria-label={t('suggested')}>
+      <span className="next-steps__label">{t('hint')}</span>
       <div className="next-steps__chips">
         {steps.map((step) => (
           <button key={step.description} type="button" className="next-steps__chip" title={step.rationale} onClick={() => onPick(step.description)}>

@@ -1,5 +1,6 @@
 import { SETUP_GUIDES } from '@buildaharness/aielia'
 import { OpenRouterConnect } from '../shared-ui/OpenRouterConnect'
+import { t } from '../messages/key-notice'
 
 interface Props {
   /** Opens the key setup (the same wizard first-run uses). */
@@ -17,16 +18,16 @@ export function KeyNotice({ onAddKey, onSample }: Props): React.JSX.Element {
   return (
     <div className="key-notice" role="note">
       <div className="key-notice__text">
-        <strong>Bring your own AI key to chat.</strong>
+        <strong>{t('title')}</strong>
         <span>
-          Aielia has no account of its own. Add a key from Anthropic, OpenAI, DeepSeek or OpenRouter to start; it stays in this browser.{' '}
-          <a href={SETUP_GUIDES.openrouter.url} target="_blank" rel="noopener noreferrer">New to this? Step-by-step OpenRouter guide</a>
-          {onSample && <> · <button type="button" className="write__link key-notice__sample" onClick={onSample}>See a sample first</button></>}
+          {t('body')}{' '}
+          <a href={SETUP_GUIDES.openrouter.url} target="_blank" rel="noopener noreferrer">{t('guide')}</a>
+          {onSample && <> · <button type="button" className="write__link key-notice__sample" onClick={onSample}>{t('sample')}</button></>}
         </span>
       </div>
       <div className="key-notice__actions">
         <OpenRouterConnect short />
-        <button type="button" className="key-notice__button" onClick={onAddKey}>Add your key</button>
+        <button type="button" className="key-notice__button" onClick={onAddKey}>{t('addKey')}</button>
       </div>
     </div>
   )

@@ -1,3 +1,5 @@
+import { t } from '../messages/escalation'
+
 interface Props {
   reason: string
   onRetry?: () => void
@@ -8,12 +10,12 @@ interface Props {
 export function EscalationBanner({ reason, onRetry, onSettings }: Props): React.JSX.Element {
   return (
     <div className="escalation-banner">
-      <div className="escalation-banner__title">Halted — needs your input</div>
+      <div className="escalation-banner__title">{t('title')}</div>
       <div className="escalation-banner__reason">{reason}</div>
-      {onSettings && <button type="button" className="escalation-banner__retry" onClick={onSettings}>Open Settings</button>}
+      {onSettings && <button type="button" className="escalation-banner__retry" onClick={onSettings}>{t('openSettings')}</button>}
       {onRetry && !onSettings && (
         <button type="button" className="escalation-banner__retry" onClick={onRetry}>
-          Try again
+          {t('tryAgain')}
         </button>
       )}
     </div>

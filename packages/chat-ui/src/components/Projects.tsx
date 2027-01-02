@@ -6,17 +6,18 @@ import { AttachmentChips } from './Attachments'
 import { attachFiles } from '../attach-files'
 import { fitProjectFile, type Project } from '../projects'
 import { IconButton } from '../shared-ui/icons'
+import { t } from '../messages/projects'
 
 /** Above the list of chats: which project is shown, and the way to make or change one. */
 export function ProjectPicker({ projects, value, onPick, onNew, onEdit }: { projects: readonly Project[]; value: string; onPick: (id: string) => void; onNew: () => void; onEdit: () => void }): React.JSX.Element {
   return (
     <div className="chat-list__projects">
-      <select aria-label="Project" value={value} onChange={(e) => (e.target.value === '+' ? onNew() : onPick(e.target.value))}>
-        <option value="">All chats</option>
+      <select aria-label={t('project')} value={value} onChange={(e) => (e.target.value === '+' ? onNew() : onPick(e.target.value))}>
+        <option value="">{t('allChats')}</option>
         {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        <option value="+">New project…</option>
+        <option value="+">{t('newProjectOption')}</option>
       </select>
-      {value && <IconButton label="Edit this project" icon="rename" onClick={onEdit} />}
+      {value && <IconButton label={t('edit')} icon="rename" onClick={onEdit} />}
     </div>
   )
 }
@@ -39,30 +40,30 @@ export function ProjectEditor({ project, onSave, onDelete, onCancel }: { project
     const kept = [...files]
     for (const file of added) {
       const fitted = fitProjectFile(file, kept)
-      if (!fitted) { problems.push(`${file.name} was left out: the project's files are full.`); continue }
+      if (!fitted) { problems.push(t('leftOut', { name: file.name })); continue }
       kept.push(fitted.file)
-      if (fitted.cut) problems.push(`Only the first part of ${file.name} was kept: the project's files are full.`)
+      if (fitted.cut) problems.push(t('partKept', { name: file.name }))
     }
     setFiles(kept)
     setNotes(problems)
   }
 
   return (
-    <form className="project-editor" aria-label="Project" onSubmit={(e) => { e.preventDefault(); done(); onSave({ ...project, name, instructions, files }) }}>
-      <h2 className="write__panehead">{onDelete ? 'Project' : 'New project'}</h2>
-      <label>Name<input value={name} onChange={(e) => setName(e.target.value)} autoFocus /></label>
-      <label>Instructions for its chats<textarea rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} /></label>
-      {(nameChanged || instructionsChanged) && <p className="write__muted" role="status">This project changed after you started editing. Saving puts yours over it; Cancel shows the saved one.</p>}
+    <form className="project-editor" aria-label={t('project')} onSubmit={(e) => { e.preventDefault(); done(); onSave({ ...project, name, instructions, files }) }}>
+      <h2 className="write__panehead">{onDelete ? t('project') : t('newProject')}</h2>
+      <label>{t('name')}<input value={name} onChange={(e) => setName(e.target.value)} autoFocus /></label>
+      <label>{t('instructions')}<textarea rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} /></label>
+      {(nameChanged || instructionsChanged) && <p className="write__muted" role="status">{t('changed')}</p>}
       <AttachmentChips files={files} onRemove={(i) => setFiles(files.filter((_, at) => at !== i))} />
       {notes.length > 0 && <p className="write__muted" role="status">{notes.join(' ')}</p>}
-      <input ref={picker} type="file" multiple hidden aria-label="Files of the project" onChange={(e) => { void add(Array.from(e.target.files ?? [])); e.target.value = '' }} />
-      <button type="button" onClick={() => picker.current?.click()}>Add files</button>
-      {(nameHeld || instructionsHeld || filesHeld) && <p className="write__muted" role="status">Not saved yet.</p>}
+      <input ref={picker} type="file" multiple hidden aria-label={t('files')} onChange={(e) => { void add(Array.from(e.target.files ?? [])); e.target.value = '' }} />
+      <button type="button" onClick={() => picker.current?.click()}>{t('addFiles')}</button>
+      {(nameHeld || instructionsHeld || filesHeld) && <p className="write__muted" role="status">{t('notSaved')}</p>}
       <div className="project-editor__actions">
-        <button type="submit">Save</button>
-        <button type="button" className="write__link" onClick={() => { done(); onCancel() }}>Cancel</button>
+        <button type="submit">{t('save')}</button>
+        <button type="button" className="write__link" onClick={() => { done(); onCancel() }}>{t('cancel')}</button>
         {/* In words: a "×" beside Cancel reads as "close". */}
-        {onDelete && <button type="button" className="write__link project-editor__delete" aria-label="Delete this project" onClick={onDelete}>Delete project</button>}
+        {onDelete && <button type="button" className="write__link project-editor__delete" aria-label={t('deleteThis')} onClick={onDelete}>{t('deleteProject')}</button>}
       </div>
     </form>
   )

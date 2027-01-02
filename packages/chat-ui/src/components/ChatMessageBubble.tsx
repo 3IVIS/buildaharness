@@ -3,6 +3,7 @@ import { AttachmentChips } from './Attachments'
 import { Icon, ICON_PATHS } from '../shared-ui/icons'
 import { Markdown } from '../shared-ui/Markdown'
 import { useCopy } from '../shared-ui/useCopy'
+import { t } from '../messages/bubble'
 
 interface Props {
   role: 'user' | 'assistant' | 'error'
@@ -54,7 +55,7 @@ export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRe
         <span data-testid="proposer-kind" hidden>{proposerKind}</span>
       )}
       {/* The side and colour of a bubble say who spoke; a screen reader is told in words. An error keeps its visible label. */}
-      <div className={role === 'error' ? 'bubble__role' : 'visually-hidden'}>{role === 'user' ? 'You' : role === 'assistant' ? 'Aielia' : 'Error'}</div>
+      <div className={role === 'error' ? 'bubble__role' : 'visually-hidden'}>{role === 'user' ? t('you') : role === 'assistant' ? 'Aielia' : t('error')}</div>
       {/* LOW is the common case — rendering nothing for it keeps the badge meaningful when it appears. */}
       {riskLevel && riskLevel !== 'LOW' && (
         <span className={`risk-badge risk-badge--${riskLevel.toLowerCase()}`}>{riskLevel}</span>
@@ -66,29 +67,29 @@ export function ChatMessageBubble({ role, content, riskLevel, proposerKind, onRe
         <UserContent content={content} plain={role !== 'user'} />
       )}
       <div className="bubble__footer">
-        <button type="button" className="bubble__copy" onClick={() => void copy(content)} aria-label="Copy message" title={copied ? 'Copied' : 'Copy message'}>
+        <button type="button" className="bubble__copy" onClick={() => void copy(content)} aria-label={t('copy')} title={copied ? t('copied') : t('copy')}>
           <Icon d={copied ? ICON_PATHS.check : ICON_PATHS.copy} size={16} />
           {/* The tick says it to the eye; this says it to a screen reader. */}
-          <span className="visually-hidden" aria-live="polite">{copied ? 'Copied' : ''}</span>
+          <span className="visually-hidden" aria-live="polite">{copied ? t('copied') : ''}</span>
         </button>
-        {copyFailed && <span className="bubble__copy-failed" role="alert">Could not copy. Select the text and copy it yourself.</span>}
-        {onEdit && <button type="button" className="bubble__action" onClick={onEdit} aria-label="Edit and send again" title="Edit and send again"><Icon d={ICON_PATHS.rename} size={16} /></button>}
-        {onRegenerate && <button type="button" className="bubble__action" onClick={onRegenerate} aria-label="Regenerate reply" title="Regenerate reply"><Icon d={ICON_PATHS.refresh} size={16} /></button>}
-        {onWhy && <button type="button" className="bubble__action" onClick={onWhy} aria-label="Why this answer" title="Why this answer"><Icon d={ICON_PATHS.why} size={16} /></button>}
-        {onSources && <button type="button" className="bubble__action" onClick={onSources} aria-label="Sources" title="Sources"><Icon d={ICON_PATHS.source} size={16} /></button>}
+        {copyFailed && <span className="bubble__copy-failed" role="alert">{t('copyFailed')}</span>}
+        {onEdit && <button type="button" className="bubble__action" onClick={onEdit} aria-label={t('editAndSend')} title={t('editAndSend')}><Icon d={ICON_PATHS.rename} size={16} /></button>}
+        {onRegenerate && <button type="button" className="bubble__action" onClick={onRegenerate} aria-label={t('regenerate')} title={t('regenerate')}><Icon d={ICON_PATHS.refresh} size={16} /></button>}
+        {onWhy && <button type="button" className="bubble__action" onClick={onWhy} aria-label={t('why')} title={t('why')}><Icon d={ICON_PATHS.why} size={16} /></button>}
+        {onSources && <button type="button" className="bubble__action" onClick={onSources} aria-label={t('sources')} title={t('sources')}><Icon d={ICON_PATHS.source} size={16} /></button>}
         {version && (
           <div className="bubble__versions">
-            <button type="button" aria-label="Previous version" title="Previous version" disabled={version.index === 0} onClick={() => version.onShow(version.index - 1)}>‹</button>
-            <span aria-label={`Version ${version.index + 1} of ${version.count}`}>{version.index + 1}/{version.count}</span>
-            <button type="button" aria-label="Next version" title="Next version" disabled={version.index === version.count - 1} onClick={() => version.onShow(version.index + 1)}>›</button>
+            <button type="button" aria-label={t('previous')} title={t('previous')} disabled={version.index === 0} onClick={() => version.onShow(version.index - 1)}>‹</button>
+            <span aria-label={t('versionOf', { n: version.index + 1, total: version.count })}>{version.index + 1}/{version.count}</span>
+            <button type="button" aria-label={t('next')} title={t('next')} disabled={version.index === version.count - 1} onClick={() => version.onShow(version.index + 1)}>›</button>
           </div>
         )}
       </div>
       {onConnect && (
-        <button type="button" className="bubble__connect" onClick={onConnect}>Connect a model</button>
+        <button type="button" className="bubble__connect" onClick={onConnect}>{t('connect')}</button>
       )}
       {onRetry && (
-        <button type="button" className="bubble__retry" onClick={onRetry}>Retry</button>
+        <button type="button" className="bubble__retry" onClick={onRetry}>{t('retry')}</button>
       )}
     </div>
   )

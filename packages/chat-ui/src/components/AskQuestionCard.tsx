@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { useDraft } from '../shared-ui/drafts'
 import { emptyDraft, orderedOptions, draftToAnswer, type AskAnswer, type AskQuestion, type AskResponse, type QuestionDraft } from '@buildaharness/aielia'
+import { t } from '../messages/ask-question'
 
 interface Props {
   /** Where an answer being typed is kept while the card is away. */
@@ -16,12 +17,12 @@ interface Props {
 
 /** Short, human-readable line for the resolved (already-submitted) view — the answer summary counterpart of ApprovalCard's "Approved."/"Denied." line. */
 function summarizeAnswer(answer: AskAnswer | undefined): string {
-  if (!answer) return '(no answer)'
+  if (!answer) return t('noAnswer')
   switch (answer.kind) {
     case 'selected':
       return answer.selectedLabels.join(', ')
     case 'selected_with_edit':
-      return `${answer.selectedLabels.join(', ')} (note: ${answer.editText})`
+      return t('withNote', { choices: answer.selectedLabels.join(', '), note: answer.editText })
     case 'free_text':
       return answer.freeText
   }
@@ -39,7 +40,7 @@ export function AskQuestionCard({ draftKey, questions, resolution, answer, onSub
     const byId = new Map((answer?.answers ?? []).map((a) => [a.questionId, a]))
     return (
       <div className="ask-question-card ask-question-card--resolved">
-        <div className="ask-question-card__header">Answered</div>
+        <div className="ask-question-card__header">{t('answered')}</div>
         <ul className="ask-question-card__resolved-list">
           {questions.map((q) => (
             <li key={q.id}>
@@ -94,7 +95,7 @@ export function AskQuestionCard({ draftKey, questions, resolution, answer, onSub
           {question.header && <span className="ask-question-card__chip">{question.header}</span>}
           {questions.length > 1 && (
             <span className="ask-question-card__progress">
-              Question {index + 1} of {questions.length}
+              {t('progress', { n: index + 1, total: questions.length })}
             </span>
           )}
         </div>
@@ -119,7 +120,7 @@ export function AskQuestionCard({ draftKey, questions, resolution, answer, onSub
                 />
                 <span className="ask-question-card__option-label">
                   {option.label}
-                  {option.recommended && <span className="ask-question-card__recommended"> (Recommended)</span>}
+                  {option.recommended && <span className="ask-question-card__recommended"> {t('recommended')}</span>}
                 </span>
                 {option.description && <span className="ask-question-card__option-description">{option.description}</span>}
               </label>
@@ -133,14 +134,14 @@ export function AskQuestionCard({ draftKey, questions, resolution, answer, onSub
           <div className="ask-question-card__edit">
             {!draft.showEdit ? (
               <button type="button" className="ask-question-card__add-note" onClick={() => updateDraft(question.id, { showEdit: true })}>
-                Add a note
+                {t('addNote')}
               </button>
             ) : (
               <input
                 type="text"
-                aria-label="Note about your selection"
+                aria-label={t('noteLabel')}
                 className="ask-question-card__edit-input"
-                placeholder="Add a note about your selection…"
+                placeholder={t('notePlaceholder')}
                 value={draft.editText}
                 onChange={(e) => updateDraft(question.id, { editText: e.target.value })}
               />
@@ -151,9 +152,9 @@ export function AskQuestionCard({ draftKey, questions, resolution, answer, onSub
         {allowFreeText && (
           <input
             type="text"
-            aria-label={`Your own answer: ${question.question}`}
+            aria-label={t('ownAnswer', { question: question.question })}
             className="ask-question-card__free-text"
-            placeholder="Other — type your own answer…"
+            placeholder={t('other')}
             value={draft.freeText}
             onChange={(e) => handleFreeTextChange(e.target.value)}
           />
@@ -164,15 +165,15 @@ export function AskQuestionCard({ draftKey, questions, resolution, answer, onSub
         {questions.length > 1 && (
           <>
             <button type="button" onClick={() => setIndex((i) => Math.max(0, i - 1))} disabled={index === 0}>
-              Back
+              {t('back')}
             </button>
             <button type="button" onClick={() => setIndex((i) => Math.min(questions.length - 1, i + 1))} disabled={index === questions.length - 1}>
-              Next
+              {t('next')}
             </button>
           </>
         )}
         <button type="button" className="ask-question-card__submit" onClick={handleSubmit} disabled={!allAnswered || busy}>
-          Submit
+          {t('submit')}
         </button>
       </div>
     </div>
