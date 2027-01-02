@@ -3,6 +3,7 @@
 // operations are applied as a model's, so what they add is marked `model` and its durations are guesses until edited or confirmed.
 // Built on the shared structured change (`askForChanges`); the shared `plan_drafting` part drafts a flat list of steps and fits worse.
 // Pure: no node:* and no DOM imports.
+import { messages } from '@buildaharness/runtime/i18n'
 import { askForChanges, UNTRUSTED_CONTENT_PROMPT } from '@buildaharness/runtime'
 import type { AskQuestion } from '@buildaharness/harness'
 import type { ILLMClient, OperationBatch, TokenUsage } from '@buildaharness/runtime'
@@ -13,6 +14,15 @@ import { NAME_TASKS_RULE } from './names.js'
 import type { Workplan } from './model.js'
 import { applyWorkplanOperations, previewWorkplanChange } from './operations.js'
 import type { WorkplanItem, WorkplanOperation } from './operations.js'
+
+const english = {
+  taskGone: 'Nothing was changed: the task to break down is no longer in the plan.',
+  nothingDrafted: 'Nothing was drafted.',
+  nothing: 'Nothing was changed.',
+  notWorkedOut: 'Nothing was changed. The draft could not be worked out: {reason}',
+  stale: 'Nothing was changed: the plan was edited in the meantime. Ask again.',
+}
+const t = messages('aielia.plan-drafting', english)
 
 export const PLAN_DRAFT_QUESTION_LIMIT = 3
 
@@ -138,7 +148,7 @@ export async function draftPlanByMessage(request: {
   const pending = request.pending?.planId === planId ? request.pending : undefined
   const taskId = pending ? pending.taskId : request.taskId
   const task = before.tasks.find((t) => t.id === taskId)
-  if (taskId && !task) return { kind: 'unchanged', text: 'Nothing was changed: the task to break down is no longer in the plan.' }
+  if (taskId && !task) return { kind: 'unchanged', text: t('taskGone') }
 
   const base = port.service.changeBatch(planId)
   const batch: OperationBatch<WorkplanItem, WorkplanOperation> = {
@@ -183,11 +193,11 @@ export async function draftPlanByMessage(request: {
       return { kind: 'questions', text: questions.join('\n'), pending: { planId, request: message, ...(taskId && { taskId }), questions } }
     }
     case 'nothing':
-      return { kind: 'reply', text: result.answer.reply || 'Nothing was drafted.' }
+      return { kind: 'reply', text: result.answer.reply || t('nothingDrafted') }
     case 'proposed': {
       const ops = result.proposal.ops
       const applied = applyWorkplanOperations(before, ops, { by: 'model' })
-      if (!applied.ok || !applied.changed) return { kind: 'unchanged', text: 'Nothing was changed.' }
+      if (!applied.ok || !applied.changed) return { kind: 'unchanged', text: t('nothing') }
       const proposal: PlanProposal = {
         planId,
         label: 'draft from chat',
@@ -201,12 +211,12 @@ export async function draftPlanByMessage(request: {
       return { kind: 'proposed', text: proposal.line, proposal }
     }
     case 'rejected':
-      return { kind: 'unchanged', text: refusedText('The draft', result.reasons) }
+      return { kind: 'unchanged', text: refusedText('draft', result.reasons) }
     case 'failed':
-      return { kind: 'unchanged', failed: true, text: `Nothing was changed. The draft could not be worked out: ${result.reason}` }
+      return { kind: 'unchanged', failed: true, text: t('notWorkedOut', { reason: result.reason }) }
     case 'stale':
-      return { kind: 'unchanged', text: 'Nothing was changed: the plan was edited in the meantime. Ask again.' }
+      return { kind: 'unchanged', text: t('stale') }
     default:
-      return { kind: 'unchanged', text: 'Nothing was changed.' }
+      return { kind: 'unchanged', text: t('nothing') }
   }
 }

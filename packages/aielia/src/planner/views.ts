@@ -1,10 +1,19 @@
 // What the Plan screen shows that is worked out from the plan and the day (plans/aielia_planner_plan.html): the Today list, the filter,
 // the calendar dates to export and the comparison with a saved version. No model is asked. Pure: no node:* and no DOM imports.
+import { messages } from '@buildaharness/runtime/i18n'
 import { keepWithAncestors, projectDays } from '@buildaharness/runtime'
 import type { CalendarDate } from '@buildaharness/runtime'
 import type { Workplan } from './model.js'
 import { workplanView } from './operations.js'
 import type { WorkplanView } from './operations.js'
+
+const english = {
+  untitledTask: 'Untitled task',
+  untitledPlan: 'Untitled plan',
+  due: 'Due: {name}',
+  deadline: 'Deadline: {name}',
+}
+const t = messages('aielia.plan-calendar', english)
 
 export interface PlanFilter {
   /** Matched against a task's number, title and owner. */
@@ -78,14 +87,14 @@ export function planCalendarDates(plan: Workplan, today: string): CalendarDate[]
   const view = workplanView(plan, today)
   const parents = new Set(plan.tasks.map((t) => t.parentId))
   const out: CalendarDate[] = []
-  for (const t of plan.tasks) {
-    if (view.status[t.id] === 'dropped') continue
-    const name = `${t.title.trim() || 'Untitled task'} (${plan.title.trim() || 'Untitled plan'})`
-    const s = view.schedule.ok ? view.schedule.tasks[t.id] : undefined
-    if (!parents.has(t.id) && s?.duration === 0 && s.finish) out.push({ id: `${plan.id}-${t.id}-milestone`, date: s.finish, title: name })
-    if (t.due) out.push({ id: `${plan.id}-${t.id}-due`, date: t.due, title: `Due: ${name}` })
+  for (const task of plan.tasks) {
+    if (view.status[task.id] === 'dropped') continue
+    const name = `${task.title.trim() || t('untitledTask')} (${plan.title.trim() || t('untitledPlan')})`
+    const s = view.schedule.ok ? view.schedule.tasks[task.id] : undefined
+    if (!parents.has(task.id) && s?.duration === 0 && s.finish) out.push({ id: `${plan.id}-${task.id}-milestone`, date: s.finish, title: name })
+    if (task.due) out.push({ id: `${plan.id}-${task.id}-due`, date: task.due, title: t('due', { name }) })
   }
-  if (plan.deadline) out.push({ id: `${plan.id}-deadline`, date: plan.deadline, title: `Deadline: ${plan.title.trim() || 'Untitled plan'}` })
+  if (plan.deadline) out.push({ id: `${plan.id}-deadline`, date: plan.deadline, title: t('deadline', { name: plan.title.trim() || t('untitledPlan') }) })
   return out
 }
 
