@@ -1,8 +1,9 @@
 // The page's checks, with the box taken to be hostile: it asks for whatever it likes.
 import 'fake-indexeddb/auto'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { ILLMClient } from '@buildaharness/runtime'
-import { REPORT_MARKER as RUNTIME_MARKER } from '../../../packages/runtime/src/parts/report-file'
 import { openIdbFsBackend } from '@buildaharness/runtime/browser'
 import { createGuard, LIMITS, REPORT_MARKER } from './guard'
 import { openBox } from './host'
@@ -68,7 +69,8 @@ describe('what the page lets the box do', () => {
   })
 
   it('writes a report only over a report the app wrote', async () => {
-    expect(REPORT_MARKER).toBe(RUNTIME_MARKER)
+    // read as text: importing the runtime's source would type-check all of it under this project's settings
+    expect(readFileSync(join(__dirname, '../../../packages/runtime/src/parts/report-file.ts'), 'utf8')).toContain(`export const REPORT_MARKER = '${REPORT_MARKER}'`)
     const { guard, fs } = await setUp()
     const report = `${REPORT_MARKER}\nnew`
     await fs.writeTextFile('/docs/report.md', 'my own notes')
