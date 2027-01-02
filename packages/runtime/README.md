@@ -322,6 +322,7 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 | `/app` | the app-to-screen interface (`AppInterface`, jobs, decisions) |
 | `/approval`, `/changes` | held actions and their approval; the undo log |
 | `/ai-sdk` | the same approval, and a spending cap, for tools and models of the Vercel AI SDK 7 |
+| `/i18n` | messages in more than one language: catalogs with plural forms, matching the person's language, checks for a translation |
 | `/tool-args`, `/tool-server` | model tool arguments checked against a declared input; the tool server a model process calls back |
 | `/browser` | the browser's ports for an app: IndexedDB files, a settings store, a session-only key holder, safe upload and export of files |
 | `/web` | fetch and search with a pinned address and a size limit |
@@ -329,6 +330,8 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 | `/testkit`, `/plan-viewer/testkit` | scripted model and test stores; sample plans for a plan viewer |
 
 ## Release notes
+
+**Unreleased**: new `/i18n` subpath for messages in more than one language. No export was removed.
 
 **0.6.2**: new `/ai-sdk` subpath: approval and a spending cap for the Vercel AI SDK 7. `ai` is an optional peer dependency. No export was removed.
 

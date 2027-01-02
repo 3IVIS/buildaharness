@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useState } from 'react'
 import { startFailure } from '../shared-ui/safe-storage'
 import { returnToConnection } from '../shared-ui/connection-return'
 import { createRoot } from 'react-dom/client'
+import { applyLanguage } from '../shared-ui/language'
 import { KeyLockGate } from '../shared-ui/KeyLockGate'
 import { OpenRouterGate } from '../shared-ui/OpenRouterConnect'
 import { takeOpenRouterReturn } from '../shared-ui/openrouter-session'
@@ -78,4 +79,5 @@ function Root(): React.JSX.Element {
 takeOpenRouterReturn()
 const keepKey = keepOpenRouterKey(loadOrSeedConnection, saveConnection)
 
+applyLanguage()
 createRoot(document.getElementById('root')!).render(<StrictMode><KeyLockGate><OpenRouterGate keep={keepKey}><Root /></OpenRouterGate></KeyLockGate></StrictMode>)

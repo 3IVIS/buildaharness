@@ -1,5 +1,6 @@
 import { readDraft, writeDraft } from '../shared-ui/drafts'
 import { applyStoredTheme } from '../shared-ui/theme'
+import { applyLanguage } from '../shared-ui/language'
 import { askSend, focusComposer, keepPendingSend } from './pending'
 import './boot.css'
 
@@ -31,6 +32,7 @@ const noDrop = (e: Event): void => e.preventDefault()
  * draft, Send is remembered, and a load that fails says so with a way to try again.
  */
 export async function boot(root: HTMLElement, load: () => Promise<Screen>, { composer, reload = () => window.location.reload() }: BootOptions): Promise<void> {
+  applyLanguage()
   const status = el('p', 'boot__status', 'Loading Aielia…')
   status.setAttribute('role', 'status')
   const screen = el('div', 'boot')
