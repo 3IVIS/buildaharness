@@ -2,6 +2,7 @@
 // in the shared change log (so it is one undo step), and waits for the earlier writes to the same plan. The revision only goes up, also
 // through undo, so operations written against an older revision stay refused. Named `PlanStore…` because `PlanService` is the chat
 // assistant's own. Pure: no node:* and no DOM imports.
+import { messages } from '@buildaharness/runtime/i18n'
 import { adapterLogStore, addSnapshot, canonicalJson, createChangeLog, createOperationBatch, redoRecorded, undoLatestWhole, frozenCopy, nextNumberedId, restoreVersion, writeInTurn } from '@buildaharness/runtime'
 import type { ChangeLog, LogRecord, MemoryAdapter, OperationBatch, RetentionRule } from '@buildaharness/runtime'
 import { appendWorkplan, importWorkplan } from './exchange.js'
@@ -13,6 +14,18 @@ import type { WorkplanAuthor, WorkplanItem, WorkplanOperation } from './operatio
 import { recordOpsTable } from './_plan-ops-generated.js'
 import { planStoreFor } from './plan-store.js'
 import type { PlanBundle, PlanRef, WorkplanSnapshot } from './plan-store.js'
+
+const english = {
+  planGone: 'This plan is no longer there.',
+  nothingToUndo: 'There is nothing to undo.',
+  cannotUndo: 'The plan changed since; this cannot be undone.',
+  notUndone: 'The change could not be undone.',
+  editedSince: 'The plan was edited since; the earlier change stays.',
+  nothingToRedo: 'There is nothing to redo.',
+  cannotRedo: 'The plan changed since; this cannot be redone.',
+  notRedone: 'The change could not be redone.',
+}
+const t = messages('aielia.plan-service', english)
 
 /** How many changes of one plan can be undone. */
 export const PLAN_UNDO_LIMIT = 100
@@ -68,7 +81,7 @@ export function createPlanStoreService(options: { memory: MemoryAdapter; now?: (
 
   async function load(planId: string): Promise<PlanBundle> {
     const bundle = await store.load(planId)
-    if (!bundle) throw new Error('This plan is no longer there.')
+    if (!bundle) throw new Error(t('planGone'))
     return bundle
   }
 
@@ -137,9 +150,9 @@ export function createPlanStoreService(options: { memory: MemoryAdapter; now?: (
   /** Call inside `inTurn`. */
   async function undoLatest(planId: string): Promise<PlanStepResult> {
     const step = await undoLatestWhole(logFor(planId).log)
-    if (step.status === 'nothing') return { ok: false, reason: 'There is nothing to undo.' }
-    if (step.status === 'changed') return { ok: false, reason: 'The plan changed since; this cannot be undone.' }
-    if (step.status === 'failed') return { ok: false, reason: 'The change could not be undone.' }
+    if (step.status === 'nothing') return { ok: false, reason: t('nothingToUndo') }
+    if (step.status === 'changed') return { ok: false, reason: t('cannotUndo') }
+    if (step.status === 'failed') return { ok: false, reason: t('notUndone') }
     const bundle = await load(planId)
     await store.save(planId, { ...bundle, redo: [...bundle.redo, step.record.actionId] })
     return { ok: true, plan: bundle.plan, label: step.record.label }
@@ -243,7 +256,7 @@ export function createPlanStoreService(options: { memory: MemoryAdapter; now?: (
     /** Takes back the change a chat reply made (resend), only if the plan has not been edited since: `revision` is the one it gave. */
     takeBack(planId: string, revision: number): Promise<PlanStepResult> {
       return inTurn(planId, async () => {
-        if ((await load(planId)).plan.revision !== revision) return { ok: false, reason: 'The plan was edited since; the earlier change stays.' }
+        if ((await load(planId)).plan.revision !== revision) return { ok: false, reason: t('editedSince') }
         return undoLatest(planId)
       })
     },
@@ -276,9 +289,9 @@ export function createPlanStoreService(options: { memory: MemoryAdapter; now?: (
         const actionId = bundle.redo.at(-1)
         const { log, records } = logFor(planId)
         const step = await redoRecorded(log, actionId === undefined ? undefined : ((await records.get(actionId)) as LogRecord<WorkplanItem> | undefined))
-        if (step.status === 'nothing') return { ok: false, reason: 'There is nothing to redo.' }
-        if (step.status === 'changed') return { ok: false, reason: 'The plan changed since; this cannot be redone.' }
-        if (step.status === 'failed') return { ok: false, reason: step.reason ?? 'The change could not be redone.' }
+        if (step.status === 'nothing') return { ok: false, reason: t('nothingToRedo') }
+        if (step.status === 'changed') return { ok: false, reason: t('cannotRedo') }
+        if (step.status === 'failed') return { ok: false, reason: step.reason ?? t('notRedone') }
         const after = await load(planId)
         await store.save(planId, { ...after, redo: bundle.redo.slice(0, -1) })
         return { ok: true, plan: after.plan, label: step.record.label }

@@ -2,6 +2,7 @@
 // each with operations that would fix it where there is one. They are kept as the plan's issues, so a dismissed one is remembered and does
 // not come back. Built on the shared findings part (`parts.issue_batches`) and `judge`. Meaning is judged by the model only.
 // Pure: no node:* and no DOM imports.
+import { messages } from '@buildaharness/runtime/i18n'
 import { defineJudge, findingKey, readFindings, sortFindings, UNTRUSTED_CONTENT_PROMPT, withCallType } from '@buildaharness/runtime'
 import type { Finding, ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import { nextNumberedId } from '@buildaharness/runtime'
@@ -11,6 +12,19 @@ import { renderPlanContext } from './context.js'
 import type { Workplan, WorkplanIssue } from './model.js'
 import { applyWorkplanOperations, previewWorkplanChange, WorkplanOperationSchema } from './operations.js'
 import type { WorkplanOperation } from './operations.js'
+
+const english = {
+  answerNotRead: 'The answer could not be read.',
+  noTasks: 'There are no tasks to review yet.',
+  notDone: 'The review could not be done: {reason}',
+  notSaved: 'The review could not be saved: {reason}.',
+  noIssues: 'The review found no issues.',
+  openIssues: { one: 'The review has {count} open issue.', other: 'The review has {count} open issues.' },
+  tooLarge: 'The plan is too large to be read in full, so parts of it were not checked.',
+  noFix: 'Nothing was changed: there is no fix for that issue.',
+  fixNoLongerFits: 'Nothing was changed: the fix no longer fits the plan. Review it again.',
+}
+const t = messages('aielia.plan-review', english)
 
 export const PLAN_REVIEW_KINDS = ['missing_step', 'dependency', 'done_when', 'estimate', 'constraint'] as const
 export type PlanReviewKind = (typeof PLAN_REVIEW_KINDS)[number]
@@ -71,7 +85,7 @@ const review = defineJudge<ReviewInput, Finding<WorkplanOperation>[] | { failure
         return op.success && op.data.op !== 'close_issue' ? op.data : undefined
       },
     }),
-  unusable: { failClosed: (f) => ({ failure: f.kind !== 'call_failed' ? 'The answer could not be read.' : f.error instanceof Error ? f.error.message : String(f.error) }) },
+  unusable: { failClosed: (f) => ({ failure: f.kind !== 'call_failed' ? t('answerNotRead') : f.error instanceof Error ? f.error.message : String(f.error) }) },
 })
 
 const keyOf = (issue: WorkplanIssue): string => findingKey({ itemId: issue.taskIds[0] ?? WHOLE_PLAN, kind: issue.kind!, about: issue.about })
@@ -133,7 +147,7 @@ export async function reviewPlan(request: {
   const today = port.today()
   const before = await port.service.load(planId)
   if (!before) throw new Error(`There is no plan ${planId}.`)
-  if (before.tasks.length === 0) return { kind: 'unchanged', text: 'There are no tasks to review yet.' }
+  if (before.tasks.length === 0) return { kind: 'unchanged', text: t('noTasks') }
 
   const context = renderPlanContext(before, { today, selectedId: port.selectedId?.(), budgetChars: port.budgetChars })
   const sawAll = context.omitted.tasks === 0 && context.omitted.details === 0
@@ -149,13 +163,13 @@ export async function reviewPlan(request: {
     },
     { client: withCallType(request.llmClient, 'check'), model: request.model, onUsage: request.onUsage, signal: request.signal },
   )
-  if (!Array.isArray(verdict)) return { kind: 'unchanged', text: `The review could not be done: ${verdict.failure}` }
+  if (!Array.isArray(verdict)) return { kind: 'unchanged', text: t('notDone', { reason: verdict.failure }) }
 
   const stored = await port.service.setIssues(planId, (plan) => mergeIssues(plan, verdict, sawAll), 'review')
-  if (!stored.ok) return { kind: 'unchanged', text: `The review could not be saved: ${stored.reasons.map((r) => r.reason).join('; ')}.` }
+  if (!stored.ok) return { kind: 'unchanged', text: t('notSaved', { reason: stored.reasons.map((r) => r.reason).join('; ') }) }
   const open = stored.plan.issues.filter((i) => i.kind !== undefined && !i.dismissed)
-  const found = open.length === 0 ? 'The review found no issues.' : `The review has ${open.length} open ${open.length === 1 ? 'issue' : 'issues'}.`
-  return { kind: 'reviewed', text: sawAll ? found : `${found} The plan is too large to be read in full, so parts of it were not checked.`, open }
+  const found = open.length === 0 ? t('noIssues') : t('openIssues', { count: open.length })
+  return { kind: 'reviewed', text: sawAll ? found : `${found} ${t('tooLarge')}`, open }
 }
 
 /**
@@ -168,12 +182,12 @@ export async function fixPlanIssue(port: PlanChangePort, issueId: string): Promi
   const before = await port.service.load(planId)
   if (!before) throw new Error(`There is no plan ${planId}.`)
   const issue = before.issues.find((i) => i.id === issueId && !i.dismissed)
-  if (!issue?.ops?.length) return { kind: 'unchanged', text: 'Nothing was changed: there is no fix for that issue.' }
+  if (!issue?.ops?.length) return { kind: 'unchanged', text: t('noFix') }
 
   const ops = [...(issue.ops as WorkplanOperation[]), { op: 'close_issue', id: issue.id } as const]
   const applied = applyWorkplanOperations(before, ops, { by: 'model' })
   const preview = await port.service.changeBatch(planId).preview(ops)
-  if (!applied.ok || preview.status !== 'ready') return { kind: 'unchanged', text: 'Nothing was changed: the fix no longer fits the plan. Review it again.' }
+  if (!applied.ok || preview.status !== 'ready') return { kind: 'unchanged', text: t('fixNoLongerFits') }
   const proposal: PlanProposal = {
     planId,
     line: describePlanChange(before, ops, applied.plan, today, true),

@@ -2,6 +2,7 @@
 // operations, checked, applied all or none; when a batch must be previewed first; and the computed view (schedule plus the code checks of
 // 6.4). The rules plug into the shared operation_batch part, and applyWorkplanOperations runs the same rules in memory.
 // Reasons are sent back to a model on its one retry, so they are plain English sentences. Pure: no node:* and no DOM imports.
+import { messages } from '@buildaharness/runtime/i18n'
 import { z } from 'zod'
 import { addTreeItem, AppRefSchema, applyOperations, checkDependency, dependencyProblem, leafDependencies, moveTreeItem, nextLinkId, numberTree, removeTreeItem, rollUpTree, scheduleTree, treeProblems, unfinishedToToday } from '@buildaharness/runtime'
 import type { BatchDraft, OperationRules, ScheduleOptions, ScheduleResult } from '@buildaharness/runtime'
@@ -99,32 +100,49 @@ function withFields(task: WorkplanTask, fields: Record<string, unknown>, by: Wor
 /** Starts the reason for an operation of the wrong shape; its rest is the validator's words, for the model's retry only. */
 export const SHAPE_REASON = 'not a valid operation at '
 
-const RANGES: Record<string, string> = {
-  duration: 'Working days must be a whole number from 0 to 36600.',
-  lag: 'Lag must be a whole number of working days from -36600 to 36600.',
+const english = {
+  durationRange: 'Working days must be a whole number from 0 to 36600.',
+  lagRange: 'Lag must be a whole number of working days from -36600 to 36600.',
+  untitledTask: 'Untitled task',
+  anotherTask: 'another task',
+  notAllowed: 'That value is not allowed here.',
+  changedMeanwhile: 'The plan changed in the meantime. Try again.',
+  dependencyGone: 'That dependency is no longer in the plan.',
+  taskGone: 'That task is no longer in the plan.',
+  issueGone: 'That issue is no longer in the plan.',
+  underItself: '{task} cannot be moved under itself.',
+  alreadyDepends: '{task} already depends on {other}.',
+  aboveOrBelow: 'A task cannot depend on a task above or below it: {task} and {other}.',
+  onItself: '{task} cannot depend on itself.',
 }
+const t = messages('aielia.plan-refusals', english)
+
+const ranges = (): Record<string, string> => ({
+  duration: t('durationRange'),
+  lag: t('lagRange'),
+})
 
 /** Why a change made by hand was refused, in words for the person: tasks by their names, and no field paths or validator words. */
 export function planRefusalText(plan: Workplan, reasons: readonly { reason: string }[]): string {
   const nameOf = (taskId: string): string => {
-    const t = plan.tasks.find((x) => x.id === taskId)
-    return t ? `"${t.title.trim() || 'Untitled task'}"` : 'another task'
+    const t2 = plan.tasks.find((x) => x.id === taskId)
+    return t2 ? `"${t2.title.trim() || t('untitledTask')}"` : t('anotherTask')
   }
   return reasons.map(({ reason }) => {
-    if (reason.startsWith(SHAPE_REASON)) return RANGES[reason.slice(SHAPE_REASON.length).split(':')[0]!] ?? 'That value is not allowed here.'
+    if (reason.startsWith(SHAPE_REASON)) return ranges()[reason.slice(SHAPE_REASON.length).split(':')[0]!] ?? t('notAllowed')
     // These name a task or link by its id only, mostly because the plan on screen is behind the stored one.
-    if (/^there is already a task /.test(reason)) return 'The plan changed in the meantime. Try again.'
+    if (/^there is already a task /.test(reason)) return t('changedMeanwhile')
     const gone = /^there is no (task|link|issue) /.exec(reason)
-    if (gone) return `That ${gone[1] === 'link' ? 'dependency' : gone[1]} is no longer in the plan.`
+    if (gone) return gone[1] === 'link' ? t('dependencyGone') : gone[1] === 'task' ? t('taskGone') : t('issueGone')
     let m = /^task (\S+) cannot be moved under itself$/.exec(reason)
-    if (m) return `${nameOf(m[1]!)} cannot be moved under itself.`
+    if (m) return t('underItself', { task: nameOf(m[1]!) })
     m = /^(\S+) already depends on (\S+) \(link \S+\)$/.exec(reason)
-    if (m) return `${nameOf(m[1]!)} already depends on ${nameOf(m[2]!)}.`
+    if (m) return t('alreadyDepends', { task: nameOf(m[1]!), other: nameOf(m[2]!) })
     m = /^a task cannot depend on a task above or below it \((\S+), (\S+)\)$/.exec(reason)
-    if (m) return `A task cannot depend on a task above or below it: ${nameOf(m[1]!)} and ${nameOf(m[2]!)}.`
+    if (m) return t('aboveOrBelow', { task: nameOf(m[1]!), other: nameOf(m[2]!) })
     m = /^task (\S+) cannot depend on itself$/.exec(reason)
-    if (m) return `${nameOf(m[1]!)} cannot depend on itself.`
-    return plan.tasks.reduce((said, t) => said.split(`${t.id} "${t.title}"`).join(`"${t.title.trim() || 'Untitled task'}"`), reason)
+    if (m) return t('onItself', { task: nameOf(m[1]!) })
+    return plan.tasks.reduce((said, task) => said.split(`${task.id} "${task.title}"`).join(`"${task.title.trim() || t('untitledTask')}"`), reason)
   }).join('; ')
 }
 

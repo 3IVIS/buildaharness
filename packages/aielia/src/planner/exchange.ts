@@ -1,6 +1,7 @@
 // Plans in and out of files (plans/aielia_planner_plan.html, M3): Markdown outline and JSON both ways, CSV out. The text mechanics are the
 // shared tree_exchange part; here are this app's keys, columns and words. Imported text is untrusted: it only becomes field values, and a
 // file that cannot be read is refused whole, with the line. Pure: no node:* and no DOM imports.
+import { messages } from '@buildaharness/runtime/i18n'
 import { dependencyProblem, escapeMarkdownText, flattenTree, freshIds, nextNumberedId, numberTree, readJsonText, readMarkdownList, treeFromDepths, writeCsv, writeMarkdownList } from '@buildaharness/runtime'
 import type { ListEntry, ListField, MarkdownListRefusal } from '@buildaharness/runtime'
 import { createWorkplan, DaySchema, DurationSchema, LagSchema, readWorkplan, WORKPLAN_DEPENDENCY, WorkplanStatusSchema } from './model.js'
@@ -68,7 +69,38 @@ export function exportWorkplanMarkdown(plan: Workplan): string {
   return writeMarkdownList({ heading: plan.title, header, entries })
 }
 
-const STATUS_WORDS: Record<string, string> = { todo: 'To do', doing: 'In progress', blocked: 'Blocked', done: 'Done', dropped: 'Dropped' }
+const english = {
+  todo: 'To do',
+  doing: 'In progress',
+  blocked: 'Blocked',
+  done: 'Done',
+  dropped: 'Dropped',
+  plan: 'Plan',
+  goal: 'Goal',
+  doneMeans: 'Done means',
+  projectStart: 'Project start',
+  deadline: 'Deadline',
+  tasks: 'Tasks',
+  colTask: 'Task',
+  colStatus: 'Status',
+  colDays: 'Days',
+  colStart: 'Start',
+  colFinish: 'Finish',
+  colOwner: 'Owner',
+  colAfter: 'After',
+  notes: 'Notes',
+  noteDue: 'Due',
+  noteBlocked: 'Blocked',
+  noteDoneWhen: 'Done when',
+  decisions: 'Decisions',
+  constraints: 'Constraints',
+  assumptions: 'Assumptions',
+  openQuestions: 'Open questions',
+  issues: 'Issues',
+}
+const t = messages('aielia.plan-document', english)
+
+const statusWords = (): Record<string, string> => ({ todo: t('todo'), doing: t('doing'), blocked: t('blocked'), done: t('done'), dropped: t('dropped') })
 /** Text for one table cell or list line: it stays on its line and cannot start a column. */
 const oneLine = (text: string | undefined): string => escapeMarkdownText((text ?? '').replace(/\s*\n\s*/g, ' ')).trim()
 
@@ -82,29 +114,29 @@ export function planDocumentMarkdown(plan: Workplan, today: string): string {
   const scheduled = view.schedule.ok ? view.schedule.tasks : {}
   const parents = new Set(plan.tasks.map((t) => t.parentId))
   const tasks = flattenTree(plan.tasks).map(({ item }) => item)
-  const out: string[] = [`# ${oneLine(plan.title) || 'Plan'}`, '']
-  const facts = [['Goal', plan.goal], ['Done means', plan.doneMeans], ['Project start', plan.projectStart], ['Deadline', plan.deadline]] as const
+  const out: string[] = [`# ${oneLine(plan.title) || t('plan')}`, '']
+  const facts = [[t('goal'), plan.goal], [t('doneMeans'), plan.doneMeans], [t('projectStart'), plan.projectStart], [t('deadline'), plan.deadline]] as const
   for (const [name, value] of facts) if (value) out.push(`- **${name}:** ${oneLine(value)}`)
   if (tasks.length > 0) {
-    out.push('', '## Tasks', '', '| # | Task | Status | Days | Start | Finish | Owner | After |', '| - | - | - | - | - | - | - | - |')
+    out.push('', `## ${t('tasks')}`, '', `| # | ${[t('colTask'), t('colStatus'), t('colDays'), t('colStart'), t('colFinish'), t('colOwner'), t('colAfter')].join(' | ')} |`, '| - | - | - | - | - | - | - | - |')
     for (const task of tasks) {
       const days = parents.has(task.id) ? scheduled[task.id]?.duration : task.duration
       const after = (before.get(task.id) ?? []).map(({ number }) => number).join(', ')
-      out.push(`| ${[view.numbers[task.id], oneLine(task.title), STATUS_WORDS[view.status[task.id]!] ?? '', days ?? '', scheduled[task.id]?.start ?? '', scheduled[task.id]?.finish ?? '', oneLine(task.owner), after].join(' | ')} |`)
+      out.push(`| ${[view.numbers[task.id], oneLine(task.title), statusWords()[view.status[task.id]!] ?? '', days ?? '', scheduled[task.id]?.start ?? '', scheduled[task.id]?.finish ?? '', oneLine(task.owner), after].join(' | ')} |`)
     }
   }
   const noted = tasks.filter((t) => t.doneWhen || t.notes || t.blockedReason || t.due)
   if (noted.length > 0) {
-    out.push('', '## Notes')
-    for (const t of noted) {
-      out.push('', `### ${view.numbers[t.id]} ${oneLine(t.title)}`, '')
-      if (t.due) out.push(`- **Due:** ${t.due}`)
-      if (t.blockedReason) out.push(`- **Blocked:** ${oneLine(t.blockedReason)}`)
-      if (t.doneWhen) out.push(`- **Done when:** ${oneLine(t.doneWhen)}`)
-      if (t.notes) out.push('', t.notes.trim())
+    out.push('', `## ${t('notes')}`)
+    for (const task of noted) {
+      out.push('', `### ${view.numbers[task.id]} ${oneLine(task.title)}`, '')
+      if (task.due) out.push(`- **${t('noteDue')}:** ${task.due}`)
+      if (task.blockedReason) out.push(`- **${t('noteBlocked')}:** ${oneLine(task.blockedReason)}`)
+      if (task.doneWhen) out.push(`- **${t('noteDoneWhen')}:** ${oneLine(task.doneWhen)}`)
+      if (task.notes) out.push('', task.notes.trim())
     }
   }
-  const lists = [['Decisions', plan.record.decisions], ['Constraints', plan.record.constraints], ['Assumptions', plan.record.assumptions], ['Open questions', plan.record.questions], ['Issues', plan.issues.filter((i) => !i.dismissed)]] as const
+  const lists = [[t('decisions'), plan.record.decisions], [t('constraints'), plan.record.constraints], [t('assumptions'), plan.record.assumptions], [t('openQuestions'), plan.record.questions], [t('issues'), plan.issues.filter((i) => !i.dismissed)]] as const
   for (const [title, entries] of lists) if (entries.length > 0) out.push('', `## ${title}`, '', ...entries.map((e) => `- ${oneLine(e.text)}`))
   return `${out.join('\n')}\n`
 }
