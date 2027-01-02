@@ -65,6 +65,9 @@ export const english = {
 
   connectFirst: 'Connect a model first (step 1).',
   tooManyCalls: 'This run stopped after {limit} calls to the model.',
+  boxFailed: 'This browser could not start the locked box the app runs in.',
+  alreadyRunning: 'Something is already running.',
+  couldNotFinish: 'The app could not finish.',
 
   openRouterUnreadable: 'OpenRouter’s answer could not be read, so the key was not used.',
   openRouterNoLimit: 'This key has no spending limit. Make a new key at OpenRouter with a limit of {ceiling} dollars or less.',

@@ -12,6 +12,7 @@ on:
       - 'scripts/build-vendor.mjs'
       - 'scripts/studio-evidence.mjs'
       - 'scripts/sandbox-check.mjs'
+      - 'scripts/app-box-check.mjs'
       - 'packages/runtime/**'
       - 'packages/app-generator/**'
       - 'packages/project/**'
@@ -77,6 +78,9 @@ jobs:
 
       - name: Check the sandbox with code that misbehaves
         run: node scripts/sandbox-check.mjs
+
+      - name: Try to get out of the shared-app box
+        run: node scripts/app-box-check.mjs ${{ matrix.browser }}
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

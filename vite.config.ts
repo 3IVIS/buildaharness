@@ -4,9 +4,16 @@ import { resolve } from 'path'
 // Root's blanket vitest run also picks up packages/chat-ui tests, which import the plan-graph
 // viewer's `plan-viz-vendor/*?raw` bundles — resolve them the same way chat-ui's own configs do.
 import { planVizVendorPlugin } from './packages/chat-ui/plan-viz-aliases'
+import { appBox } from './scripts/vite-plugin-app-box.mjs'
+import { pagePolicy } from './src/app-screen/page-rules'
 
 export default defineConfig({
-  plugins: [planVizVendorPlugin(), react()],
+  plugins: [
+    planVizVendorPlugin(),
+    react(),
+    // the shared-app page: the box's worker as one file, and the page's content rules
+    appBox({ entry: resolve(__dirname, 'src/app-screen/box/entry.ts'), frameScript: resolve(__dirname, 'src/app-screen/box/frame-script.js'), pagePolicy }),
+  ],
   resolve: {
     // Fix #14: tsconfig.json declares "@/*" → "src/*" paths but Vite requires its own alias.
     // Without this, any `import ... from '@/...'` compiles in TS but fails at build time.
